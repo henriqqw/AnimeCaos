@@ -1,5 +1,22 @@
 # Testes e validação
 
+## Projeto Android — estado separado
+
+A baseline, os comandos, o hash do APK debug e as evidências do emulador API 36 estão em [`mobile/docs/TESTING.md`](../mobile/docs/TESTING.md). Em 25/10/2026, o APK debug (92.844.477 bytes, SHA-256 `6985E9A2CE73FCEB580086203771C7C4FA07B2DD9A995042177BEC521A87AD93`) instalou no AVD e a correção de área segura passou quatro testes instrumentados, lint, assemble e smoke visual; Vitest 22/22, Go test/vet do core e `go test ./...` desktop passaram. Isso valida apenas as fatias implementadas, não paridade nem execução no Moto g06 físico. Nesta etapa não foi repetido race. O próximo gate é o build nativo libmpv/FFmpeg; o inventário inicial detectou configuração upstream com GPL ativa, ainda não há mídia no APK.
+
+## Correção de tela preta no AppImage Linux — 05/12/2026
+
+Correção em `deploy/go/build-appimage.sh`: adicionados `cd "$APPDIR/usr"`, `export GDK_BACKEND=x11` e `export WEBKIT_DISABLE_COMPOSITING_MODE=1` ao hook AppRun. Nenhuma mudança em código Go ou outros scripts.
+
+**Limitação conhecida do smoke test CI:** `verify-appimage.sh` verifica apenas que o processo sobe e cria `state.db`; não valida a renderização visual do WebKitGTK. A tela preta reportada por usuário Linux Mint passava no CI porque o backend Go subia normalmente mesmo com o WebKit falhando silenciosamente. A validação real requer executar o AppImage em Linux Mint ou VM Ubuntu limpa e confirmar que a splash e a Home renderizam visualmente.
+
+| Item | Estado |
+|---|---|
+| `cd "$APPDIR/usr"` no hook | Corrigido em `build-appimage.sh` |
+| `GDK_BACKEND=x11` no hook | Corrigido em `build-appimage.sh` |
+| `WEBKIT_DISABLE_COMPOSITING_MODE=1` no hook | Corrigido em `build-appimage.sh` |
+| Renderização visual em Linux Mint | **Pendente** — requer AppImage gerado pelo CI e teste em VM/máquina real |
+
 ## Correção da troca da instalação no Windows — v3.0.5
 
 Evidência da tentativa real em 21/10/2026 às 21:09:28: o log do helper registrou
@@ -1135,3 +1152,24 @@ As artes v3 registram a personagem com cabelo vermelho longo, liso e repartido a
 |---|---|
 | Inspeção PowerShell com `System.Drawing.Bitmap` (`Width`, `Height`, alpha de `(0,0)` e pixel central) | Normal e mini v3: 1254×1254, alpha 0 no canto e 253 no centro. Miniatura: 256×256, alpha 0 no canto e 252 no centro. As sete poses e dez reações também têm alpha 0 no canto e conteúdo visível no centro. |
 | Testes TypeScript e DOM | Não executados: esta rodada altera apenas PNGs e documentação, sem componentes ou comportamento. |
+# Regressão Android de contas — 24/10/2026
+
+O construtor compartilhado de `integrations.Accounts` passou a aceitar uma função de abertura do navegador e os testes fixture verificam retorno deep link fixo, sem alterar os grants desktop.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./...` no Windows amd64 | Passou em todos os pacotes Go após a alteração compartilhada. |
+| `wsl.exe -d Ubuntu-24.04 -- bash -c "export PATH=/usr/local/go/bin:/usr/bin:/bin; export CGO_ENABLED=1; export CC=gcc; cd /mnt/d/dev/AnimeCaos; /usr/local/go/bin/go test -race ./..."` | Passou em todos os pacotes na raiz com Go 1.26.0/GCC 13.3. |
+| `go test ./internal/integrations` e `go test ./...` em `mobile/core/` | Passaram. Fixture Discord verifica PKCE, callback, perfil e retorno ao Android; os testes do bridge cobrem os métodos de conta e o handoff nativo. |
+| `mobile/core`: `go test -race ./...` via WSL | Passou após corrigir uma corrida na sincronização do teste do broker. |
+| Testes da UI e Android | Vitest 10/10, TypeScript sem diagnósticos, testes unitários Gradle e instrumentados 3/3, lint e assemble passaram. Evidência detalhada, APK e limitações em `mobile/docs/TESTING.md`. |
+
+Não foi realizado login live ou alteração de conta externa. A validação no aparelho foi no AVD API 36; o Moto g06 físico segue pendente.
+
+## Busca Android e layout da Home — 24/10/2026
+
+- `go test ./...` e `go vet ./...` na raiz passaram após extrair `internal/catalogsearch`; `go test -race ./...` via WSL Ubuntu 24.04 passou em todos os pacotes.
+- `mobile/core`: `go test ./...`, `go vet ./...` e `go test -race ./...` via WSL passaram. `mobile/frontend`: `npm exec -- tsc --noEmit` e Vitest 15/15 passaram.
+- `mobile/scripts/build-debug.ps1`: passou com AAR, Vite, `testDebugUnitTest`, Android Lint e `assembleDebug`; APK debug final validado com `aapt`, `apksigner verify` e `zipalign -c -P 16 -v 4`, instalado no AVD API 36.
+- A consulta live Naruto mostrou 20 itens na primeira página e avançou para a página 2 no app; isso confirma consulta de catálogo, não disponibilidade de episódio. A captura e as medidas após a correção CSS estão em `mobile/docs/TESTING.md`.
+- `catalog.details` live abriu Naruto com 220 episódios em quatro temporadas; tocar em episódio mostrou que playback não está integrado. `connectedDebugAndroidTest lintDebug --no-daemon` passou 3/3 na API 36 após a instalação do APK.

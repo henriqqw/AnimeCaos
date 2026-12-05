@@ -35,6 +35,12 @@ fi
 cat > "$appdir/apprun-hooks/animecaos.sh" <<'HOOK'
 export PATH="$APPDIR/usr/bin:$PATH"
 # WEBKIT_EXEC_PATH is ignored by release WebKitGTK; helper path is patched in libwebkit2gtk.
+# cd so that the ././ relative path in the patched library resolves to $APPDIR/usr/lib/…
+cd "$APPDIR/usr"
+# Force X11 backend: Wayland + WebKitGTK produces a silent black window in AppImages.
+export GDK_BACKEND=x11
+# Disable GPU compositing: WebKitGPUProcess failure leaves the view blank without this.
+export WEBKIT_DISABLE_COMPOSITING_MODE=1
 export LD_LIBRARY_PATH="$APPDIR/usr/lib/firefox:$APPDIR/usr/lib:$APPDIR/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 export WEBKIT_INJECTED_BUNDLE_PATH="$APPDIR/usr/lib/webkit2gtk-4.1/injected-bundle"
 export GIO_EXTRA_MODULES="$APPDIR/usr/lib/gio/modules"

@@ -327,7 +327,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          gh release create "$tag" release/AnimeCaos-*-windows-amd64.zip release/AnimeCaos-*-windows-setup.exe release/AnimeCaos-*-x86_64.AppImage release/SHA256SUMS release/SHA256SUMS.sigstore.json release/WINDOWS-AUTHENTICODE-STATUS.txt --verify-tag --generate-notes --draft
+          prerelease_flag=""
+          if [[ "$tag" == *"-rc"* || "$tag" == *"-beta"* || "$tag" == *"-alpha"* ]]; then
+            prerelease_flag="--prerelease"
+          fi
+          gh release create "$tag" release/AnimeCaos-*-windows-amd64.zip release/AnimeCaos-*-windows-setup.exe release/AnimeCaos-*-x86_64.AppImage release/SHA256SUMS release/SHA256SUMS.sigstore.json release/WINDOWS-AUTHENTICODE-STATUS.txt --verify-tag --generate-notes --draft $prerelease_flag
           gh release view "$tag" --json body --jq .body > release/release-notes.md
           cat >> release/release-notes.md <<'EOF'
 

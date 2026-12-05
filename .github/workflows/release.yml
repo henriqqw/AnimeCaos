@@ -135,7 +135,8 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME.TrimStart('v')
           $projectVersion = (Get-Content wails.json -Raw | ConvertFrom-Json).info.productVersion
-          if ($projectVersion -ne $version) { throw "Tag $version diverge de wails.json ($projectVersion)" }
+          $baseVersion = ($version -split '-')[0]
+          if ($projectVersion -ne $baseVersion) { throw "Tag $version diverge de wails.json ($projectVersion)" }
           go run ./cmd/package -version $version
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao empacotar AnimeCaos para Windows' }
           $stage = Get-ChildItem release -Directory -Filter 'stage-windows-*' | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -268,7 +269,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           project_version="$(node -p "require('./wails.json').info.productVersion")"
-          [[ "$version" == "$project_version" ]] || { echo "Tag $version diverge de wails.json ($project_version)" >&2; exit 1; }
+          base_version="${version%%-*}"
+          [[ "$base_version" == "$project_version" ]] || { echo "Tag $version diverge de wails.json ($project_version)" >&2; exit 1; }
           go run ./cmd/package -version "$version"
           stage="$(find release -maxdepth 1 -type d -name 'stage-linux-*' | sort | tail -n 1)"
           [[ -n "$stage" ]] || { echo 'Stage Linux não encontrado' >&2; exit 1; }

@@ -23,6 +23,17 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Cobertura:** `verify-appimage.sh` extrai e testa Firefox/GeckoDriver do próprio artefato, executa iframe JavaScript e MPV, abre o app, aplica update e confirma que `state.db` mantém o hash.
 - **Limite:** a verificação ocorreu em Ubuntu 24.04/WSL; a VM limpa ainda precisa ser testada.
 
+### [P2] WebView do AppImage não reproduz áudio nem vídeo — limitação conhecida
+
+- **Evidência:** o AppImage não inclui plugins GStreamer e o `libgstreamer` incluído não consulta os plugins do sistema. No WebKit do AppImage, `canPlayType` responde vazio para WebM, VP8, VP9 e H.264; criar um `<video>` com fonte derruba o `WebKitWebProcess`.
+- **Impacto:** a interface atual não depende disso: episódios abrem no MPV e a splash usa a pose estática. Um `<video>`, `<audio>` ou Web Audio novo na interface voltaria a deixar a janela vazia no Linux.
+- **Mitigação:** qualquer mídia nova no WebView precisa verificar `canPlayType` antes de criar o elemento, ou o empacotamento precisa incluir e validar os plugins GStreamer necessários.
+
+### [P3] Quadrado preto no canto superior esquerdo da janela no Xvfb — causa não identificada
+
+- **Evidência:** nas execuções com a correção no Xvfb sem gerenciador de janelas, um retângulo preto de 51×59 px cobre o início da wordmark no canto da janela. Ele aparece com tema claro ou escuro, com a splash em outra cor e com `WEBKIT_DISABLE_COMPOSITING_MODE=1`; não é uma janela X separada. Não aparecia no rc3 porque a página nem chegava a ser pintada.
+- **Pendente:** conferir se ocorre num desktop real (captura do usuário Linux) antes de investigar WebKit ou GTK.
+
 ## Android — riscos ainda abertos (24/10/2026)
 
 ### [P1] APK Android ainda não tem paridade de produto
@@ -40,15 +51,14 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 
 ## Achados corrigidos nesta etapa
 
-### [P1] AppImage Linux abria janela preta — corrigido no script de empacotamento
+### [P1] AppImage Linux abria janela vazia — corrigido na splash e no empacotamento
 
-- **Evidência:** usuário do Linux Mint reportou janela completamente preta; o título "AnimeCaos" aparecia, mas nenhum conteúdo era renderizado.
-- **Causa:** três omissões no hook AppRun gerado por `deploy/go/build-appimage.sh`:
-  1. O hook nunca executava `cd "$APPDIR/usr"`, apesar de o comentário na linha 48 descrever isso como necessário. A libwebkit2gtk*.so* usa o caminho relativo `././lib/x86_64-linux-gnu/webkit2gtk-4.1` (patchado via `sed`) para localizar subprocessos; sem o `cd`, o caminho resolvia contra o diretório do usuário.
-  2. `GDK_BACKEND=x11` não estava no hook; o smoke test de CI o define via `xvfb-run`, mas o AppImage em si não. Em sessões com `WAYLAND_DISPLAY` presente, o GTK selecionava Wayland e o WebKitGTK falhava silenciosamente.
-  3. `WEBKIT_DISABLE_COMPOSITING_MODE=1` ausente; falha do WebKitGPUProcess (driver incompatível, VM) ficava sem fallback.
-- **Correção:** adicionados `cd "$APPDIR/usr"`, `export GDK_BACKEND=x11` e `export WEBKIT_DISABLE_COMPOSITING_MODE=1` ao bloco `cat > apprun-hooks/animecaos.sh` em `deploy/go/build-appimage.sh`.
-- **Limite de validação:** o smoke test de CI (`verify-appimage.sh`) verifica apenas a criação de `state.db` e execução de MPV/Firefox, não a renderização visual do WebKit. A validação real requer executar o AppImage em Linux Mint ou VM limpa e confirmar que a splash e a Home renderizam.
+- **Evidência:** usuário do Linux Mint enviou captura da janela preta e o log `GStreamer element appsink not found`, `autoaudiosink not found` e `g_signal_connect_data: assertion 'G_TYPE_CHECK_INSTANCE (instance)' failed` no `WebKitWebProcess`. O mesmo log e a janela vazia foram reproduzidos no WSL Ubuntu 26.04 com o AppImage v3.0.6-rc3, inclusive com plugins GStreamer instalados no sistema. O kernel registrou `WebKitWebProcess: potentially unexpected fatal signal 6`.
+- **Causa:** o AppImage leva as bibliotecas do GStreamer, mas nenhum plugin. O `libgstreamer` incluído se localiza por `dladdr()` e só procura plugins em `$APPDIR/usr/lib/gstreamer-1.0` (`GST_DEBUG=GST_REGISTRY:5`: 0 plugins). O único `<video>` da interface, o mascote da splash, fazia o WebKit montar um pipeline com elementos nulos e o processo abortava antes de pintar. No MiniBrowser do próprio AppImage, uma página simples manteve o processo ativo; uma página só com `avatar_loop.webm` o derrubou.
+- **Defeito associado:** o `sed` do diretório dos auxiliares WebKit rodava antes de o `linuxdeploy` copiar `libwebkit2gtk-4.1.so.0` para o AppDir. A biblioteca publicada ainda apontava para `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1`; sem esse diretório no sistema, o app encerrava com `Failed to spawn … WebKitNetworkProcess` e `SIGTRAP`.
+- **Correção:** a splash consulta `canPlayType('video/webm; codecs="vp9"')` antes de criar o vídeo e usa a pose estática quando a resposta é vazia; após a segunda falha de carga, o vídeo deixa de segurar a splash. O build aplica o patch depois do `linuxdeploy`, troca só o prefixo `/usr` por `././` e falha se o tamanho do arquivo mudar. `verify-appimage.sh` passou a exigir um `WebKitWebProcess` ativo, executado de dentro do AppImage, 14 s após a abertura. O rc3 também adicionara `GDK_BACKEND=x11` (já definida pelo hook do linuxdeploy-plugin-gtk) e `WEBKIT_DISABLE_COMPOSITING_MODE=1` (sem evidência); ambas foram removidas.
+- **Validação:** testes da splash e a checagem nova do smoke falharam antes das correções e passaram depois. O binário de `HEAD` com a correção, montado no AppDir do rc3 com o patch do build, renderizou a Home nas variantes com sistema completo, sem plugins GStreamer e sem WebKit do sistema. Detalhes em [Testes](TESTING.md).
+- **Limite:** ainda não houve teste em Linux Mint real nem em sessão com GPU física ou Wayland; o AppImage do CI com as correções precisa ser conferido nesses ambientes.
 
 ### [P2] Grid da Home excedia a viewport do Android — corrigido e validado no AVD
 

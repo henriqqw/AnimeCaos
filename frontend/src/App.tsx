@@ -48,6 +48,8 @@ const STARTUP_SPLASH_TOTAL_MS = 4000;
 const STARTUP_SPLASH_FADE_IN_MS = 560;
 const STARTUP_SPLASH_EXIT_MS = 600;
 const STARTUP_SPLASH_EXIT_START_MS = STARTUP_SPLASH_TOTAL_MS - STARTUP_SPLASH_EXIT_MS;
+const STARTUP_MASCOT_VIDEO_TYPE = 'video/webm; codecs="vp9"';
+const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.png";
 type StartupAsset = "mascot" | "wordmark";
 type StartupAssets = Record<StartupAsset, boolean>;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -125,7 +127,10 @@ function StartupSplash({
   assets: StartupAssets;
   onAssetLoaded: (asset: StartupAsset) => void;
 }) {
-  const [mascotVideoReady, setMascotVideoReady] = useState(false);
+  // WebKitGTK in the Linux AppImage has no GStreamer plugins: it answers "" here and
+  // aborts WebKitWebProcess if a <video> is created anyway, leaving the window empty.
+  const [mascotVideoSupported] = useState(() => document.createElement("video").canPlayType(STARTUP_MASCOT_VIDEO_TYPE) !== "");
+  const [mascotArtReady, setMascotArtReady] = useState(false);
   const [mascotVideoAttempt, setMascotVideoAttempt] = useState(0);
   const [mascotVideoError, setMascotVideoError] = useState(false);
   const [wordmarkLoaded, setWordmarkLoaded] = useState(false);
@@ -141,6 +146,10 @@ function StartupSplash({
     frame = window.requestAnimationFrame(update);
     return () => window.cancelAnimationFrame(frame);
   }, []);
+  const markMascotStillSettled = () => {
+    setMascotArtReady(true);
+    onAssetLoaded("mascot");
+  };
   const assetsLoaded = Number(assets.mascot) + Number(assets.wordmark);
   const updateProgress = startupUpdate.done ? 28 : Math.max(0, Math.min(100, startupUpdate.percent)) * 0.28;
   const progress = Math.min(100, assetsLoaded * 10 + (backendReady ? 50 : 0) + holdProgress * 10 + updateProgress + (leaving ? 2 : 0));
@@ -150,8 +159,9 @@ function StartupSplash({
     : startupUpdate.state === "installing"
       ? "INSTALANDO ATUALIZAÇÃO"
       : "INICIANDO";
-  const artEntranceReady = mascotVideoReady && wordmarkLoaded;
-  const videoClass = `startup-splash-mascot startup-splash-mascot-video startup-splash-art${artEntranceReady ? " startup-splash-art-loaded" : ""}`;
+  const artEntranceReady = mascotArtReady && wordmarkLoaded;
+  const artLoadedClass = artEntranceReady ? " startup-splash-art-loaded" : "";
+  const videoClass = `startup-splash-mascot startup-splash-mascot-video startup-splash-art${artLoadedClass}`;
   return (
     <div
       className={`startup-splash${leaving ? " startup-splash-leaving" : ""}`}
@@ -161,7 +171,7 @@ function StartupSplash({
     >
       <div className="startup-splash-stage">
         <div className="startup-splash-mascot-wrap">
-          <video
+          {mascotVideoSupported ? <video
             key={mascotVideoAttempt}
             src={mascotVideoAttempt === 0 ? "/avatar_loop.webm" : `/avatar_loop.webm?retry=${mascotVideoAttempt}`}
             aria-hidden="true"
@@ -172,22 +182,36 @@ function StartupSplash({
             playsInline
             preload="auto"
             onLoadedData={() => {
-              setMascotVideoReady(true);
+              setMascotArtReady(true);
               setMascotVideoError(false);
               onAssetLoaded("mascot");
             }}
             onError={() => {
-              if (mascotVideoAttempt === 0) setMascotVideoAttempt(1);
-              else setMascotVideoError(true);
+              if (mascotVideoAttempt === 0) {
+                setMascotVideoAttempt(1);
+                return;
+              }
+              // The animation is decorative: after the retry fails, stop holding the splash for it.
+              setMascotVideoError(true);
+              onAssetLoaded("mascot");
             }}
-          />
+          /> : <img
+            src={STARTUP_MASCOT_STILL}
+            alt=""
+            aria-hidden="true"
+            className={`startup-splash-mascot startup-splash-mascot-still startup-splash-art${artLoadedClass}`}
+            loading="eager"
+            decoding="sync"
+            onLoad={markMascotStillSettled}
+            onError={markMascotStillSettled}
+          />}
         </div>
         <div className="startup-splash-brand">
           <img
             src="/animecaos-wordmark.png"
             alt=""
             aria-hidden="true"
-            className={`startup-splash-wordmark startup-splash-art${artEntranceReady ? " startup-splash-art-loaded" : ""}`}
+            className={`startup-splash-wordmark startup-splash-art${artLoadedClass}`}
             loading="eager"
             decoding="sync"
             onLoad={() => { setWordmarkLoaded(true); onAssetLoaded("wordmark"); }}

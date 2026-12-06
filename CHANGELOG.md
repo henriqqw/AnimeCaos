@@ -1,13 +1,12 @@
 # Changelog
 
-## Linux: correção de tela preta no AppImage (05/12/2026)
+## Linux: tela preta do AppImage (05/12/2026)
 
-- O AppImage apresentava janela completamente preta ao abrir em Linux Mint e distribuições não-Ubuntu. O WebKitGTK subia, o GTK criava a janela, mas os subprocessos WebKitWebProcess e WebKitGPUProcess falhavam silenciosamente antes de renderizar qualquer conteúdo, expondo o `BackgroundColour` preto configurado no código Wails.
-- **Causa raiz 1 (crítica):** o hook AppRun (`deploy/go/build-appimage.sh`) nunca executava o `cd "$APPDIR/usr"` que o comentário na linha 48 descrevia como necessário. A libwebkit2gtk*.so* foi patchada via `sed 's#/usr#././#g'` para que os subprocessos do WebKit encontrassem seus auxiliares pelo caminho relativo `././lib/x86_64-linux-gnu/webkit2gtk-4.1`. Sem o `cd`, esse caminho resolvia contra o diretório de trabalho do usuário, que não continha as bibliotecas, e os subprocessos falhavam.
-- **Causa raiz 2:** o hook não definia `GDK_BACKEND=x11`. O smoke test de CI define essa variável explicitamente via `xvfb-run`, mas o AppImage em si não a incluía. Em sessões onde `WAYLAND_DISPLAY` está presente, o GTK pode selecionar o backend Wayland, que falha silenciosamente com WebKitGTK em AppImages.
-- **Causa raiz 3:** sem `WEBKIT_DISABLE_COMPOSITING_MODE=1`, uma falha do WebKitGPUProcess (driver Mesa incompatível, VM, GPU restrita) não tem fallback e deixa a janela em branco.
-- **Correção:** adicionados `cd "$APPDIR/usr"`, `export GDK_BACKEND=x11` e `export WEBKIT_DISABLE_COMPOSITING_MODE=1` ao hook AppRun em `deploy/go/build-appimage.sh`. Nenhuma mudança no código Go ou em outros scripts.
-- O smoke test de CI não valida renderização visual do WebKit — verifica apenas a criação de `state.db`; a tela preta passava no CI apesar de estar presente para usuários reais.
+- **Sintoma:** no Linux Mint, o AppImage abria uma janela vazia (preta com tema escuro). O backend Go iniciava e criava `state.db`, por isso o smoke test do CI passava.
+- **Causa confirmada:** o AppImage inclui as bibliotecas do GStreamer usadas pelo WebKitGTK, mas nenhum plugin, e o `libgstreamer` incluído procura plugins apenas dentro do AppImage. O vídeo da splash (`avatar_loop.webm`) fazia o WebKit montar um pipeline sem `appsink`/`autoaudiosink`; o `WebKitWebProcess` abortava (`fatal signal 6`) antes de pintar a página. A falha foi reproduzida no WSL Ubuntu 26.04 com o AppImage v3.0.6-rc3, com o mesmo log enviado pelo usuário. O MiniBrowser do próprio AppImage isolou o gatilho: uma página simples funciona; uma página só com o vídeo derruba o processo.
+- **Segundo defeito:** o patch do diretório dos auxiliares WebKit rodava antes de o `linuxdeploy` copiar `libwebkit2gtk` e nunca foi aplicado. O app usava `WebKitWebProcess` e `WebKitNetworkProcess` do sistema e encerrava na abertura (`SIGTRAP`) quando o sistema não tinha `libwebkit2gtk-4.1-0`.
+- **Correções:** a splash só cria o `<video>` quando o WebView informa suporte a WebM VP9; caso contrário, mostra a pose estática da mascote. Depois de duas falhas de carga, o vídeo deixa de segurar a splash. O build aplica o patch depois do `linuxdeploy`, troca apenas o prefixo `/usr` e falha se o tamanho da biblioteca mudar. O smoke test do AppImage passa a exigir um `WebKitWebProcess` ativo, executado de dentro do AppImage.
+- **Revisão do rc3:** as causas atribuídas no rc3 não se confirmaram. `GDK_BACKEND=x11` já era definida pelo hook do linuxdeploy-plugin-gtk e `WEBKIT_DISABLE_COMPOSITING_MODE=1` não tinha evidência; as duas saíram do hook. O `cd "$APPDIR/usr"` permanece porque o caminho corrigido é relativo.
 
 ## Android: toolchain e diagnósticos do build de mídia (26/10/2026)
 

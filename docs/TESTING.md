@@ -4,18 +4,37 @@
 
 A baseline, os comandos, o hash do APK debug e as evidências do emulador API 36 estão em [`mobile/docs/TESTING.md`](../mobile/docs/TESTING.md). Em 25/10/2026, o APK debug (92.844.477 bytes, SHA-256 `6985E9A2CE73FCEB580086203771C7C4FA07B2DD9A995042177BEC521A87AD93`) instalou no AVD e a correção de área segura passou quatro testes instrumentados, lint, assemble e smoke visual; Vitest 22/22, Go test/vet do core e `go test ./...` desktop passaram. Isso valida apenas as fatias implementadas, não paridade nem execução no Moto g06 físico. Nesta etapa não foi repetido race. O próximo gate é o build nativo libmpv/FFmpeg; o inventário inicial detectou configuração upstream com GPL ativa, ainda não há mídia no APK.
 
-## Correção de tela preta no AppImage Linux — 05/12/2026
+## Tela preta do AppImage Linux — 05/12/2026
 
-Correção em `deploy/go/build-appimage.sh`: adicionados `cd "$APPDIR/usr"`, `export GDK_BACKEND=x11` e `export WEBKIT_DISABLE_COMPOSITING_MODE=1` ao hook AppRun. Nenhuma mudança em código Go ou outros scripts.
+As alterações do v3.0.6-rc3 no hook (`GDK_BACKEND`, `WEBKIT_DISABLE_COMPOSITING_MODE`, `cd`) não resolveram o problema: o usuário continuou com a janela preta. A causa foi reproduzida e isolada antes da nova correção.
 
-**Limitação conhecida do smoke test CI:** `verify-appimage.sh` verifica apenas que o processo sobe e cria `state.db`; não valida a renderização visual do WebKitGTK. A tela preta reportada por usuário Linux Mint passava no CI porque o backend Go subia normalmente mesmo com o WebKit falhando silenciosamente. A validação real requer executar o AppImage em Linux Mint ou VM Ubuntu limpa e confirmar que a splash e a Home renderizam visualmente.
+**Ambiente:** WSL Ubuntu 26.04 (WebKitGTK 2.52.6, GStreamer 1.28.2 base/good), Xvfb sem gerenciador de janelas, `dbus-run-session`. O AppImage publicado `AnimeCaos-3.0.6-rc3-x86_64.AppImage` foi extraído com `--appimage-extract` e iniciado por `APPDIR=<extraído> dbus-run-session -- <extraído>/AppRun`, dentro de `bwrap --dev-bind / /`. Para simular sistemas sem plugins ou sem WebKit, `bwrap --tmpfs` escondeu `/usr/lib/x86_64-linux-gnu/gstreamer-1.0` ou `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1`. As capturas vieram do framebuffer (`Xvfb -fbdir`) e o executável de cada processo WebKit, de `readlink /proc/<pid>/exe`, aos 8, 20 e 40 s. `HOME`, `XDG_*` e `GST_REGISTRY` apontaram para `/tmp`.
 
-| Item | Estado |
+| Execução (rc3) | Resultado |
 |---|---|
-| `cd "$APPDIR/usr"` no hook | Corrigido em `build-appimage.sh` |
-| `GDK_BACKEND=x11` no hook | Corrigido em `build-appimage.sh` |
-| `WEBKIT_DISABLE_COMPOSITING_MODE=1` no hook | Corrigido em `build-appimage.sh` |
-| Renderização visual em Linux Mint | **Pendente** — requer AppImage gerado pelo CI e teste em VM/máquina real |
+| Sistema com WebKitGTK e plugins GStreamer | Janela vazia; `WebKitWebProcess` encerrado antes de 8 s; log igual ao do usuário; kernel: `fatal signal 6` |
+| Plugins GStreamer do sistema ocultos | Igual à execução anterior |
+| WebKit do sistema oculto | O app encerra: `Failed to spawn child process “/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess”`, `SIGTRAP` |
+| MiniBrowser do AppImage, página simples | Página renderizada; processo ativo; executáveis do sistema (`/usr/lib/x86_64-linux-gnu/...`) |
+| MiniBrowser do AppImage, página só com `avatar_loop.webm` | Processo encerrado com o mesmo log do usuário |
+| MiniBrowser do AppImage, `canPlayType` WebM/VP9/VP8/H.264 | Todos `""`; processo ativo |
+| `GST_DEBUG=GST_REGISTRY:5` | `found libgstreamer-1.0 library at …/usr/lib`; varredura só de `…/usr/lib/gstreamer-1.0`; 0 plugins |
+| `strings` em `usr/lib/libwebkit2gtk-4.1.so.0` | Ainda contém `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1`: o patch do build não foi aplicado |
+
+O frontend foi testado numa cópia Linux em `/tmp` (o Windows deste ambiente não tem Node), com `npm ci` próprio, sem alterar o `node_modules` do repositório:
+
+| Comando | Resultado |
+|---|---|
+| `npx vitest run -t "splash de inicialização"` antes das correções | 3 testes novos falharam: interface bloqueada após falha do vídeo; `<video>` criado com `canPlayType` vazio; interface bloqueada nesse caso |
+| `deploy/go/verify-appimage.sh` (com a checagem nova) contra o rc3 | Falhou: `O WebKitWebProcess do AppImage não estava ativo 14 s após abrir, ou veio de fora do AppImage` |
+| `npx tsc --noEmit` (Node 26.13.1) | Passou |
+| `npx vitest run` | 38/38 testes passaram |
+| Bloco do patch de `build-appimage.sh` aplicado ao AppDir do rc3 | 95.202.520 bytes antes e depois; 8 bytes alterados; sem WebKit do sistema, o MiniBrowser renderizou e os auxiliares rodaram de `<AppDir>/usr/lib/webkit2gtk-4.1/` |
+| `go build -trimpath -tags desktop,production,webkit2_41` (go1.26.8, fonte `git archive HEAD` mais os arquivos desta correção) no AppDir corrigido | Home renderizada nas variantes com sistema completo, sem plugins GStreamer e sem WebKit do sistema; `WebKitWebProcess` ativo, de dentro do AppDir, aos 40 s |
+
+A primeira versão do patch usava `././lib` (um byte a menos por ocorrência) e encurtou a biblioteca em 2 bytes, o que causou `SIGSEGV` na abertura. O teste no AppDir detectou o erro; o build agora compara o tamanho do arquivo antes e depois.
+
+Pendências: AppImage gerado pelo CI com estas correções; teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Não houve alteração em código Go nesta correção; `go test ./...` não foi executado localmente.
 
 ## Correção da troca da instalação no Windows — v3.0.5
 

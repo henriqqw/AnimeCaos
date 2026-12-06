@@ -65,6 +65,25 @@ absoluto antes de executar testes Go: `go test` muda o diretório de trabalho
 para o diretório do pacote, portanto caminhos relativos ao repositório não
 identificam corretamente os runtimes no stage.
 
+O WebKitGTK de distribuição ignora `WEBKIT_EXEC_PATH` e inicia
+`WebKitWebProcess`, `WebKitNetworkProcess` e `WebKitGPUProcess` a partir de um
+diretório gravado na biblioteca (`/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1` no
+Ubuntu). Depois que o `linuxdeploy` copia `libwebkit2gtk-4.1.so.0`, o script
+troca somente o prefixo `/usr` dessa string por `././`, sem mudar o tamanho do
+arquivo, e falha se a troca não ocorrer. O hook do AppRun muda o diretório de
+trabalho para `$APPDIR/usr` durante toda a sessão, e o caminho relativo resolve
+para os auxiliares do próprio AppImage. Até a v3.0.6-rc3, essa troca rodava
+antes da cópia da biblioteca e não tinha efeito: o app usava os auxiliares do
+sistema e encerrava na abertura quando eles não existiam.
+
+O AppImage inclui as bibliotecas do GStreamer exigidas pelo WebKitGTK, mas
+nenhum plugin. O `libgstreamer` incluído se localiza por `dladdr()` e procura
+plugins apenas em `$APPDIR/usr/lib/gstreamer-1.0`, sem consultar os do sistema.
+Por isso o WebView do AppImage não reproduz áudio nem vídeo, e `canPlayType`
+responde vazio. A interface não depende de mídia no WebView: episódios abrem no
+MPV e a splash usa a pose estática da mascote. `verify-appimage.sh` exige um
+`WebKitWebProcess` ativo, executado de dentro do AppImage, 14 s após a abertura.
+
 ## Dependências de terceiros
 
 - Wails: https://github.com/wailsapp/wails (MIT).

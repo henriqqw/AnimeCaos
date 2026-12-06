@@ -117,9 +117,11 @@ beforeEach(() => {
     unobserve() {}
   } as unknown as typeof IntersectionObserver;
   Element.prototype.scrollIntoView = vi.fn();
+  // jsdom answers "" for every media type; the existing splash tests model a WebView that decodes the mascot video.
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
 });
 afterEach(cleanup);
-async function renderReadyApp() {
+async function renderReadyApp({ mascotVideo = "loaded" }: { mascotVideo?: "loaded" | "failed" | "unsupported" } = {}) {
   const originalSetTimeout = window.setTimeout;
   const expediteStartupTimers: typeof window.setTimeout = (handler, timeout, ...args) =>
     originalSetTimeout(handler, Math.min(timeout ?? 0, 1), ...args);
@@ -127,7 +129,13 @@ async function renderReadyApp() {
   try {
     const rendered = render(<App />);
     rendered.container.querySelectorAll<HTMLImageElement>(".startup-splash img").forEach((image) => fireEvent.load(image));
-    rendered.container.querySelectorAll<HTMLVideoElement>(".startup-splash video").forEach((video) => fireEvent.loadedData(video));
+    if (mascotVideo === "loaded") {
+      rendered.container.querySelectorAll<HTMLVideoElement>(".startup-splash video").forEach((video) => fireEvent.loadedData(video));
+    } else if (mascotVideo === "failed") {
+      // The first attempt and the automatic retry both fail, as in a WebView without a WebM decoder.
+      fireEvent.error(rendered.container.querySelector<HTMLVideoElement>(".startup-splash video")!);
+      fireEvent.error(rendered.container.querySelector<HTMLVideoElement>(".startup-splash video")!);
+    }
     await act(async () => {
       await new Promise<void>((resolve) => originalSetTimeout(resolve, 20));
     });
@@ -171,6 +179,29 @@ describe("splash de inicialização", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
     expect(container.querySelector(".startup-splash-video-error")).toBeNull();
     expect(container.querySelector<HTMLVideoElement>(".startup-splash-mascot-video")!.getAttribute("src")).toBe("/avatar_loop.webm?retry=2");
+  });
+
+  it("libera a interface quando o vídeo do mascote não pode ser decodificado", async () => {
+    const { container } = await renderReadyApp({ mascotVideo: "failed" });
+    expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
+    expect(container.querySelector(".startup-splash")).toBeNull();
+  });
+
+  // WebKitGTK inside the AppImage answers "" here and aborts WebKitWebProcess if a <video> is created anyway.
+  it("mostra o mascote estático em vez do vídeo quando o WebView não toca WebM VP9", () => {
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("");
+    const { container } = render(<App />);
+    expect(container.querySelector(".startup-splash")).toBeTruthy();
+    expect(container.querySelector(".startup-splash video")).toBeNull();
+    const still = container.querySelector<HTMLImageElement>(".startup-splash-mascot-still");
+    expect(still?.getAttribute("src")).toBe("/mascots/poses/animecaos-pose-startup-v2.png");
+  });
+
+  it("libera a interface quando o WebView não toca o vídeo do mascote", async () => {
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("");
+    const { container } = await renderReadyApp({ mascotVideo: "unsupported" });
+    expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
+    expect(container.querySelector(".startup-splash")).toBeNull();
   });
 });
 async function searchScreen() {

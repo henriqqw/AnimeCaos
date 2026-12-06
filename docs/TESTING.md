@@ -18,6 +18,28 @@ Validação da separação por plataforma em `internal/store`, `internal/secures
 
 A interface não mudou nesta etapa, então `tsc` e Vitest não foram executados. O build Android real (AAR com NDK) e o app ficam na branch `android-mobile`.
 
+## Login de contas externas (issue #4) — 05/12/2026
+
+Correção do login AniList e bloqueio do MAL sem Client Secret, conforme a [especificação de login OAuth](specs/oauth-account-login.md). Os testes foram escritos antes do código.
+
+**Ambiente:** Windows 10 com Go 1.27.4 (`CGO_ENABLED=0`, binário em `%USERPROFILE%\go\bin`); WSL Ubuntu com Go 1.26.8 e `CGO_ENABLED=1` para o race detector. A fase vermelha rodou no checkout antigo, cujos `accounts.go` e `accounts_test.go` eram idênticos aos da `dev` em `c9429fd`; a validação final rodou no worktree da branch `fix/oauth-issue-4`, saída da `dev`.
+
+| Comando/observação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin' -count=1 -v`, antes da correção | Três testes falharam pelo motivo esperado: a URL tinha `redirect_uri` e `state`; a página de retorno não tinha `frame-ancestors` nem `state`; o login MAL abriu o navegador sem segredo. `TestMALLoginWithLegacyClientSecretOpensAuthorization` já passava e protege o caminho com segredo legado. |
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin\|TestDiscordLogin\|TestOAuthReturnToApp' -count=1 -v`, no worktree | Os sete testes passaram. O teste MAL sem segredo caiu de 0,51 s (timeout do contexto) para 0,01 s. |
+| `gofmt -l` no conteúdo dos dois arquivos Go alterados, normalizado para LF | Sem saída. No worktree, `gofmt -l` direto acusa também arquivos não alterados, porque `core.autocrlf=true` grava CRLF no checkout. |
+| `go vet ./...` no worktree | Passou. O `main.go` embute `frontend/dist`, que o CI gera com `npm run build`; como build não foi executado, um `frontend/dist/index.html` vazio foi criado só para essa checagem e para o teste abaixo, e depois removido. |
+| `go test ./... -count=1` no worktree, com `TEMP`/`TMP` em `%LOCALAPPDATA%\Temp` | Todos os pacotes passaram. Com o `TEMP` padrão desta sessão (`C:\Windows\TEMP`), `TestHistoryMergesDownloadedPlaybackAndResumesOffline` falha no checkout antigo porque `filepath.EvalSymlinks` responde "Access is denied"; o teste não usa contas. |
+| `go test -race -count=1 ./internal/integrations/` no worktree, pelo WSL Ubuntu | Passou. |
+| Sondagem HTTP dos provedores | `POST` vazio em `https://anilist.co/api/v2/oauth/token` devolveu o JSON do print da issue; o MAL devolveu o mesmo erro com a dica "Check the `grant_type` parameter". A troca MAL com código falso devolveu `invalid_client` com e sem cabeçalho Basic. Nenhuma conta foi usada. |
+| `DiscordClientID` trocado para o app novo `1578955469748183052` | Os testes usam a constante e passaram sem alteração. |
+| Configurações dos provedores informadas pelo mantenedor | Cliente AniList `39400`: Redirect URL `http://localhost:9742`, igual ao exigido. Cliente MAL: App Type `web` e Redirect `http://localhost:9743/`. Nenhum segredo foi copiado para o repositório. |
+
+O teste do core Android que segue o novo contrato (`TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures`) não existe na `dev`; ele entra na `android-mobile` junto com a sincronização desta mudança, e passou no checkout antigo (`go test`, `go vet` e `-race` em `mobile/core/`).
+
+Não executados: TypeScript e Vitest (a interface não mudou), build, empacotamento e login com conta real. A configuração do app Discord novo ainda não foi verificada.
+
 ## Tela preta do AppImage Linux — 05/12/2026
 
 As alterações do v3.0.6-rc3 no hook (`GDK_BACKEND`, `WEBKIT_DISABLE_COMPOSITING_MODE`, `cd`) não resolveram o problema: o usuário continuou com a janela preta. A causa foi reproduzida e isolada antes da nova correção.

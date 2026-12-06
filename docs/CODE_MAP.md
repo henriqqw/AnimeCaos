@@ -41,6 +41,7 @@ Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `CONTRIBUTING.md` | Branches `main`/`dev`/`android-mobile`, worktree por tarefa, nomes de branch, commits, PRs, sincronização do core, releases e issues |
 | `.github/PULL_REQUEST_TEMPLATE.md` | Template de PR com conferência da base, testes executados e documentação atualizada |
 | `.github/ISSUE_TEMPLATE/` | Formulários de bug no desktop, bug no Android e sugestão; `config.yml` encaminha dúvidas ao Q&A do Discussions |
+| `docs/specs/oauth-account-login.md` | Requisitos do login OAuth de AniList, MAL e Discord, evidência da issue #4, mapa requisito → teste e pendências de configuração nos provedores |
 | `docs/architecture/SEARCH_PIPELINE_PLAN.md` | Arquitetura, comportamento implementado e próximos alvos para busca em lote, latência, identidade e preflight |
 | `docs/architecture/CATALOG_EXPANSION.md` | Contrato, registro, fluxo e critérios para integrar novos provedores de anime |
 | `.gitignore` | Exclusões do repositório; os ícones-fonte Wails têm exceções explícitas. Inclui `.task-cache/` e os artefatos locais de `mobile/`, para que não apareçam no `git status` da `main` e da `dev` |
@@ -120,9 +121,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/live_catalog_test.go` | Busca, detalhes, grupos de episódios e validação live opt-in de manifesto HLS/arquivo em amostras do início, meio e fim |
 | `internal/integrations/anilist.go` | GraphQL, descoberta, aliases, consultas de título em lote/cache AniList (incluindo ano, formato e episódios), coalescência e tradução |
 | `internal/integrations/mal_catalog.go` | Descoberta pública MyAnimeList para ranking e temporada, conversão de metadados, cache e rate gate |
-| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete` |
+| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL sem Client Secret falha antes de abrir o navegador; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete` |
 | `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
-| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList, OAuth/renovação MAL, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
+| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList (URL de autorização, página de retorno e `POST /token`), OAuth/renovação MAL e bloqueio sem Client Secret, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
 | `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat |
 | `internal/integrations/discord_windows.go`, `discord_unix.go` | IPC Discord por sistema operacional |
 | `internal/integrations/anilist_test.go` | Cache/coalescência, consulta de títulos em lote, parcialidade e aliases |

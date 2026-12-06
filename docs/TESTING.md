@@ -34,7 +34,28 @@ O frontend foi testado numa cópia Linux em `/tmp` (o Windows deste ambiente nã
 
 A primeira versão do patch usava `././lib` (um byte a menos por ocorrência) e encurtou a biblioteca em 2 bytes, o que causou `SIGSEGV` na abertura. O teste no AppDir detectou o erro; o build agora compara o tamanho do arquivo antes e depois.
 
-Pendências: AppImage gerado pelo CI com estas correções; teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Não houve alteração em código Go nesta correção; `go test ./...` não foi executado localmente.
+### v3.0.6-rc4: CI, artefato e publicação
+
+A tag `v3.0.6-rc4` (commit `ff5fbc3`) disparou o workflow **Release** `47593797718`, que passou em todos os jobs: testes de release no Windows e no Ubuntu (incluindo `go test ./...` e, no Ubuntu, `go test -race ./...`), pacote Windows com instalação, atualização e desinstalação, AppImage, checksums Sigstore e criação da release. O smoke do AppImage já exigia o `WebKitWebProcess` ativo de dentro do AppImage e terminou com `AppImage abriu, aplicou atualização e preservou state.db.`
+
+| Artefato | Bytes | SHA-256 |
+|---|---|---|
+| `AnimeCaos-3.0.6-rc4-windows-amd64.zip` | 669.971.483 | `1cd76c06b9981f062249bd20158e564270f262be5c056742e856d54bb14f99d0` |
+| `AnimeCaos-3.0.6-rc4-windows-setup.exe` | 489.717.781 | `e77fd2d5f780ec7e1a737044381c6901cd97db66101e282c206aafdaecca79f5` |
+| `AnimeCaos-3.0.6-rc4-x86_64.AppImage` | 342.972.920 | `d20300742d7e6e4ef238d8f018c5aa752b65f7b50c9c262e8b1d3b1495813994` |
+
+O AppImage publicado foi baixado com `gh release download` e conferido contra o `SHA256SUMS` da release (`sha256sum -c`: OK). No ambiente WSL descrito acima:
+
+| Verificação no AppImage do rc4 | Resultado |
+|---|---|
+| `usr/lib/libwebkit2gtk-4.1.so.0` | 95.202.520 bytes; 2 ocorrências de `././/lib/x86_64-linux-gnu/webkit2gtk-4.1` e nenhuma de `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1` |
+| `apprun-hooks/animecaos.sh` | `cd "$APPDIR/usr"`, `PATH`, `LD_LIBRARY_PATH`, `WEBKIT_INJECTED_BUNDLE_PATH` e `GIO_EXTRA_MODULES`; sem `GDK_BACKEND` e sem `WEBKIT_DISABLE_COMPOSITING_MODE` |
+| Frontend embutido em `usr/bin/AnimeCaos` (`strings`) | Contém `animecaos-pose-startup-v2.png` e `video/webm; codecs="vp9"` |
+| Execução com sistema completo, sem plugins GStreamer e sem WebKit do sistema | Home renderizada aos 8 e 20 s nas três variantes, com `v3.0.6-rc4` na barra lateral; `WebKitWebProcess` e `WebKitNetworkProcess` ativos, executados de `<AppDir>/usr/lib/webkit2gtk-4.1/` |
+
+Em 06/12/2026, a pedido do mantenedor, a `v3.0.6-rc4` deixou de ser pré-release e passou a ser a release mais recente (`gh release edit v3.0.6-rc4 --prerelease=false --latest`), com uma seção nas notas sobre as correções da 3.0.6. `GET /repos/henriqqw/AnimeCaos/releases/latest`, o endpoint consultado pelo atualizador, retorna `v3.0.6-rc4`. `update.Newer` ignora o sufixo ao comparar com a 3.0.5 (`3.0.6 > 3.0.5`) e considera `3.0.6-rc4` anterior a uma futura `3.0.6`, que também será oferecida a quem estiver no rc4.
+
+Pendências: teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Esta correção não alterou código Go.
 
 ## Correção da troca da instalação no Windows — v3.0.5
 

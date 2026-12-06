@@ -31,6 +31,12 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 - **Impacto:** a interface atual não depende disso: episódios abrem no MPV e a splash usa a pose estática. Um `<video>`, `<audio>` ou Web Audio novo na interface voltaria a deixar a janela vazia no Linux.
 - **Mitigação:** qualquer mídia nova no WebView precisa verificar `canPlayType` antes de criar o elemento, ou o empacotamento precisa incluir e validar os plugins GStreamer necessários.
 
+### [P2] AnimesFHD: legenda externa e partes de temporada sem representação no domínio — limitação conhecida
+
+- **Evidência:** a API declara `subtitle_url` em fontes `s4`, mas `domain.Stream` não tem campo de legenda e o MPV não recebe `--sub-file`. A API também divide temporadas em partes (`part`), que podem reiniciar a numeração; `domain.Episode` só tem temporada e número.
+- **Impacto:** fontes legendadas cujo `subtitle_url` entrega arquivo de legenda são descartadas, e uma versão cujos números colidem com outra parte some da lista. O adaptador falha fechado em vez de tocar sem legenda ou misturar episódios.
+- **Mitigação:** levar legenda externa até o player (campo em `domain.Stream`, gateway e MPV) e representar partes no domínio, se esses casos aparecerem com frequência no catálogo.
+
 ### [P3] Quadrado preto no canto superior esquerdo da janela no Xvfb — causa não identificada
 
 - **Evidência:** nas execuções com a correção no Xvfb sem gerenciador de janelas, um retângulo preto de 51×59 px cobre o início da wordmark no canto da janela. Ele aparece com tema claro ou escuro, com a splash em outra cor e com `WEBKIT_DISABLE_COMPOSITING_MODE=1`; não é uma janela X separada. Não aparecia no rc3 porque a página nem chegava a ser pintada.

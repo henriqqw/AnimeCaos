@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Navegador headless, MPV e trabalho descartado — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestSeleniumDeadlineStopsTheWholeBrowserTree\|TestBrowserSessionsRunOneAtATime' ./internal/providers/` no Windows e no WSL Ubuntu | Passou nos dois em cerca de 1,7 s. Contra o código anterior, falhou nos dois com `browser process ... survived the session deadline` depois de esperar 5 s pelo filho. |
+| `TestPlayDoesNotResolveTheNextEpisodeInTheBackground` | Passou; contra o código anterior falhou com o episódio seguinte resolvido uma vez depois do Play. |
+| `TestSearchAvailabilityFillsTheDetailsCache` | Passou; contra o código anterior falhou com 1 leitura da lista na checagem e 2 depois de abrir os detalhes. |
+| `TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding` | Passou; exercita a função `mpvArgs`, nova. |
+| `go test ./internal/app/` com a primeira versão da mudança | Falhou com panic em `Catalog.Details`: com `Variants`, ele escolhe a melhor variante e poderia devolver episódios de outra fonte. A checagem passou a pedir só a fonte verificada, e os testes de disponibilidade com variantes passaram. |
+| `go build ./...`, `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
 ## Restos de atualização e cache de imagens — 06/12/2026
 
 | Comando ou verificação | Resultado |

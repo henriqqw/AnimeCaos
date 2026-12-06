@@ -100,6 +100,16 @@ func (c *Controller) Start(parent context.Context, url, mode, path string, start
 	return c.start(parent, url, mode, path, start, session, nil)
 }
 
+// mpvArgs builds the MPV command line. The demuxer limits replace mpv's
+// network defaults (150 MiB read ahead and 50 MiB kept behind), and
+// auto-safe uses hardware decoding only through methods known to work,
+// falling back to software otherwise.
+func mpvArgs(url, ipc string, start float64) []string {
+	return []string{url, "--no-config", "--ytdl=no", "--idle=no", "--force-window=yes", "--ontop", "--autofit=70%", "--hls-bitrate=max",
+		"--demuxer-max-bytes=64MiB", "--demuxer-max-back-bytes=16MiB", "--hwdec=auto-safe",
+		"--input-ipc-server=" + ipc, "--start=" + fmt.Sprint(start), "--msg-level=all=warn", "--demuxer-lavf-o=allowed_extensions=ALL"}
+}
+
 // start accepts extra MPV options for package integration tests. Production
 // callers use Start and always keep the normal visible-window arguments.
 func (c *Controller) start(parent context.Context, url, mode, path string, start float64, session string, testMPVArgs []string) error {
@@ -123,8 +133,7 @@ func (c *Controller) start(parent context.Context, url, mode, path string, start
 	ipc := ipcPath(media.ID())
 	args := []string{url}
 	if mode == "mpv" {
-		args = append(args, "--no-config", "--ytdl=no", "--idle=no", "--force-window=yes", "--ontop", "--autofit=70%", "--hls-bitrate=max", "--input-ipc-server="+ipc, "--start="+fmt.Sprint(start), "--msg-level=all=warn", "--demuxer-lavf-o=allowed_extensions=ALL")
-		args = append(args, testMPVArgs...)
+		args = append(mpvArgs(url, ipc, start), testMPVArgs...)
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	platform.HideConsole(cmd)

@@ -632,13 +632,6 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 	}
 	a.Availability = nil
 	s.db.Put("history", a.Key(), domain.History{Anime: a, Episode: ep, Position: position, Updated: time.Now().Unix()})
-	if index+1 < len(episodes) {
-		go func() {
-			prefetch, cancel := context.WithTimeout(s.ctx, 15*time.Second)
-			defer cancel()
-			s.catalog.Resolve(prefetch, episodes[index+1], settings.Audio)
-		}()
-	}
 	return nil
 }
 

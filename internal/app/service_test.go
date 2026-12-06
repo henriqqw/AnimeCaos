@@ -725,3 +725,81 @@ func TestStoppingPlayerClearsThePublishedSession(t *testing.T) {
 		t.Fatalf("stop should publish a clear player event, got %#v", events)
 	}
 }
+
+// startedPlayer starts on the first attempt and reports playback progress.
+type startedPlayer struct {
+	mu      sync.Mutex
+	state   player.State
+	onState func(player.State)
+}
+
+func (p *startedPlayer) Start(_ context.Context, _, _, _ string, _ float64, session string) error {
+	state := player.State{Session: session, Playing: true, Position: 1, VideoCodec: "h264"}
+	p.mu.Lock()
+	p.state = state
+	callback := p.onState
+	p.mu.Unlock()
+	if callback != nil {
+		callback(state)
+	}
+	return nil
+}
+func (p *startedPlayer) Stop()                         {}
+func (p *startedPlayer) Close()                        {}
+func (p *startedPlayer) State() player.State           { p.mu.Lock(); defer p.mu.Unlock(); return p.state }
+func (p *startedPlayer) Command(string, float64) error { return nil }
+
+type resolveCountingProvider struct {
+	playbackProvider
+	mu       sync.Mutex
+	resolved map[string]int
+}
+
+func (p *resolveCountingProvider) Resolve(ctx context.Context, ep domain.Episode) ([]domain.Stream, error) {
+	p.mu.Lock()
+	p.resolved[ep.ID]++
+	p.mu.Unlock()
+	return p.playbackProvider.Resolve(ctx, ep)
+}
+
+// Play used to resolve the next episode in the background and drop the result:
+// requests for nothing, and a headless browser for sources that need one.
+func TestPlayDoesNotResolveTheNextEpisodeInTheBackground(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("video bytes"))
+	}))
+	defer server.Close()
+	s, err := New(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	first := domain.Episode{ID: "e1", Provider: "animefire", Season: 1, Number: 1}
+	next := domain.Episode{ID: "e2", Provider: "animefire", Season: 1, Number: 2}
+	provider := &resolveCountingProvider{
+		playbackProvider: playbackProvider{name: "animefire", streams: map[string][]domain.Stream{
+			first.ID: {{URL: server.URL + "/e1", Audio: "legendado"}},
+			next.ID:  {{URL: server.URL + "/e2", Audio: "legendado"}},
+		}},
+		resolved: map[string]int{},
+	}
+	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{provider}}
+	s.settings.Audio = "legendado"
+	s.settings.PlayerMode = "mpv"
+	fake := &startedPlayer{onState: s.onPlayer}
+	s.player = fake
+
+	if err := s.Play("play", domain.Anime{ID: "a", Provider: "animefire", Title: "Anime"}, []domain.Episode{first, next}, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	if provider.resolved[first.ID] == 0 {
+		t.Fatal("the played episode was never resolved")
+	}
+	if provider.resolved[next.ID] != 0 {
+		t.Fatalf("the next episode was resolved %d times after Play", provider.resolved[next.ID])
+	}
+}

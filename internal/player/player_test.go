@@ -142,3 +142,21 @@ func TestOldPlayerSessionIgnored(t *testing.T) {
 		t.Fatal("old event modified new player")
 	}
 }
+
+// mpv's defaults read 150 MiB ahead and keep 50 MiB behind for network
+// streams, and decode in software only.
+func TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding(t *testing.T) {
+	args := mpvArgs("http://127.0.0.1/stream", "ipc-path", 42)
+	if args[0] != "http://127.0.0.1/stream" {
+		t.Fatalf("first argument = %q, want the stream URL", args[0])
+	}
+	for _, want := range []string{"--no-config", "--input-ipc-server=ipc-path", "--start=42", "--demuxer-max-bytes=64MiB", "--demuxer-max-back-bytes=16MiB", "--hwdec=auto-safe"} {
+		found := false
+		for _, arg := range args {
+			found = found || arg == want
+		}
+		if !found {
+			t.Errorf("mpv arguments miss %s: %v", want, args)
+		}
+	}
+}

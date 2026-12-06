@@ -210,7 +210,13 @@ func (s *Service) verifySourceWithTimeout(parent context.Context, anime domain.A
 	if err != nil {
 		return 0, false
 	}
-	detail, err := provider.Details(ctx, anime)
+	// Ask the catalog for this source's own episode list: with Variants it would
+	// return the best variant, possibly from another source. Without them it
+	// keeps the list cached for 30 minutes under the same key that opening the
+	// title reads, for this source and for each of its variants.
+	single := anime
+	single.Variants = nil
+	detail, err := s.catalog.Details(ctx, single)
 	if err != nil || ctx.Err() != nil {
 		return 0, false
 	}

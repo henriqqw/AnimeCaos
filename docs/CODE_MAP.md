@@ -82,7 +82,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
 | `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper) e poda do cache de imagens para 120 MB quando passa de 150 MB |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
-| `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados |
+| `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados; preenchimento do cache de detalhes |
 | `history_cover_test.go` | Aliases legados e persistência de capa recuperada |
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
@@ -100,17 +100,18 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/otakulogia.go` | Busca GraphQL, detalhes, grupos de temporada, variantes de áudio e verificação de acesso antes de retornar streams |
 | `internal/providers/player_candidates.go` | Escopo ao contêiner de player, seleção conservadora de iframes, filtragem de anúncios conhecidos, política de Referer e detecção de intersticial |
 | `internal/providers/browser_ad_proxy.go` | Proxy HTTP loopback temporário para navegadores de scraping; bloqueia hosts de anúncios/rastreadores conhecidos e encaminha normalmente o restante |
-| `internal/providers/browser.go` | Extração de players após execução de JavaScript; prefere Firefox/GeckoDriver empacotados e usa Chromium como fallback de desenvolvimento |
-| `internal/providers/selenium.go` | Sessão WebDriver local para ler iframes/vídeos/JWPlayer renderizados, encerrar a árvore do GeckoDriver com limite e bloquear pop-ups |
+| `internal/providers/browser.go` | Extração de players após execução de JavaScript; prefere Firefox/GeckoDriver empacotados e usa Chromium como fallback de desenvolvimento; um navegador por vez no app (`acquireBrowser`) |
+| `internal/providers/selenium.go` | Sessão WebDriver local para ler iframes/vídeos/JWPlayer renderizados, encerrar a árvore do GeckoDriver, Firefox incluído, no prazo, no cancelamento e no fim da sessão, e bloquear pop-ups |
 | `internal/netx/advertising.go` | Lista de hosts conhecidos de anúncios/rastreadores e guarda contra redirecionamento HTTP a esses destinos |
 | `internal/media/hls.go`, `gateway.go` | Rejeição de redirects de anúncios em manifesto, validação de mídia e proxy local usado pelo MPV |
 | `internal/media/probe.go` | Inspeção opcional de codecs, faixa de áudio e dimensões com FFprobe; execução sem janela de console no Windows |
+| `internal/providers/selenium_process_test.go`, `process_alive_unix_test.go`, `process_alive_windows_test.go` | Usa o próprio binário de teste como GeckoDriver e Firefox falsos para provar que o prazo da sessão encerra a árvore inteira; testa o limite de um navegador por vez |
 | `internal/providers/selenium_test.go` | Preferências do Firefox, envelope WebDriver e inspeção de players renderizados |
 | `internal/providers/blogger.go` | Parser RPC e renditions Blogger |
 | `internal/providers/catalog.go` | Busca paralela, cache curto de páginas por consulta/provedor, aliases, expansão de temporada/ano com filtro de identidade, metadados visuais aplicados apenas a IDs canônicos exatos, correspondência por sequência de palavras, ranking, deduplicação, variantes e correspondência segura de episódios entre fontes |
 | `internal/catalogsearch/search.go` | Orquestração da pesquisa (candidatos, aliases, identidade canônica e paginação) chamada por `Service.Search`; o host Android da branch `android-mobile` reutiliza o pacote |
 | `internal/providers/search_intent.go` | Reconhece sufixos explícitos de temporada e ano de lançamento, produzindo consulta base sem remover esses qualificadores da correspondência final |
-| `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote |
+| `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote; lê a lista de episódios pelo cache de detalhes do catálogo, pedindo só a fonte verificada |
 | `internal/providers/animefire_test.go` | Contrato, streams offline, cancelamento/recuperação e live opt-in |
 | `internal/providers/animesfhd_test.go` | Fixtures reais, busca sem N+1, versões/paginação, versões ambíguas, partes sobrepostas, concorrência limitada e propagação de erro, IDs, filtro de embeds, redirects MP4/HLS, legenda externa, `Format` no padrão AniList, erros, cancelamento e live opt-in |
 | `internal/providers/testdata/animesfhd/` | Seis amostras JSON públicas sem BOM: busca, populares, série, filme e respectivos episódios |
@@ -159,18 +160,17 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/media/hls_test.go` | Diagnóstico claro de manifesto remoto ausente |
 | `internal/media/archive.go` | Conteúdo compactado offline |
 | `internal/media/gateway_test.go` | Cabeçalhos e resposta Range |
-| `internal/player/player.go` | Processo MPV, JSON IPC, estado, sessão, posição, codecs e dimensões |
+| `internal/player/player.go` | Processo MPV (argumentos em `mpvArgs`, com cache de rede limitado e `--hwdec=auto-safe`), JSON IPC, estado, sessão, posição, codecs e dimensões |
 | `internal/player/ipc_windows.go`, `ipc_unix.go` | IPC por sistema operacional |
-| `internal/player/player_test.go` | EOF natural, sessão, regra de 80% para episódio assistido e integração audiovisual opt-in |
+| `internal/player/player_test.go` | EOF natural, sessão, regra de 80% para episódio assistido e integração audiovisual opt-in; argumentos do MPV |
 | `internal/player/offline_test.go` | Reprodução offline |
 | `internal/platform/system.go` | Diretórios, busca de binário, abertura no sistema e segurança de caminhos; encaminha revelação de arquivo para o adaptador nativo |
-| `internal/platform/process_windows.go`, `process_unix.go` | Configuração unificada `HideConsole` para subprocessos sem janela de console; janelas gráficas filhas permanecem visíveis no Windows |
+| `internal/platform/process_windows.go`, `process_unix.go` | `HideConsole` para subprocessos sem janela de console (janelas gráficas filhas continuam visíveis no Windows), espera pelo processo anterior na reinicialização e `IsolateProcessTree`/`KillProcessTree`, que encerram um subprocesso junto com os filhos (grupo de processos fora do Windows, `taskkill /T` no Windows) |
 | `internal/platform/process_windows_test.go` | Confirma que `HideConsole` não passa estado `SW_HIDE` ao processo gráfico |
 | `internal/platform/reveal_windows.go`, `reveal_other.go` | Abre ou reutiliza a pasta no gerenciador nativo; no Windows localiza e ativa a janela do Explorer |
 | `internal/platform/window_position*.go` | Valida posição salva contra as áreas de trabalho dos monitores no Windows; teste da interseção da barra de título |
 | `internal/platform/webview.go`, `webview_windows.go`, `webview_other.go`, `webview_runtime_windows_test.go` | Descoberta do WebView2 junto ao executável, configuração do Wails para usar o runtime empacotado, ACL AppContainer e validação pelo loader Wails no Windows |
 | `internal/platform/tray_windows.go`, `tray_other.go` | Menu de notificação Windows para abrir, minimizar, ocultar na bandeja, reiniciar e sair; implementação sem ação nas demais plataformas |
-| `internal/platform/process_windows.go`, `process_unix.go` | Opções de subprocesso e espera pelo processo anterior durante reinicialização |
 | `internal/platform/publish.go` | Publicação de arquivo temporário |
 | `internal/platform/publish_test.go` | Não sobrescrever arquivo já existente |
 | `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app; progresso reportado uma vez por percentual e cópia do AppImage por streaming |

@@ -13,6 +13,7 @@ import (
 
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/providers"
+	"github.com/henriqqw/animecaos/internal/store"
 )
 
 type availabilityFixtureProvider struct {
@@ -384,5 +385,39 @@ func TestAvailabilitySourceTimeoutStopsAStalledProvider(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("source timeout was not enforced: %s", elapsed)
+	}
+}
+
+// Opening the details of a title the search check just verified must not
+// fetch its episode list again.
+func TestSearchAvailabilityFillsTheDetailsCache(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("video"))
+	}))
+	defer server.Close()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	anime := domain.Anime{ID: "a1", Provider: "animefire", Title: "Playable"}
+	provider := &availabilityFixtureProvider{name: "animefire", detail: domain.Detail{Episodes: []domain.Episode{{ID: "e1", Provider: "animefire", Season: 1, Number: 1}}}, streams: map[string][]domain.Stream{"e1": {{URL: server.URL + "/video"}}}}
+	s := &Service{catalog: &providers.Catalog{Providers: []domain.AnimeProvider{provider}, Store: db}, emit: func(string, any) {}, availabilityCache: map[string]availabilityCacheEntry{}}
+
+	_ = s.verifySearchAvailability(context.Background(), domain.SearchResult{Items: []domain.Anime{anime}})
+	provider.mu.Lock()
+	checked := provider.calls
+	provider.mu.Unlock()
+	if checked == 0 {
+		t.Fatal("the search check never read the episode list")
+	}
+	if _, err := s.catalog.Details(context.Background(), anime); err != nil {
+		t.Fatal(err)
+	}
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	if provider.calls != checked {
+		t.Fatalf("opening details read the episode list again: %d calls after the check, %d after details", checked, provider.calls)
 	}
 }

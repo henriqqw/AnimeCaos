@@ -1,5 +1,12 @@
 # Changelog
 
+## Release Go/Wails v3.1.0
+
+- Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23) e a checagem de atualização ao reabrir o app (PR #16). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.
+- **Fica para a fase 2:** WebView2 Evergreen no lugar do runtime fixo de 672 MB, Firefox fora do pacote do Windows, ffmpeg e ffprobe compartilhados, compressão dos pacotes e GPU no Linux. Todos mexem só no empacotamento e dependem de um ensaio com tag.
+- O `release.yml` mudou na PR #13, então a tag final precisa de um ensaio `-rcN` antes (`CONTRIBUTING.md`, passo 6).
+- Comandos e resultados da verificação em `docs/TESTING.md`.
+
 ## Desempenho: interface leve no Linux, imagens e progresso (06/12/2026)
 
 - **Imagens:** `api.Image` devolve a imagem inteira em base64 pela ponte do Wails, e cada montagem pedia de novo. `Image.tsx` guarda as 96 imagens resolvidas mais recentes e compartilha a requisição em andamento: voltar à Home pediu cada capa uma vez, contra quatro vezes antes (card e destaque, duas vezes).

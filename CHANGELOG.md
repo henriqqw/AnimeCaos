@@ -2,9 +2,10 @@
 
 ## Catálogo: AnimesFHD (05/12/2026)
 
-- Adicionado AnimesFHD ao catálogo Go com busca paginada pela API pública, temporadas/áudios explícitos em detalhes e fontes nativas MP4/HLS. A busca do adaptador não consulta a ficha de cada resultado; o preflight existente da aplicação permanece ativo.
-- Adicionadas seis fixtures sem BOM, testes de contrato, paginação, redirecionamentos, falhas e cancelamento; consulta ao site e diagnóstico MPV disponíveis apenas por opt-in. Legendas externas ainda não são representadas no contrato de streams do app.
-- Cópias já consolidadas pela API não geram consultas adicionais; versões de áudio do mesmo episódio ficam numa linha com opções na resolução. Partes com numeração sobreposta retornam erro por falta de representação no domínio.
+- Contribuição externa (PR #3): adaptador da API pública do AnimesFHD (`animesfhd` no catálogo), sem chave nem cookie. A busca faz uma requisição por página; `Details` segue só as versões declaradas na ficha, com temporada e áudio explícitos, e junta legendado e dublado do mesmo episódio numa linha; `Resolve` aceita só fontes nativas MP4/HLS.
+- Ajustes da revisão: `Format` segue a convenção do AniList (`MOVIE`, `TV`); o adaptador não atribui `MALID`, que continua a cargo do catálogo; as versões são buscadas com até três requisições simultâneas, para caber no preflight de 12 s; uma versão ambígua ou com partes de numeração sobreposta é descartada sem esconder as demais; as requisições usam o User-Agent padrão do app, que a API aceitou em 05/12/2026.
+- Fontes legendadas cujo `subtitle_url` entrega arquivo de legenda (WebVTT, ASS ou SRT) são descartadas, porque `domain.Stream` ainda não leva legenda externa ao player. Em 05/12/2026, o `subtitle_url` do filme das fixtures respondeu 404 e o HLS não tinha faixa de legenda; essa fonte continua oferecida.
+- Testes offline com seis fixtures reais e casos sintéticos; o teste live opt-in passou em 05/12/2026 (Frieren: 38 episódios, 2 fontes nativas). A reprodução no MPV ainda não foi validada para esta fonte.
 
 ## Linux: tela preta do AppImage (05/12/2026)
 

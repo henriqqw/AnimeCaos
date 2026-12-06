@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,8 +34,8 @@ func fhdFixture(t *testing.T, name string) []byte {
 func fhdServer(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Referer") != "https://animesfhd.net/" || !strings.Contains(r.Header.Get("User-Agent"), "Mozilla/5.0") {
-			t.Errorf("missing GET/browser headers: %s %v", r.Method, r.Header)
+		if r.Method != http.MethodGet || r.Header.Get("Referer") != "https://animesfhd.net/" || !strings.Contains(r.Header.Get("User-Agent"), "AnimeCaos/") {
+			t.Errorf("missing GET, Referer or app User-Agent: %s %v", r.Method, r.Header)
 		}
 		handler(w, r)
 	}))
@@ -89,8 +90,8 @@ func TestAnimesFHDRealDetailsAndSources(t *testing.T) {
 		series, episode, details, sources, format, route string
 		count                                            int
 	}{
-		{"1709160706373932", "22882", "serie-1709160706373932", "episodio-22882", "tv", "/api/v/s6?source=2016384480747057&playlist=.m3u8", 6},
-		{"2110072639862535", "1049086484300956", "serie-filme-2110072639862535", "episodio-filme-1049086484300956", "movie", "/api/v/s4?source=2591675809550102&playlist=.m3u8", 1},
+		{"1709160706373932", "22882", "serie-1709160706373932", "episodio-22882", "TV", "/api/v/s6?source=2016384480747057&playlist=.m3u8", 6},
+		{"2110072639862535", "1049086484300956", "serie-filme-2110072639862535", "episodio-filme-1049086484300956", "MOVIE", "/api/v/s4?source=2591675809550102&playlist=.m3u8", 1},
 	} {
 		t.Run(tc.format, func(t *testing.T) {
 			details, sources := fhdFixture(t, tc.details), fhdFixture(t, tc.sources)
@@ -103,6 +104,12 @@ func TestAnimesFHDRealDetailsAndSources(t *testing.T) {
 					w.Write(details)
 				case "/api/episodes/" + tc.episode:
 					w.Write(sources)
+				case "/api/v/s4":
+					if r.URL.Query().Get("subtitle") != "1" {
+						t.Errorf("stream probed instead of subtitle: %s", r.URL)
+					}
+					w.WriteHeader(http.StatusNotFound)
+					fmt.Fprint(w, `{"error":"Legenda indisponível para esta fonte."}`)
 				default:
 					t.Errorf("unexpected request %s", r.URL)
 					http.NotFound(w, r)
@@ -111,7 +118,7 @@ func TestAnimesFHDRealDetailsAndSources(t *testing.T) {
 			p := NewAnimesFHD(netx.New())
 			p.Base = base
 			d, err := p.Details(context.Background(), domain.Anime{ID: tc.series})
-			if err != nil || len(d.Episodes) != tc.count || d.Anime.EpisodeCount != tc.count || d.Anime.Format != tc.format {
+			if err != nil || len(d.Episodes) != tc.count || d.Anime.EpisodeCount != tc.count || d.Anime.Format != tc.format || d.Anime.MALID != 0 {
 				t.Fatalf("details: %+v %v", d, err)
 			}
 			ep := d.Episodes[0]
@@ -119,7 +126,7 @@ func TestAnimesFHDRealDetailsAndSources(t *testing.T) {
 				t.Fatalf("episode identity: %+v", ep)
 			}
 			streams, err := p.Resolve(context.Background(), ep)
-			if err != nil || len(streams) != 1 || streams[0].Kind != "hls" || streams[0].URL != base+tc.route || streams[0].Audio != "legendado" || streams[0].Headers["Referer"] != "https://animesfhd.net/" || streams[0].Headers["User-Agent"] == "" {
+			if err != nil || len(streams) != 1 || streams[0].Kind != "hls" || streams[0].URL != base+tc.route || streams[0].Audio != "legendado" || streams[0].Headers["Referer"] != "https://animesfhd.net/" || streams[0].Headers["User-Agent"] != "" {
 				t.Fatalf("streams: %+v %v", streams, err)
 			}
 		})
@@ -209,19 +216,135 @@ func TestAnimesFHDDoesNotInferEpisodeIdentity(t *testing.T) {
 	}
 }
 
-func TestAnimesFHDRejectsOverlappingParts(t *testing.T) {
+func TestAnimesFHDSkipsOverlappingPart(t *testing.T) {
 	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/series/10" {
-			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra"},"versions":[{"series_id":10,"season":1,"part":1},{"series_id":20,"season":1,"part":2}],"episodes":[{"id":101,"episode_number":1}]}`)
-		} else {
-			fmt.Fprint(w, `{"series":{"id":20,"title":"Obra Parte 2"},"episodes":[{"id":201,"episode_number":1}]}`)
+		switch r.URL.Path {
+		case "/api/series/10":
+			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra"},"versions":[{"series_id":10,"season":1,"part":1},{"series_id":20,"season":1,"part":2},{"series_id":30,"season":2}],"episodes":[{"id":101,"episode_number":1}]}`)
+		case "/api/series/20":
+			fmt.Fprint(w, `{"series":{"id":20,"title":"Obra Parte 2"},"episodes":[{"id":201,"episode_number":1},{"id":202,"episode_number":2}]}`)
+		default:
+			fmt.Fprint(w, `{"series":{"id":30,"title":"Obra T2"},"episodes":[{"id":301,"episode_number":1}]}`)
 		}
 	})
 	p := NewAnimesFHD(netx.New())
 	p.Base = base
+	d, err := p.Details(context.Background(), domain.Anime{ID: "10"})
+	if err != nil || len(d.Episodes) != 2 || d.Episodes[0].ID != "101" || d.Episodes[1].ID != "301" {
+		t.Fatalf("an overlapping part must be dropped as a whole without hiding other versions: %+v %v", d.Episodes, err)
+	}
+}
+
+func TestAnimesFHDSkipsAmbiguousVersion(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/series/10":
+			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra","category":"legendado"},"seo":{"season":3},"versions":[{"series_id":10,"season":1,"audio":"legendado"},{"series_id":10,"season":2,"audio":"legendado"},{"series_id":20,"season":2,"audio":"dublado"},{"series_id":20,"season":3,"audio":"dublado"},{"series_id":30,"season":4,"audio":"legendado"}],"episodes":[{"id":101,"episode_number":1}]}`)
+		case "/api/series/30":
+			fmt.Fprint(w, `{"series":{"id":30,"title":"Obra T4"},"episodes":[{"id":301,"episode_number":1}]}`)
+		default:
+			t.Errorf("ambiguous version requested: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	d, err := p.Details(context.Background(), domain.Anime{ID: "10"})
+	if err != nil || len(d.Episodes) != 2 {
+		t.Fatalf("ambiguous versions must not hide the work: %+v %v", d, err)
+	}
+	selected, other := d.Episodes[0], d.Episodes[1]
+	if d.Anime.Season != 3 || selected.ID != "101" || selected.Season != 3 || selected.Audio != "legendado" || other.ID != "301" || other.Season != 4 {
+		t.Fatalf("selected work must fall back to its SEO season and category: %+v", d.Episodes)
+	}
+}
+
+func TestAnimesFHDFetchesVersionsConcurrently(t *testing.T) {
+	var mu sync.Mutex
+	inFlight, peak := 0, 0
+	overlap := make(chan struct{})
+	var once sync.Once
+	versions := []string{}
+	for season := 2; season <= 7; season++ {
+		versions = append(versions, fmt.Sprintf(`{"series_id":%d,"season":%d,"audio":"legendado"}`, season*10, season))
+	}
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/api/series/")
+		if id == "10" {
+			fmt.Fprintf(w, `{"series":{"id":10,"title":"Obra"},"versions":[{"series_id":10,"season":1,"audio":"legendado"},%s],"episodes":[{"id":101,"episode_number":1}]}`, strings.Join(versions, ","))
+			return
+		}
+		mu.Lock()
+		inFlight++
+		peak = max(peak, inFlight)
+		current := inFlight
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+		if current >= 2 {
+			once.Do(func() { close(overlap) })
+		}
+		select {
+		case <-overlap:
+		case <-time.After(2 * time.Second):
+		}
+		fmt.Fprintf(w, `{"series":{"id":%s,"title":"Obra %s"},"episodes":[{"id":%s1,"episode_number":1}]}`, id, id, id)
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	d, err := p.Details(context.Background(), domain.Anime{ID: "10"})
+	if err != nil || len(d.Episodes) != 7 {
+		t.Fatalf("versions: %+v %v", d.Episodes, err)
+	}
+	for i, ep := range d.Episodes {
+		if ep.Season != i+1 {
+			t.Fatalf("version order lost: %+v", d.Episodes)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if peak < 2 || peak > fhdVersionWorkers {
+		t.Fatalf("concurrent version requests = %d, want 2..%d", peak, fhdVersionWorkers)
+	}
+}
+
+func TestAnimesFHDVersionFailureStopsSiblings(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/series/10":
+			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra"},"versions":[{"series_id":20,"season":2},{"series_id":30,"season":3}],"episodes":[{"id":101,"episode_number":1}]}`)
+		case "/api/series/20":
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	started := time.Now()
 	_, err := p.Details(context.Background(), domain.Anime{ID: "10"})
-	if err == nil || !strings.Contains(err.Error(), "partes") {
-		t.Fatalf("overlapping parts must not become the same episode: %v", err)
+	var httpErr *netx.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Status != http.StatusNotFound {
+		t.Fatalf("root cause hidden by sibling cancellation: %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("pending version request was not cancelled: %s", elapsed)
+	}
+}
+
+func TestAnimesFHDFormatUsesAniListConvention(t *testing.T) {
+	p := NewAnimesFHD(netx.New())
+	if movie := p.model(fhdSeries{ID: "1", Title: "Filme", Category: "filme"}); movie.Format != "MOVIE" {
+		t.Fatalf("movie format = %q", movie.Format)
+	}
+	if series := p.model(fhdSeries{ID: "2", Title: "Série", Category: "legendado"}); series.Format != "" {
+		t.Fatalf("series format = %q", series.Format)
 	}
 }
 
@@ -280,6 +403,44 @@ func TestAnimesFHDNativeFilteringAndRedirects(t *testing.T) {
 	streams, err := p.Resolve(context.Background(), domain.Episode{ID: "1", AnimeID: "10"})
 	if err != nil || len(streams) != 3 || streams[0].Kind != "hls" || streams[1].Kind != "file" || streams[2].Kind != "hls" || streams[1].Audio != "dublado" || streams[1].URL != base+"/api/v/s5?source=1" {
 		t.Fatalf("native streams/redirects: %+v %v", streams, err)
+	}
+}
+
+func TestAnimesFHDSkipsSourcesNeedingExternalSubtitles(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/episodes/1":
+			fmt.Fprint(w, `{"episode":{"id":1,"series_id":10},"sources":[`+
+				`{"url":"/vtt.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/vtt"},`+
+				`{"url":"/ass.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/ass"},`+
+				`{"url":"/srt.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/srt"},`+
+				`{"url":"/hard.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/missing"},`+
+				`{"url":"/dub.m3u8","native_video":true,"audio":"dublado","subtitle_url":"/sub/dub"}]}`)
+		case "/api/episodes/2":
+			fmt.Fprint(w, `{"episode":{"id":2,"series_id":10},"sources":[{"url":"/vtt.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/vtt"}]}`)
+		case "/sub/vtt":
+			fmt.Fprint(w, "WEBVTT\n\n00:00.000 --> 00:01.000\nOi\n")
+		case "/sub/ass":
+			fmt.Fprint(w, string(rune(0xFEFF))+"[Script Info]\nTitle: teste\n")
+		case "/sub/srt":
+			fmt.Fprint(w, "1\r\n00:00:01,000 --> 00:00:02,000\r\nOi\r\n")
+		case "/sub/missing":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"error":"Legenda indisponível para esta fonte."}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	streams, err := p.Resolve(context.Background(), domain.Episode{ID: "1", AnimeID: "10"})
+	if err != nil || len(streams) != 2 || streams[0].URL != base+"/hard.m3u8" || streams[1].URL != base+"/dub.m3u8" {
+		t.Fatalf("subbed sources served with an external subtitle file must be skipped: %+v %v", streams, err)
+	}
+	_, err = p.Resolve(context.Background(), domain.Episode{ID: "2", AnimeID: "10"})
+	if err == nil || !strings.Contains(err.Error(), "legenda externa") {
+		t.Fatalf("an episode left only with external-subtitle sources must say why: %v", err)
 	}
 }
 

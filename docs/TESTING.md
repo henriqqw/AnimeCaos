@@ -23,7 +23,30 @@ Cada teste novo foi rodado contra o código anterior à correção e falhou: `Te
 
 A seleção das notas no workflow foi simulada contra as tags reais: `v3.0.6-rc5` e `v3.0.6` usam `docs/release-notes/v3.0.6.md`, e a lista gerada parte da `v3.0.5`.
 
-Não verificado nesta etapa: login com contas reais, a página de escolha de issue renderizada (exige login no GitHub) e o pipeline de release, que só roda com uma tag.
+### Ensaio `v3.0.6-rc5` e publicação
+
+A tag `v3.0.6-rc5`, no commit `8ec881d` da `main` (merge da PR #11), ensaiou o workflow alterado. O [workflow `47604363331`](https://github.com/henriqqw/AnimeCaos/actions/runs/47604363331) passou nos cinco jobs: testes de release no Windows e no Ubuntu, pacote Windows com instalação, atualização e desinstalação, AppImage com o smoke de atualização, e publicação. A pré-release saiu com as notas de `docs/release-notes/v3.0.6.md`, a lista gerada a partir da `v3.0.5` e os avisos fixos em português, e a Latest continuou na `v3.0.6-rc4`.
+
+A tag `v3.0.6`, no mesmo commit, disparou o [workflow `47605523915`](https://github.com/henriqqw/AnimeCaos/actions/runs/47605523915). Na primeira tentativa, os testes e o pacote Windows passaram, mas o job Linux recebeu HTTP 403 da API do GitHub ao conferir o digest do GeckoDriver (cota anônima por IP, registrada no [CODE_REVIEW](CODE_REVIEW.md)), e a publicação não rodou. `gh run rerun 47605523915 --failed` repetiu o job Linux e a publicação; a segunda tentativa passou e publicou a release às 04:17 UTC com o pacote Windows da primeira.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.0.6` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.0.6` é a Latest. |
+| `git ls-remote` das tags | `v3.0.6` e `v3.0.6-rc5` apontam para `8ec881d`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.0.5". A lista gerada cobre `v3.0.5...v3.0.6`, com sete PRs (#3, #5, #6 e #8 a #11) e animesfhd como novo contribuidor; os avisos fixos estão em português, sem as seções antigas. |
+
+A correção dessa consulta na `dev` foi testada no trecho que consulta a API:
+
+| Script | Sem token | `GITHUB_TOKEN=invalido` |
+|---|---|---|
+| `download-browser-runtime-linux.sh`, no WSL Ubuntu, com `jq` trocado por um equivalente em Python porque o WSL não tem `jq` | Digest fixado conferido, saída 0 | HTTP 401 e saída diferente de 0 |
+| `download-browser-runtime.ps1`, no Windows PowerShell 5.1 | Digest fixado conferido | HTTP 401 |
+
+`bash -n` no script Linux, o parser do PowerShell no `.ps1` e a leitura do `release.yml` com PyYAML também passaram; o YAML mostra `GITHUB_TOKEN: ${{ github.token }}` nos dois passos.
+
+Não verificado: login com contas reais, a página de escolha de issue renderizada (exige login no GitHub) e a consulta com o token do job, que só roda no workflow de release.
 
 ## MyAnimeList com cliente público — 05/12/2026
 
@@ -128,7 +151,7 @@ O AppImage publicado foi baixado com `gh release download` e conferido contra o 
 | Frontend embutido em `usr/bin/AnimeCaos` (`strings`) | Contém `animecaos-pose-startup-v2.png` e `video/webm; codecs="vp9"` |
 | Execução com sistema completo, sem plugins GStreamer e sem WebKit do sistema | Home renderizada aos 8 e 20 s nas três variantes, com `v3.0.6-rc4` na barra lateral; `WebKitWebProcess` e `WebKitNetworkProcess` ativos, executados de `<AppDir>/usr/lib/webkit2gtk-4.1/` |
 
-Em 06/12/2026, a pedido do mantenedor, a `v3.0.6-rc4` deixou de ser pré-release e passou a ser a release mais recente (`gh release edit v3.0.6-rc4 --prerelease=false --latest`), com uma seção nas notas sobre as correções da 3.0.6. `GET /repos/henriqqw/AnimeCaos/releases/latest`, o endpoint consultado pelo atualizador, retorna `v3.0.6-rc4`. `update.Newer` ignora o sufixo ao comparar com a 3.0.5 (`3.0.6 > 3.0.5`) e considera `3.0.6-rc4` anterior a uma futura `3.0.6`, que também será oferecida a quem estiver no rc4.
+Em 06/12/2026, a pedido do mantenedor, a `v3.0.6-rc4` deixou de ser pré-release e passou a ser a release mais recente (`gh release edit v3.0.6-rc4 --prerelease=false --latest`), com uma seção nas notas sobre as correções da 3.0.6. `GET /repos/henriqqw/AnimeCaos/releases/latest`, o endpoint consultado pelo atualizador, retornou `v3.0.6-rc4` até a publicação da `v3.0.6`. `update.Newer` ignora o sufixo ao comparar com a 3.0.5 (`3.0.6 > 3.0.5`) e considera `3.0.6-rc4` anterior à `3.0.6`, que por isso também é oferecida a quem está no rc4.
 
 Pendências: teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Esta correção não alterou código Go.
 

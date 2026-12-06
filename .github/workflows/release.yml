@@ -113,6 +113,8 @@ jobs:
         run: ./deploy/go/download-webview2-runtime.ps1
       - name: Download and verify Firefox and GeckoDriver runtimes
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./deploy/go/download-browser-runtime.ps1
       - name: Collect Go and frontend license material
         shell: pwsh
@@ -251,6 +253,8 @@ jobs:
           install -m 0755 "$(command -v ffmpeg)" bin/ffmpeg
           install -m 0755 "$(command -v ffprobe)" bin/ffprobe
       - name: Download and verify Firefox and GeckoDriver runtimes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash deploy/go/download-browser-runtime-linux.sh
       - name: Collect Go license material
         run: |

@@ -120,6 +120,12 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   seguem com a lista gerada pelo GitHub desde a última release final e
   terminam com os avisos fixos de atualização e assinatura. Releases finais
   são publicadas com `--latest`.
+- `download-browser-runtime.ps1` e `download-browser-runtime-linux.sh` fixam
+  versão e hash de Firefox e GeckoDriver e, antes do download, conferem o
+  digest do GeckoDriver na API do GitHub. No workflow, essa consulta leva o
+  `GITHUB_TOKEN` do job. Anônima, ela dividia com outros runners a cota de 60
+  pedidos por hora do IP, e um 403 dessa cota derrubou o job Linux da primeira
+  execução da tag `v3.0.6`.
 - Com os secrets `WINDOWS_CERTIFICATE_PFX_BASE64` e
   `WINDOWS_CERTIFICATE_PASSWORD`, o workflow assina EXE e instalador com
   Authenticode e verifica as assinaturas. Sem os dois secrets, publica os
@@ -310,6 +316,31 @@ WebView2 antes da troca; ele não simula uma migração real de `v3.0.3` para
 `v3.0.5` com processos residuais. Os testes unitários Windows cobrem a espera
 por um processo filho no diretório instalado e o encerramento do WebView2
 empacotado.
+
+## Release v3.0.6 publicada — 06/12/2026
+
+A [v3.0.6](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.6) foi
+publicada em 06/12/2026 às 01:17 (horário de Brasília) pela segunda tentativa
+do [workflow `47605523915`](https://github.com/henriqqw/AnimeCaos/actions/runs/47605523915).
+Na primeira, o job Linux recebeu 403 da API do GitHub ao conferir o digest do
+GeckoDriver ([CODE_REVIEW](CODE_REVIEW.md)), e a publicação não rodou.
+`gh run rerun --failed` repetiu o job Linux e a publicação no commit da tag,
+`8ec881d`, o mesmo que a `v3.0.6-rc5` tinha ensaiado. Os testes dos dois
+sistemas, os smokes Windows/AppImage, a assinatura Sigstore e a publicação
+passaram. O endpoint `/releases/latest` aponta para `v3.0.6`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.0.6-windows-amd64.zip` | 670.022.122 bytes | `6dc3199e86c641dfbf45caecf192091eafc4b35d0c396a638cdd53582ea72bcc` |
+| `AnimeCaos-3.0.6-windows-setup.exe` | 489.801.987 bytes | `548477b5cd91bfc69d40ee6ad9736753dfca39081364689503c771538cd6f5a7` |
+| `AnimeCaos-3.0.6-x86_64.AppImage` | 342.989.304 bytes | `93a7d78f227e878adc69bc76ba10a40f7d4d41201e52666c7594ab197c8a7725` |
+
+Os hashes de `SHA256SUMS` conferem com os digests SHA-256 dos três pacotes
+informados pela API do GitHub, e o manifesto tem assinatura Sigstore. Os
+pacotes Windows continuam sem Authenticode, como registra
+`WINDOWS-AUTHENTICODE-STATUS.txt`. Instalações v3.0.5 e v3.0.6-rc recebem a
+versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
+setup uma vez, como dizem as notas da release.
 
 ## Validação manual ainda exigida
 

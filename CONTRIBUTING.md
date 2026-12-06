@@ -142,7 +142,7 @@ Se houver conflito, resolva localmente num worktree da `android-mobile`: `git me
    ```
 
 4. Tags com `-rc`, `-beta` ou `-alpha` (por exemplo `v3.0.6-rc5`) viram pré-release no GitHub; as demais viram release normal. Acompanhe o workflow **Release** em Actions.
-5. Não mova nem reutilize uma tag já enviada: crie a próxima (`-rc6`, `v3.0.7`).
+5. Não mova nem reutilize uma tag já enviada. Se um job falhar por causa externa (rede, cota de API), repita na mesma execução só o que falhou, com `gh run rerun <id> --failed`: o commit continua o da tag, os jobs que passaram não rodam de novo e a publicação vem em seguida. Se a falha estiver no código, corrija na `dev` e crie a próxima tag (`-rc6`, `v3.0.7`).
 6. Se a mudança mexer no próprio workflow de release, envie antes uma tag `-rcN` no mesmo commit para ensaiar o pipeline. Ela usa as notas da versão base e não vira Latest.
 
 Agentes só criam tag ou release quando o pedido for explícito. O app Android ainda não tem pipeline de release; quando tiver, as tags serão `mobile-vX.Y.Z` na `android-mobile`, que não disparam o workflow do desktop (ele só reage a tags `v*`).

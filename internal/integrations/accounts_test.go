@@ -587,3 +587,211 @@ func TestCredentialReadDoesNotFallbackWhenVaultIsUnavailable(t *testing.T) {
 		t.Fatal("token lookup fell back to plaintext SQLite while the vault was unavailable")
 	}
 }
+
+func newLoginTestAccounts(t *testing.T) *Accounts {
+	t.Helper()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	meta := NewMetadata(netx.New(), db)
+	t.Cleanup(meta.Close)
+	return newTestAccounts(db, meta)
+}
+
+// freeLoopbackAddress reserves an ephemeral IPv4 loopback port for a login
+// callback listener started by the code under test.
+func freeLoopbackAddress(t *testing.T) string {
+	t.Helper()
+	probe, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	return probe.Addr().String()
+}
+
+// AL-1 (docs/specs/oauth-account-login.md): AniList answers
+// unsupported_grant_type when the implicit grant carries redirect_uri or
+// state, so the URL has only the documented parameters.
+func TestAniListLoginOpensDocumentedImplicitGrantURL(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	accounts.AniListListenAddr = freeLoopbackAddress(t)
+	browserStub := errors.New("browser handoff stubbed")
+	var opened string
+	accounts.Open = func(raw string) error {
+		opened = raw
+		return browserStub
+	}
+
+	if err := accounts.Login(context.Background(), "anilist", ""); !errors.Is(err, browserStub) {
+		t.Fatalf("AniList login error = %v", err)
+	}
+	want := "https://anilist.co/api/v2/oauth/authorize?client_id=" + AniListClientID + "&response_type=token"
+	if opened != want {
+		t.Fatalf("AniList authorization URL = %q, want %q", opened, want)
+	}
+}
+
+// AL-3, AL-4 and AL-5 (docs/specs/oauth-account-login.md): AniList no longer
+// returns a state, so the callback page supplies the login state itself and
+// only its POST completes the login.
+func TestAniListLoginAcceptsTokenOnlyFromItsOwnCallbackPage(t *testing.T) {
+	graphQL := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer anilist-access" {
+			t.Errorf("AniList profile authorization = %q", got)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"Viewer": map[string]any{
+			"id": 42, "name": "Fixture AniList", "avatar": map[string]string{"large": "https://fixture.invalid/avatar.png"},
+			"statistics": map[string]any{"anime": map[string]int{"count": 3, "episodesWatched": 30, "minutesWatched": 720}},
+		}}})
+	}))
+	defer graphQL.Close()
+	accounts := newLoginTestAccounts(t)
+	accounts.Meta.URL = graphQL.URL
+	accounts.Meta.Gate.Interval = 0
+	listenAddress := freeLoopbackAddress(t)
+	accounts.AniListListenAddr = listenAddress
+	browser := make(chan error, 1)
+	accounts.Open = func(string) error {
+		go func() { browser <- simulateAniListCallback("http://" + listenAddress) }()
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	loginErr := accounts.Login(ctx, "anilist", "")
+	select {
+	case browserErr := <-browser:
+		if browserErr != nil {
+			t.Fatalf("AniList callback: %v (login error: %v)", browserErr, loginErr)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("AniList callback simulation did not run; login error: %v", loginErr)
+	}
+	if loginErr != nil {
+		t.Fatal(loginErr)
+	}
+	var stored Token
+	if err := accounts.readCredential("oauth:anilist", "anilist", &stored); err != nil || stored.Access != "anilist-access" {
+		t.Fatalf("AniList token was not saved securely: %+v, %v", stored, err)
+	}
+	if minimum := time.Now().Add(364 * 24 * time.Hour).Unix(); stored.Expires < minimum {
+		t.Fatalf("AniList token expiry = %d, want about one year", stored.Expires)
+	}
+	if profile := accounts.Profiles()[0]; !profile.Connected || profile.Name != "Fixture AniList" {
+		t.Fatalf("AniList profile = %+v", profile)
+	}
+}
+
+// simulateAniListCallback plays a page from another origin trying to deliver
+// a token, then the browser that AniList sends back to the loopback page.
+// JavaScript does not run here, so the last POST repeats what the page sends.
+func simulateAniListCallback(callback string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, forged := range []url.Values{
+		{"access_token": {"attacker-access"}},
+		{"access_token": {"attacker-access"}, "state": {"forged-state"}},
+	} {
+		response, err := client.PostForm(callback+"/token", forged)
+		if err != nil {
+			return err
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			return fmt.Errorf("POST /token without the page state returned HTTP %d", response.StatusCode)
+		}
+	}
+	response, err := client.Get(callback + "/")
+	if err != nil {
+		return err
+	}
+	page, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		return err
+	}
+	if policy := response.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "frame-ancestors 'none'") {
+		return fmt.Errorf("callback page can be framed; Content-Security-Policy = %q", policy)
+	}
+	state, err := callbackPageState(string(page))
+	if err != nil {
+		return err
+	}
+	response, err = client.PostForm(callback+"/token", url.Values{"access_token": {"anilist-access"}, "state": {state}})
+	if err != nil {
+		return err
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("POST /token with the page state returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+// callbackPageState reads the login state that the AniList callback page
+// embeds as `const s=<JSON string>;` for its POST /token.
+func callbackPageState(page string) (string, error) {
+	_, script, found := strings.Cut(page, "const s=")
+	if !found {
+		return "", errors.New("callback page does not embed the login state")
+	}
+	encoded, _, found := strings.Cut(script, ";")
+	if !found {
+		return "", errors.New("callback page login state is not terminated")
+	}
+	var state string
+	if err := json.Unmarshal([]byte(encoded), &state); err != nil || state == "" {
+		return "", fmt.Errorf("callback page login state %q is invalid: %v", encoded, err)
+	}
+	return state, nil
+}
+
+// MAL-1 (docs/specs/oauth-account-login.md): the registered MAL client answers
+// invalid_client to a token exchange without a Client Secret, so the login
+// stops before sending the user through an authorization that cannot finish.
+func TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	opened := false
+	accounts.Open = func(string) error {
+		opened = true
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	err := accounts.Login(ctx, "mal", MALClientID)
+	if opened {
+		t.Fatal("MAL authorization opened although the token exchange requires a Client Secret")
+	}
+	if err == nil || !strings.Contains(err.Error(), "Client Secret") {
+		t.Fatalf("MAL login without Client Secret error = %v", err)
+	}
+}
+
+// MAL-2 (docs/specs/oauth-account-login.md): installations that still hold a
+// legacy Client Secret keep the existing authorization flow.
+func TestMALLoginWithLegacyClientSecretOpensAuthorization(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	if err := accounts.SetMALClientSecret("legacy-secret"); err != nil {
+		t.Fatal(err)
+	}
+	browserStub := errors.New("browser handoff stubbed")
+	var opened string
+	accounts.Open = func(raw string) error {
+		opened = raw
+		return browserStub
+	}
+
+	err := accounts.Login(context.Background(), "mal", MALClientID)
+	if err != nil && strings.Contains(err.Error(), "127.0.0.1:9743") {
+		t.Skipf("MAL callback port is busy on this machine: %v", err)
+	}
+	if !errors.Is(err, browserStub) {
+		t.Fatalf("MAL login with legacy Client Secret error = %v", err)
+	}
+	if !strings.HasPrefix(opened, "https://myanimelist.net/v1/oauth2/authorize?") {
+		t.Fatalf("MAL authorization URL = %q", opened)
+	}
+}

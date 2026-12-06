@@ -16,6 +16,7 @@ Este diretório descreve o aplicativo Go/Wails desktop que está na raiz do repo
 | Como ampliar o catálogo e integrar novas fontes | [Expansão do catálogo](architecture/CATALOG_EXPANSION.md) |
 | SQLite, cache e migração de instalações antigas | [Dados e migrações](architecture/DATA_AND_MIGRATIONS.md) |
 | AniList, MyAnimeList, MangaDex, Discord e atualizador | [Integrações externas](architecture/INTEGRATIONS.md) |
+| Requisitos e evidência do login OAuth das contas | [Especificação de login OAuth](specs/oauth-account-login.md) |
 | Testar uma alteração ou entender o que ainda falta | [Testes](TESTING.md) e [matriz de migração](GO_MIGRATION_MATRIX.md) |
 | Executar ou distribuir localmente | [Desenvolvimento e operação](OPERATIONS.md) e [distribuição](DISTRIBUTION.md) |
 | Identidade visual, componentes e comportamento responsivo | [System design](SYSTEM_DESIGN.md) |

@@ -1,6 +1,13 @@
 # Revisão técnica — AnimeCaos
 
-Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
+Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
+
+### [P1] Login AniList recusado com `unsupported_grant_type` — corrigido no código; login real pendente
+
+- **Evidência:** a [issue #4](https://github.com/henriqqw/AnimeCaos/issues/4) mostrou o JSON `unsupported_grant_type`. O servidor OAuth do AniList devolve exatamente esse JSON; o do MAL usa outra dica. A URL do app tinha `redirect_uri` e `state`, que a documentação do fluxo implícito não lista e que outros clientes (izumi, AniSequel, AnymeX) relatam como causa do mesmo erro.
+- **Correção:** a URL leva só `client_id` e `response_type=token`. A página do retorno local embute o `state` da tentativa no `POST /token`, que recusa requisições sem ele, e envia `frame-ancestors 'none'`.
+- **Cobertura:** `TestAniListLoginOpensDocumentedImplicitGrantURL` e `TestAniListLoginAcceptsTokenOnlyFromItsOwnCallbackPage`. O teste AniList do Engine Android segue o mesmo contrato e entra na `android-mobile` na sincronização com a `dev`.
+- **Limite:** o AniList não devolve `state`, então uma página que navegue a janela principal para `http://localhost:9742/#access_token=...` durante os dois minutos do login consegue entregar outro token. O nome da conta conectada aparece na tela Contas. O Redirect URL do cliente AniList (`http://localhost:9742`) foi conferido pelo mantenedor em 05/12/2026; o login com conta real não foi verificado.
 
 Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
 
@@ -30,6 +37,12 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 - **Evidência:** o AppImage não inclui plugins GStreamer e o `libgstreamer` incluído não consulta os plugins do sistema. No WebKit do AppImage, `canPlayType` responde vazio para WebM, VP8, VP9 e H.264; criar um `<video>` com fonte derruba o `WebKitWebProcess`.
 - **Impacto:** a interface atual não depende disso: episódios abrem no MPV e a splash usa a pose estática. Um `<video>`, `<audio>` ou Web Audio novo na interface voltaria a deixar a janela vazia no Linux.
 - **Mitigação:** qualquer mídia nova no WebView precisa verificar `canPlayType` antes de criar o elemento, ou o empacotamento precisa incluir e validar os plugins GStreamer necessários.
+
+### [P2] AnimesFHD: legenda externa e partes de temporada sem representação no domínio — limitação conhecida
+
+- **Evidência:** a API declara `subtitle_url` em fontes `s4`, mas `domain.Stream` não tem campo de legenda e o MPV não recebe `--sub-file`. A API também divide temporadas em partes (`part`), que podem reiniciar a numeração; `domain.Episode` só tem temporada e número.
+- **Impacto:** fontes legendadas cujo `subtitle_url` entrega arquivo de legenda são descartadas, e uma versão cujos números colidem com outra parte some da lista. O adaptador falha fechado em vez de tocar sem legenda ou misturar episódios.
+- **Mitigação:** levar legenda externa até o player (campo em `domain.Stream`, gateway e MPV) e representar partes no domínio, se esses casos aparecerem com frequência no catálogo.
 
 ### [P3] Quadrado preto no canto superior esquerdo da janela no Xvfb — causa não identificada
 
@@ -247,8 +260,17 @@ Os itens visuais acima descrevem a implementação e a validação registrada. A
 ### [P2] Login Discord e Rich Presence ainda dependem de configuração e validação no Developer Portal — pendente
 
 - **Evidência em 20/10/2026:** fixtures locais validam o callback OAuth com PKCE, leitura do perfil, cofre de credenciais e payload de Rich Presence; nenhuma autorização real nem inspeção em cliente Discord Desktop foi feita nesta rodada. O guia de cliente público do Discord demonstra a troca via SDK `Client::GetToken`; a chamada HTTP equivalente do adaptador Go ainda precisa de confirmação live.
+- **Evidência em 05/12/2026:** a issue #4 mostrou “redirect_uri de OAuth2 inválido”. O app envia `http://127.0.0.1:9744/`, e o Discord exige correspondência exata com um Redirect cadastrado, inclusive a barra final. A documentação atual aceita a troca do código sem segredo com PKCE S256 para qualquer app, mas a renovação sem segredo exige Public Client. Desde 14/10/2026, o Discord envia `iss=https://discord.com`, que o retorno valida.
+- **Troca de app em 05/12/2026:** o código passou a usar o app `1578955469748183052` no login e no Rich Presence. O encaminhamento abaixo vale para esse app. As versões publicadas enviam o ID anterior, então manter o app anterior evita quebrar a presença delas.
 - **Impacto:** se o Developer Portal não tiver o callback local `http://127.0.0.1:9744/`, o cliente público habilitado e a arte `logo`, o vínculo ou a imagem da presença não funcionarão corretamente.
 - **Encaminhamento:** configurar nome/ícone, habilitar cliente público e cadastrar o callback exato; enviar a arte `logo`; testar autorização, reprodução, pausa, seek e parada em um Discord Desktop com compartilhamento de atividade habilitado. Se a troca HTTP for recusada, substituir por `Client::GetToken` via SDK oficial ou por um backend confidencial sem distribuir segredo no app. A conta Discord apenas identifica o perfil; progresso de episódios continua nas integrações AniList/MAL.
+
+### [P2] Login MyAnimeList não conclui sem Client Secret — bloqueado antes do navegador; cadastro pendente
+
+- **Evidência em 05/12/2026:** a troca com código falso devolveu `invalid_client` com e sem o cabeçalho Basic, então o cadastro atual exige segredo. Antes desta correção, a pessoa passava pelo login e pela aprovação no MAL e só então recebia o erro.
+- **Correção parcial:** sem segredo no cofre, `Login` falha antes de iniciar o retorno local e de abrir o navegador, com mensagem que cita o Client Secret. `TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser` e `TestMALLoginWithLegacyClientSecretOpensAuthorization` cobrem os dois caminhos.
+- **Causa do cadastro:** as configurações do cliente, informadas pelo mantenedor em 05/12/2026, mostram App Type `web`, o único tipo confidencial do MAL. O tipo não pode ser trocado depois de criado.
+- **Encaminhamento:** criar um cliente MAL do tipo `other`, com o Redirect `http://localhost:9743/`, ou um serviço intermediário; trocar `MALClientID`, retirar o bloqueio e deixar de enviar segredo na troca quando o novo cadastro for verificado. Não embutir segredo no app.
 
 ### [P2] Credenciais de contas em instalações antigas no SQLite — mitigado no caminho ativo; revisão de release pendente
 

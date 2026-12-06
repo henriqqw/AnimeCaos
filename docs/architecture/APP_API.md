@@ -39,7 +39,7 @@ Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou 
 
 | Evento | Payload aproximado |
 |---|---|
-| `player` | `{state, anime, episode}` |
+| `player` | `{state, anime, episode}`, emitido quando algo além da posição muda, no fim do arquivo, em erro ou quando o segundo inteiro da posição muda (cerca de uma vez por segundo durante a reprodução) |
 | `download` | Um registro `Download` atualizado |
 | `error` | Texto de erro assíncrono |
 | `update` | `{id, percent}` |

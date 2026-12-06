@@ -34,7 +34,7 @@ Os tipos e argumentos visíveis para o frontend estão definidos em `frontend/sr
 
 | Evento | Conteúdo | Uso |
 |---|---|---|
-| `player` | `PlayerEvent`: estado, anime e episódio | Atualiza player, histórico e progresso de reprodução |
+| `player` | `PlayerEvent`: estado, anime e episódio; o MPV informa a posição a cada quadro, e o controlador publica quando outro campo muda ou quando muda o segundo inteiro | Atualiza player, histórico e progresso de reprodução |
 | `download` | `domain.Download` | Atualiza fila e estado de cada tarefa |
 | `error` | texto de erro | Exibe falhas não associadas ao retorno de uma chamada normal |
 | `update` | mapa com `id` e `percent` | Progresso do download do pacote de atualização |

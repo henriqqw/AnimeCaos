@@ -1,5 +1,11 @@
 # Changelog
 
+## Desempenho: eventos do player e renderização (06/12/2026)
+
+- **Sintoma:** com um episódio tocando no MPV e a interface sem uso, o renderer do WebView2 gastava 4,7% de um núcleo e o processo Go 1,6% nesta máquina de 12 núcleos. O MPV informa a posição a cada quadro, cerca de 24 vezes por segundo; cada linha do IPC virava um evento com o anime e o episódio completos, e o `App` guardava o evento no estado raiz, renderizando a árvore inteira, inclusive com a janela na bandeja. No Linux, o WebKitGTK pinta isso na CPU.
+- **Correção:** o controlador do player publica o estado quando outro campo muda, no fim do arquivo, em erro ou quando o segundo inteiro da posição muda: 12 publicações em 10 s de reprodução, contra 243. No frontend, o evento vai para um store próprio lido só pela `PlayerBar`; o `App` renderiza de novo apenas quando a reprodução começa ou termina.
+- **Prateleiras:** `Rail` recriava o `ResizeObserver` e media o layout a cada renderização da página. Agora só quando muda o número de cards.
+
 ## Desempenho: navegador headless, MPV e trabalho descartado (06/12/2026)
 
 - **Firefox órfão:** quando uma consulta do player renderizado passava do prazo, `exec.CommandContext` encerrava só o GeckoDriver e o Firefox continuava rodando, sem pai. Buscas seguidas empilhavam navegadores inteiros na memória, o caso mais provável do relato de máquina travando no Linux. O GeckoDriver agora roda num grupo de processos próprio fora do Windows, e prazo, cancelamento e fim da sessão encerram a árvore inteira enquanto o driver ainda está vivo. Só um navegador roda por vez no app; a checagem da busca abria até seis.

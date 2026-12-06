@@ -798,3 +798,38 @@ describe("interface funcional", () => {
     ).toBeNull();
   });
 });
+// Rail measures its layout (scrollWidth) after each render of its parent, so a
+// layout read marks a render of the page that holds the shelves.
+describe("renderização", () => {
+  async function homeWithShelves() {
+    vi.mocked(api.Discover).mockResolvedValue({
+      trending: [{ id: "t1", provider: "anilist", title: "Demon Slayer" } as Anime, { id: "t2", provider: "anilist", title: "Frieren" } as Anime],
+      seasonal: [{ id: "s1", provider: "anilist", title: "Mob Psycho 100" } as Anime],
+      warning: "",
+    });
+    await renderReadyApp();
+    await waitFor(() => expect(screen.getAllByText("Ver anime", { exact: true }).length).toBeGreaterThan(0));
+  }
+
+  it("atualiza só a barra do player quando muda a posição do vídeo", async () => {
+    await homeWithShelves();
+    const playing = { state: { playing: true, paused: false, position: 0, duration: 1440, eof: false, error: "" }, anime: { title: "Frieren", provider: "animefire" }, episode: { season: 1, number: 3 } };
+    act(() => events.get("player")?.(playing));
+    const layoutReads = vi.spyOn(Element.prototype, "scrollWidth", "get");
+    for (let second = 1; second <= 30; second++) {
+      act(() => events.get("player")?.({ ...playing, state: { ...playing.state, position: second } }));
+    }
+    expect(screen.getByText("0:30")).toBeTruthy();
+    expect(layoutReads).not.toHaveBeenCalled();
+    layoutReads.mockRestore();
+  });
+
+  it("não mede de novo as prateleiras a cada tecla na busca do cabeçalho", async () => {
+    await homeWithShelves();
+    const layoutReads = vi.spyOn(Element.prototype, "scrollWidth", "get");
+    const input = screen.getAllByRole("searchbox", { name: "Buscar animes" })[0];
+    for (const value of ["F", "Fr", "Fri", "Frie"]) fireEvent.change(input, { target: { value } });
+    expect(layoutReads).not.toHaveBeenCalled();
+    layoutReads.mockRestore();
+  });
+});

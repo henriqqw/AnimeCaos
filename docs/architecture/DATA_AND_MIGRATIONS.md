@@ -45,14 +45,14 @@ O token da sidebar fica em `localStorage`; preferências de tema também são re
 
 ## Credenciais de contas
 
-`internal/securestore` usa o Credential Manager do Windows e o Secret Service no Linux. A primeira leitura de um token ou do Client Secret MAL legado segue esta ordem: ler o valor antigo, gravar no cofre, confirmar a gravação e só então removê-lo do bucket `auth`. A remoção ativa `PRAGMA secure_delete`, faz checkpoint/truncamento do WAL e `VACUUM` para limpar páginas livres do banco ativo. Se a gravação no cofre falhar, o valor antigo fica preservado para permitir nova tentativa; não há fallback silencioso para credenciais em texto.
+`internal/securestore` usa o Credential Manager do Windows e o Secret Service no Linux. A primeira leitura de um token segue esta ordem: ler o valor antigo, gravar no cofre, confirmar a gravação e só então removê-lo do bucket `auth`. A remoção ativa `PRAGMA secure_delete`, faz checkpoint/truncamento do WAL e `VACUUM` para limpar páginas livres do banco ativo. Se a gravação no cofre falhar, o valor antigo fica preservado para permitir nova tentativa; não há fallback silencioso para credenciais em texto. O Client Secret MAL legado não é migrado: desde 05/12/2026, o login MAL o apaga do cofre e do bucket `auth`, com a mesma limpeza.
 
-O frontend não recebe o Client Secret nem um indicador de que ele existe. Um segredo MAL que já tenha sido salvo permanece no cofre e pode ser usado internamente pelo backend; desconectar remove o token OAuth, mas preserva essa credencial legada. Backups anteriores, cópias de `state.db` e segredos já expostos fora desta instalação não podem ser revogados ou apagados pelo migrador. Linux precisa de um Secret Service ativo no usuário gráfico (por exemplo, GNOME Keyring ou KWallet); sem ele, conexão e atualização de perfil retornam erro.
+O frontend não recebe tokens nem segredos. Um Client Secret MAL salvo por versões anteriores não é mais usado e sai do cofre e do banco no próximo login MAL; desconectar remove o token OAuth. Backups anteriores, cópias de `state.db` e segredos já expostos fora desta instalação não podem ser revogados ou apagados pelo migrador. Linux precisa de um Secret Service ativo no usuário gráfico (por exemplo, GNOME Keyring ou KWallet); sem ele, conexão e atualização de perfil retornam erro.
 
 ## Arquivos baixados
 
 - Anime: organização em pastas de título sob o diretório configurado, nomes sanitizados e metadados locais. O arquivo final só é publicado após conclusão.
 - Mangá: `Manga/<título>/...cbz`, arquivo ZIP com páginas sequenciais.
-- Perfil/resumo de conta e estado de biblioteca ficam no banco, não misturados com o executável. Tokens e Client Secret ficam no cofre do sistema operacional.
+- Perfil/resumo de conta e estado de biblioteca ficam no banco, não misturados com o executável. Tokens ficam no cofre do sistema operacional.
 
 Use `platform.SafeName` para criar nomes e `platform.Within` para validar caminhos. Não apague manualmente dados do usuário para testar migração; use `ANIMECAOS_DATA_DIR` em testes isolados.

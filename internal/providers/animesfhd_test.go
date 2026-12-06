@@ -321,6 +321,9 @@ func TestAnimesFHDVersionFailureStopsSiblings(t *testing.T) {
 			case <-r.Context().Done():
 			case <-time.After(5 * time.Second):
 			}
+		case "/api/series/30":
+			// Another work behind the declared ID is fatal, unlike a removed version.
+			fmt.Fprint(w, `{"series":{"id":31,"title":"Outra obra"},"episodes":[{"id":311,"episode_number":1}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -329,12 +332,55 @@ func TestAnimesFHDVersionFailureStopsSiblings(t *testing.T) {
 	p.Base = base
 	started := time.Now()
 	_, err := p.Details(context.Background(), domain.Anime{ID: "10"})
-	var httpErr *netx.HTTPError
-	if !errors.As(err, &httpErr) || httpErr.Status != http.StatusNotFound {
+	if err == nil || !strings.Contains(err.Error(), "identidade da obra não confirmada") {
 		t.Fatalf("root cause hidden by sibling cancellation: %v", err)
 	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("pending version request was not cancelled: %s", elapsed)
+	}
+}
+
+func TestAnimesFHDDropsRemovedSecondaryVersion(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/series/10":
+			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra"},"versions":[{"series_id":10,"season":1,"audio":"legendado"},{"series_id":20,"season":1,"audio":"dublado"},{"series_id":30,"season":2,"audio":"legendado"}],"episodes":[{"id":101,"episode_number":1}]}`)
+		case "/api/series/30":
+			fmt.Fprint(w, `{"series":{"id":30,"title":"Obra T2"},"episodes":[{"id":301,"episode_number":1}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	d, err := p.Details(context.Background(), domain.Anime{ID: "10"})
+	if err != nil || len(d.Episodes) != 2 {
+		t.Fatalf("a removed dub version must not hide the work: %+v %v", d.Episodes, err)
+	}
+	if d.Episodes[0].ID != "101" || d.Episodes[0].Season != 1 || d.Episodes[0].Audio != "legendado" || d.Episodes[1].ID != "301" || d.Episodes[1].Season != 2 {
+		t.Fatalf("remaining versions changed: %+v", d.Episodes)
+	}
+}
+
+func TestAnimesFHDVersionWithoutSeasonKeepsPageSeason(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/series/10":
+			fmt.Fprint(w, `{"series":{"id":10,"title":"Obra"},"seo":{"season":2},"versions":[{"series_id":10,"season":null,"audio":"legendado"},{"series_id":20,"season":null,"audio":"dublado"}],"episodes":[{"id":101,"episode_number":1}]}`)
+		case "/api/series/20":
+			fmt.Fprint(w, `{"series":{"id":20,"title":"Obra dublada"},"seo":{"season":2},"episodes":[{"id":201,"episode_number":1}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	d, err := p.Details(context.Background(), domain.Anime{ID: "10"})
+	if err != nil || len(d.Episodes) != 1 {
+		t.Fatalf("audio versions without season must still merge: %+v %v", d.Episodes, err)
+	}
+	if ep := d.Episodes[0]; ep.Season != 2 || ep.Audio != "legendado & dublado" || d.Anime.Season != 2 {
+		t.Fatalf("a null version season replaced the page season: %+v (anime season %d)", ep, d.Anime.Season)
 	}
 }
 
@@ -372,6 +418,60 @@ func TestAnimesFHDAlternateAudioFailureKeepsPrimary(t *testing.T) {
 				t.Fatalf("wrong alternate accepted or primary hidden: %+v %v", streams, err)
 			}
 		})
+	}
+}
+
+func TestAnimesFHDResolveIgnoresAudioFromAnotherSeason(t *testing.T) {
+	for name, versions := range map[string]string{
+		"owner declared in two seasons": `{"series_id":10,"season":1,"audio":"legendado","episode_id":101},{"series_id":10,"season":2,"audio":"legendado","episode_id":101},{"series_id":30,"season":2,"audio":"dublado","episode_id":301}`,
+		"owner in another season":       `{"series_id":10,"season":2,"audio":"legendado","episode_id":101},{"series_id":30,"season":2,"audio":"dublado","episode_id":301}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/episodes/101" {
+					fmt.Fprint(w, `{"episode":{"id":101,"series_id":10,"episode_number":1},"versions":[`+versions+`],"sources":[{"url":"/s1e1.m3u8","native_video":true}]}`)
+					return
+				}
+				t.Errorf("audio from another season requested: %s", r.URL)
+				http.NotFound(w, r)
+			})
+			p := NewAnimesFHD(netx.New())
+			p.Base = base
+			streams, err := p.Resolve(context.Background(), domain.Episode{ID: "101", AnimeID: "10", Number: 1, Season: 1, Audio: "legendado"})
+			if err != nil || len(streams) != 1 || streams[0].URL != base+"/s1e1.m3u8" || streams[0].Audio != "legendado" {
+				t.Fatalf("Resolve offered another season or mislabeled the source: %+v %v", streams, err)
+			}
+		})
+	}
+}
+
+func TestAnimesFHDSkipsSourceWhenSubtitleCheckFails(t *testing.T) {
+	base := fhdServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/episodes/1":
+			fmt.Fprint(w, `{"episode":{"id":1,"series_id":10},"sources":[`+
+				`{"url":"/unknown.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/forbidden"},`+
+				`{"url":"/hard.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/missing"}]}`)
+		case "/api/episodes/2":
+			fmt.Fprint(w, `{"episode":{"id":2,"series_id":10},"sources":[{"url":"/unknown.m3u8","native_video":true,"audio":"legendado","subtitle_url":"/sub/forbidden"}]}`)
+		case "/sub/forbidden":
+			w.WriteHeader(http.StatusForbidden)
+		case "/sub/missing":
+			http.NotFound(w, r)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	})
+	p := NewAnimesFHD(netx.New())
+	p.Base = base
+	streams, err := p.Resolve(context.Background(), domain.Episode{ID: "1", AnimeID: "10"})
+	if err != nil || len(streams) != 1 || streams[0].URL != base+"/hard.m3u8" {
+		t.Fatalf("a source whose subtitle could not be checked must not be offered: %+v %v", streams, err)
+	}
+	_, err = p.Resolve(context.Background(), domain.Episode{ID: "2", AnimeID: "10"})
+	if err == nil || !strings.Contains(err.Error(), "conferir a legenda") {
+		t.Fatalf("an episode left only with unchecked sources must say why: %v", err)
 	}
 }
 

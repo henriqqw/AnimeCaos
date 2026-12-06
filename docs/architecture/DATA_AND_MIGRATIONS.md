@@ -10,6 +10,8 @@
 
 O store cria o diretório com permissão restrita no sistema Unix. MPV, FFmpeg e FFprobe são localizados primeiro ao lado do executável em `bin/`, depois na pasta do executável, no diretório `bin/` relativo à execução e, por fim, no `PATH`.
 
+Dentro do diretório de dados, `images/` guarda as capas baixadas, com o SHA-256 da URL como nome. O cache tem teto de 150 MB: dois minutos depois de abrir, `StartMaintenance` apaga as imagens usadas há mais tempo até 120 MB, e cada leitura do cache atualiza a data do arquivo uma vez por dia. `updates/` recebe o pacote e a cópia do helper de cada atualização, e a mesma manutenção apaga os que não servem mais.
+
 ## SQLite
 
 Arquivo: `state.db`. Implementação em `internal/store/store.go`, driver SQLite sem CGO (`modernc.org/sqlite`). `PRAGMA user_version=1`; banco abre com WAL, busy timeout de cinco segundos e um único connection pool.

@@ -4,6 +4,16 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Restos de atualização e cache de imagens — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestDownloadReportsProgressOncePerPercent\|TestUpdateHelper' ./internal/update/` | Passou. Contra o código anterior, o teste de progresso falhou com 1.280 chamadas para 1 MB entregue em leituras de 1.000 bytes; os dois testes do AppImage passaram antes e depois, como caracterização da troca por streaming. |
+| `go test -run 'TestRemoveUpdateLeftovers\|TestPruneImageCache\|TestImageCacheHitRefreshesUseTime' ./internal/app/` | Passou. Com a manutenção já escrita e sem a marcação de uso, `TestImageCacheHitRefreshesUseTime` falhou com a data do arquivo parada em uma semana atrás. Os testes da varredura e da poda exercitam funções novas. |
+| `go build ./...`, `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| `updateLeftovers` sobre os arquivos reais desta máquina, com a versão 3.0.6 e sem apagar nada (teste temporário, não versionado) | Listou `D:\AnimeCaos.previous-20261206-014122`, o ZIP da 3.0.6 e as seis cópias do helper de outubro. Preservou `D:\AnimeCaos`, `D:\AnimeCaos-3.0.5-windows-setup.exe`, `D:\AnimeCaosDesktop`, `updater-error.log` e a cópia do helper criada havia menos de uma hora. |
+
 ## Assets da interface — 06/12/2026
 
 | Comando ou verificação | Resultado |

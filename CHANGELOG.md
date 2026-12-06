@@ -1,5 +1,11 @@
 # Changelog
 
+## Desempenho: restos de atualização e cache de imagens (06/12/2026)
+
+- **Sintoma:** cada atualização deixava a instalação anterior renomeada para `<pasta>.previous-<data>`, o pacote baixado e uma cópia de 80 MB do helper, e nada apagava esses arquivos. Na máquina usada nos testes eram 2,6 GB: `D:\AnimeCaos.previous-20261206-014122` com 1.474 MB, o ZIP da 3.0.6 com 639 MB e seis cópias do helper de outubro. O cache de imagens estava em 205 MB, sem limite.
+- **Correção:** dois minutos depois de abrir, o app apaga a instalação anterior e a cópia com falha (só quando contêm `AnimeCaos.exe`, ou cabeçalho ELF no AppImage), cópias do helper e downloads parciais parados há mais de uma hora e pacotes que não são mais novos que a versão atual. A limpeza fica no app porque o helper é uma cópia da versão substituída, então vale já na primeira atualização depois desta release. A mesma manutenção mantém o cache de imagens abaixo de 150 MB, apagando as imagens usadas há mais tempo.
+- **Progresso:** o download da atualização reporta o percentual uma vez por valor (antes, uma vez por leitura da rede: 1.280 chamadas para 1 MB lido em blocos de 1.000 bytes), e o helper copia o AppImage por streaming em vez de carregá-lo inteiro na memória.
+
 ## Desempenho: assets da interface (06/12/2026)
 
 - **Sintoma:** o executável tinha 79 MB, dos quais 62 MB eram o `frontend/dist` embutido: 43 PNGs da mascote (49,9 MB, de 1,5 a 1,8 MB cada, 36 deles sem nenhuma referência) e o vídeo da splash em 1200 × 1558 a 60 fps (12,3 MB). As artes usadas, exibidas entre 42 e 180 px, eram decodificadas no tamanho do arquivo, cerca de 6 MB de memória cada.

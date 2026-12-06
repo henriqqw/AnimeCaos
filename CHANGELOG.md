@@ -1,5 +1,45 @@
 # Changelog
 
+## Release Go/Wails v3.1.0
+
+- Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23) e a checagem de atualização ao reabrir o app (PR #16). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.
+- **Fica para a fase 2:** WebView2 Evergreen no lugar do runtime fixo de 672 MB, Firefox fora do pacote do Windows, ffmpeg e ffprobe compartilhados, compressão dos pacotes e GPU no Linux. Todos mexem só no empacotamento e dependem de um ensaio com tag.
+- O `release.yml` mudou na PR #13, então a tag final precisa de um ensaio `-rcN` antes (`CONTRIBUTING.md`, passo 6).
+- Comandos e resultados da verificação em `docs/TESTING.md`.
+
+## Desempenho: interface leve no Linux, imagens e progresso (06/12/2026)
+
+- **Imagens:** `api.Image` devolve a imagem inteira em base64 pela ponte do Wails, e cada montagem pedia de novo. `Image.tsx` guarda as 96 imagens resolvidas mais recentes e compartilha a requisição em andamento: voltar à Home pediu cada capa uma vez, contra quatro vezes antes (card e destaque, duas vezes).
+- **Carregamento sem fim:** quando os destaques ou o histórico falhavam, o skeleton e o indicador de carregamento ficavam na tela para sempre, com a animação rodando. Agora a tela fica vazia e o erro aparece no alerta.
+- **Linux:** o Wails força o WebKitGTK a renderizar sem GPU. `Initial()` informa a plataforma, e no Linux o CSS desliga o desfoque de fundo do cabeçalho fixo, dos painéis e do leitor e o brilho animado dos skeletons.
+- **Progresso de downloads:** publicado uma vez por percentual inteiro, levando a velocidade mais recente; antes, a cada 300 ms nos downloads diretos e duas vezes por bloco de progresso do ffmpeg nos HLS. Cada publicação grava no SQLite e vira um evento.
+
+## Desempenho: eventos do player e renderização (06/12/2026)
+
+- **Sintoma:** com um episódio tocando no MPV e a interface sem uso, o renderer do WebView2 gastava 4,7% de um núcleo e o processo Go 1,6% nesta máquina de 12 núcleos. O MPV informa a posição a cada quadro, cerca de 24 vezes por segundo; cada linha do IPC virava um evento com o anime e o episódio completos, e o `App` guardava o evento no estado raiz, renderizando a árvore inteira, inclusive com a janela na bandeja. No Linux, o WebKitGTK pinta isso na CPU.
+- **Correção:** o controlador do player publica o estado quando outro campo muda, no fim do arquivo, em erro ou quando o segundo inteiro da posição muda: 12 publicações em 10 s de reprodução, contra 243. No frontend, o evento vai para um store próprio lido só pela `PlayerBar`; o `App` renderiza de novo apenas quando a reprodução começa ou termina.
+- **Prateleiras:** `Rail` recriava o `ResizeObserver` e media o layout a cada renderização da página. Agora só quando muda o número de cards.
+
+## Desempenho: navegador headless, MPV e trabalho descartado (06/12/2026)
+
+- **Firefox órfão:** quando uma consulta do player renderizado passava do prazo, `exec.CommandContext` encerrava só o GeckoDriver e o Firefox continuava rodando, sem pai. Buscas seguidas empilhavam navegadores inteiros na memória, o caso mais provável do relato de máquina travando no Linux. O GeckoDriver agora roda num grupo de processos próprio fora do Windows, e prazo, cancelamento e fim da sessão encerram a árvore inteira enquanto o driver ainda está vivo. Só um navegador roda por vez no app; a checagem da busca abria até seis.
+- **Trabalho descartado:** o Play resolvia o próximo episódio em segundo plano e jogava o resultado fora, porque nada guardava cache dele. Saiu; o autoplay resolve o episódio seguinte quando ele começa.
+- **MPV:** cache de rede limitado a 64 MiB adiante e 16 MiB atrás (os padrões do mpv são 150 e 50 MiB) e `--hwdec=auto-safe`, que usa decodificação por hardware só por métodos seguros. Durante um episódio o MPV usava 392 MB nesta máquina.
+- **Checagem da busca:** a lista de episódios passa pelo cache de detalhes do catálogo, então abrir o título depois da busca reaproveita a leitura.
+
+## Desempenho: restos de atualização e cache de imagens (06/12/2026)
+
+- **Sintoma:** cada atualização deixava a instalação anterior renomeada para `<pasta>.previous-<data>`, o pacote baixado e uma cópia de 80 MB do helper, e nada apagava esses arquivos. Na máquina usada nos testes eram 2,6 GB: `D:\AnimeCaos.previous-20261206-014122` com 1.474 MB, o ZIP da 3.0.6 com 639 MB e seis cópias do helper de outubro. O cache de imagens estava em 205 MB, sem limite.
+- **Correção:** dois minutos depois de abrir, o app apaga a instalação anterior e a cópia com falha (só quando contêm `AnimeCaos.exe`, ou cabeçalho ELF no AppImage), cópias do helper e downloads parciais parados há mais de uma hora e pacotes que não são mais novos que a versão atual. A limpeza fica no app porque o helper é uma cópia da versão substituída, então vale já na primeira atualização depois desta release. A mesma manutenção mantém o cache de imagens abaixo de 150 MB, apagando as imagens usadas há mais tempo.
+- **Progresso:** o download da atualização reporta o percentual uma vez por valor (antes, uma vez por leitura da rede: 1.280 chamadas para 1 MB lido em blocos de 1.000 bytes), e o helper copia o AppImage por streaming em vez de carregá-lo inteiro na memória.
+
+## Desempenho: assets da interface (06/12/2026)
+
+- **Sintoma:** o executável tinha 79 MB, dos quais 62 MB eram o `frontend/dist` embutido: 43 PNGs da mascote (49,9 MB, de 1,5 a 1,8 MB cada, 36 deles sem nenhuma referência) e o vídeo da splash em 1200 × 1558 a 60 fps (12,3 MB). As artes usadas, exibidas entre 42 e 180 px, eram decodificadas no tamanho do arquivo, cerca de 6 MB de memória cada.
+- **Correção:** as artes-mestre foram para `assets/mascots/`, fora do pacote. `frontend/public` ficou só com os derivados usados: seis WebP no dobro do tamanho exibido, lettering e ícone em WebP derivados de `assets/icons/` (as cópias PNG em `frontend/public` eram idênticas a eles) e o vídeo reencodado em 802 × 1040, com alfa e os mesmos 60 fps. `frontend/public` caiu de 62 MB para 2,8 MB e o executável Linux de 79,0 MB para 21,0 MB.
+- **Removido:** a prévia local da splash em Three.js (`splash-preview.html`, `splash-preview.tsx`, `splash-preview.css` e `StartupMascot.tsx`) e as dependências `three` e `@types/three`. A página nunca entrou na splash de produção; o commit `2d9584fb` guarda a versão removida.
+- **Proteção:** `assets_budget_test.go` exige que todo arquivo de `frontend/public` seja referenciado pela interface e caiba no orçamento.
+
 ## Atualização ao reabrir o app (06/12/2026)
 
 - **Sintoma:** fechar a janela pelo X deixa o AnimeCaos na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda, com a splash de novo. A checagem de atualização só acontecia quando o processo iniciava, então uma instalação aberta havia dias não recebia a versão nova.

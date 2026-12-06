@@ -34,8 +34,8 @@ Os tipos e argumentos visíveis para o frontend estão definidos em `frontend/sr
 
 | Evento | Conteúdo | Uso |
 |---|---|---|
-| `player` | `PlayerEvent`: estado, anime e episódio | Atualiza player, histórico e progresso de reprodução |
-| `download` | `domain.Download` | Atualiza fila e estado de cada tarefa |
+| `player` | `PlayerEvent`: estado, anime e episódio; o MPV informa a posição a cada quadro, e o controlador publica quando outro campo muda ou quando muda o segundo inteiro | Atualiza player, histórico e progresso de reprodução |
+| `download` | `domain.Download`, publicado uma vez por percentual inteiro do progresso, ou a cada 2 s sem tamanho ou duração conhecidos | Atualiza fila e estado de cada tarefa |
 | `error` | texto de erro | Exibe falhas não associadas ao retorno de uma chamada normal |
 | `update` | mapa com `id` e `percent` | Progresso do download do pacote de atualização |
 | `quit` | sem payload relevante | Fecha a janela após preparar a troca de versão |
@@ -57,9 +57,10 @@ Erros de métodos Wails retornam como rejeição de Promise. Erros assíncronos 
 - A chave de anime e episódio inclui fonte e ID: `provider:id`.
 - Um índice de episódio antigo não é identidade suficiente para retomar. A UI exige escolha quando `needsResolve` indica essa incerteza.
 - O catálogo preserva variantes de provedor; episódios de IDs diferentes não são concatenados como se fossem o mesmo conjunto.
-- O player dinâmico AnimesOnlineCC usa Chrome/Chromium/Edge ou Selenium com Firefox/GeckoDriver. `ANIMECAOS_BROWSER_PATH`, `ANIMECAOS_GECKODRIVER_PATH` e `ANIMECAOS_FIREFOX_PATH` selecionam executáveis. Selenium lê a configuração JWPlayer e não tenta resolver telas de verificação. Para arquivos diretos, FFprobe identifica codecs/dimensões e a app rejeita vídeo sem áudio quando a inspeção é possível.
+- O player dinâmico AnimesOnlineCC usa Chrome/Chromium/Edge ou Selenium com Firefox/GeckoDriver. `ANIMECAOS_BROWSER_PATH`, `ANIMECAOS_GECKODRIVER_PATH` e `ANIMECAOS_FIREFOX_PATH` selecionam executáveis. Selenium lê a configuração JWPlayer e não tenta resolver telas de verificação. Só um navegador roda por vez no app, e as demais consultas esperam dentro do próprio prazo. O GeckoDriver roda num grupo de processos próprio fora do Windows; prazo, cancelamento e fim da sessão encerram a árvore inteira, Firefox incluído, enquanto o driver ainda está vivo. Para arquivos diretos, FFprobe identifica codecs/dimensões e a app rejeita vídeo sem áudio quando a inspeção é possível.
 - Temporada não informada fica em `0` no backend e não deve ser apresentada como temporada 0.
-- Autoplay é disparado por término natural de reprodução e não pelo fechamento manual do processo.
+- Autoplay é disparado por término natural de reprodução e não pelo fechamento manual do processo. O Play não resolve o próximo episódio antes da hora; o autoplay o resolve quando ele começa.
+- O MPV recebe `--demuxer-max-bytes=64MiB`, `--demuxer-max-back-bytes=16MiB` e `--hwdec=auto-safe`: o cache de rede fica em 64 MiB adiante e 16 MiB atrás (os padrões do mpv são 150 e 50 MiB), e a decodificação por hardware só usa métodos seguros, voltando para software nos demais.
 - Downloads gravam em temporário e só publicam arquivo final quando a operação conclui com sucesso.
 - Ao abrir a pasta de um arquivo offline no Windows, a plataforma reutiliza uma janela existente do Explorer quando encontra a pasta e a traz para frente; caso contrário, abre o diretório e aguarda a janela aparecer.
 - Reprodução offline de um download mantém a identidade canônica do anime e do episódio. Ao consultar o histórico, uma entrada antiga `local:<caminho>` só é consolidada quando o registro de download concluído aponta para o mesmo arquivo existente; a posição mais recente é preservada e a retomada usa o arquivo local.

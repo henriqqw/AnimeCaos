@@ -121,7 +121,8 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
 });
 afterEach(cleanup);
-async function renderReadyApp({ mascotVideo = "loaded" }: { mascotVideo?: "loaded" | "failed" | "unsupported" } = {}) {
+// "stalled" fires no media event at all, as a WebView whose media pipeline hangs.
+async function renderReadyApp({ mascotVideo = "loaded" }: { mascotVideo?: "loaded" | "failed" | "unsupported" | "stalled" } = {}) {
   const originalSetTimeout = window.setTimeout;
   const expediteStartupTimers: typeof window.setTimeout = (handler, timeout, ...args) =>
     originalSetTimeout(handler, Math.min(timeout ?? 0, 1), ...args);
@@ -200,6 +201,12 @@ describe("splash de inicialização", () => {
   it("libera a interface quando o WebView não toca o vídeo do mascote", async () => {
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("");
     const { container } = await renderReadyApp({ mascotVideo: "unsupported" });
+    expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
+    expect(container.querySelector(".startup-splash")).toBeNull();
+  });
+
+  it("libera a interface quando o vídeo do mascote nunca responde", async () => {
+    const { container } = await renderReadyApp({ mascotVideo: "stalled" });
     expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
     expect(container.querySelector(".startup-splash")).toBeNull();
   });

@@ -3,7 +3,6 @@ package integrations
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,10 +23,11 @@ import (
 )
 
 type testCredentials struct {
-	mu     sync.Mutex
-	values map[string]string
-	getErr error
-	setErr error
+	mu        sync.Mutex
+	values    map[string]string
+	getErr    error
+	setErr    error
+	deleteErr error
 }
 
 func newTestCredentials() *testCredentials {
@@ -60,6 +60,9 @@ func (c *testCredentials) Set(key, value string) error {
 func (c *testCredentials) Delete(key string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.deleteErr != nil {
+		return c.deleteErr
+	}
 	if _, ok := c.values[key]; !ok {
 		return securestore.ErrNotFound
 	}
@@ -211,44 +214,35 @@ func TestSyncDoesNotMoveMALProgressBackwards(t *testing.T) {
 	}
 }
 
-func TestMALTokenExchangeUsesBasicClientAuthentication(t *testing.T) {
+// MAL-2 (docs/specs/oauth-account-login.md): the public MAL client sends
+// client_id in the body, with no client_secret and no Authorization header,
+// even when a secret saved by an older version is still in the vault.
+func TestMALTokenExchangeSendsPublicClientWithoutSecret(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		want := "Basic " + base64.StdEncoding.EncodeToString([]byte("client-id:client-secret"))
-		if got := r.Header.Get("Authorization"); got != want {
-			t.Errorf("Authorization = %q, want %q", got, want)
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("Authorization = %q, want none for a public client", got)
 		}
 		body, _ := io.ReadAll(r.Body)
 		form, err := url.ParseQuery(string(body))
 		if err != nil {
 			t.Errorf("invalid token form: %v", err)
 		}
-		if form.Get("client_id") != "client-id" || form.Get("code_verifier") != "pkce-verifier" || form.Get("grant_type") != "authorization_code" {
+		if form.Has("client_secret") {
+			t.Errorf("token exchange sent client_secret: %v", form)
+		}
+		if form.Get("client_id") != "client-id" || form.Get("code") != "authorization-code" || form.Get("code_verifier") != "pkce-verifier" || form.Get("grant_type") != "authorization_code" {
 			t.Errorf("token exchange form is incomplete: %v", form)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "refresh_token": "refresh", "expires_in": 3600})
 	}))
 	defer server.Close()
-	db, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	meta := NewMetadata(netx.New(), db)
-	defer meta.Close()
-	meta.Client.HTTP = server.Client()
-	accounts := newTestAccounts(db, meta)
+	accounts := newLoginTestAccounts(t)
+	accounts.Client.HTTP = server.Client()
 	accounts.MALOAuthBase = server.URL
-	if err := accounts.SetMALClientSecret("client-secret"); err != nil {
+	if err := accounts.Credentials.Set("mal-client-secret", `"old-secret"`); err != nil {
 		t.Fatal(err)
 	}
-	configured, err := accounts.MALClientSecretConfigured()
-	if err != nil || !configured {
-		t.Fatal("stored MAL secret was not reported as configured")
-	}
-	var plainSecret string
-	if err := db.Get("auth", malClientSecretKey, &plainSecret); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal("MAL secret was written to SQLite instead of the credential vault")
-	}
+
 	token, err := accounts.exchange(context.Background(), url.Values{
 		"client_id":     {"client-id"},
 		"grant_type":    {"authorization_code"},
@@ -261,47 +255,31 @@ func TestMALTokenExchangeUsesBasicClientAuthentication(t *testing.T) {
 	if token.Access != "access" || token.Refresh != "refresh" {
 		t.Fatalf("unexpected token response: %+v", token)
 	}
-	if err := accounts.SetMALClientSecret(""); err != nil {
-		t.Fatal(err)
-	}
-	configured, err = accounts.MALClientSecretConfigured()
-	if err != nil || configured {
-		t.Fatal("removed MAL secret still appears configured")
-	}
 }
 
-func TestMALRefreshUsesBasicAuthenticationAndPreservesRefreshToken(t *testing.T) {
+// MAL-2 (docs/specs/oauth-account-login.md): token renewal uses the same
+// public-client request and keeps the refresh token when MAL omits it.
+func TestMALRefreshSendsPublicClientAndPreservesRefreshToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		want := "Basic " + base64.StdEncoding.EncodeToString([]byte("client-id:client-secret"))
-		if got := r.Header.Get("Authorization"); got != want {
-			t.Errorf("Authorization = %q, want %q", got, want)
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("Authorization = %q, want none for a public client", got)
 		}
 		body, _ := io.ReadAll(r.Body)
 		form, err := url.ParseQuery(string(body))
 		if err != nil {
 			t.Errorf("invalid refresh form: %v", err)
 		}
-		if form.Get("client_id") != "client-id" || form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "old-refresh" {
-			t.Errorf("refresh form is incomplete: %v", form)
+		if form.Has("client_secret") || form.Get("client_id") != "client-id" || form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "old-refresh" {
+			t.Errorf("unexpected refresh form: %v", form)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"access_token": "new-access", "expires_in": 3600})
 	}))
 	defer server.Close()
-	db, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Put("auth", "mal", Token{Access: "old-access", Refresh: "old-refresh", Expires: 1}); err != nil {
-		t.Fatal(err)
-	}
-	meta := NewMetadata(netx.New(), db)
-	defer meta.Close()
-	meta.Client.HTTP = server.Client()
-	accounts := newTestAccounts(db, meta)
+	accounts := newLoginTestAccounts(t)
+	accounts.Client.HTTP = server.Client()
 	accounts.MALOAuthBase = server.URL
 	accounts.MALGate.Interval = 0
-	if err := accounts.SetMALClientSecret("client-secret"); err != nil {
+	if err := accounts.writeCredential("oauth:mal", "mal", Token{Access: "old-access", Refresh: "old-refresh", Expires: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -324,9 +302,6 @@ func TestLegacyAccountCredentialsMigrateToVault(t *testing.T) {
 	if err := db.Put("auth", "mal", legacyToken); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Put("auth", malClientSecretKey, "migration-secret"); err != nil {
-		t.Fatal(err)
-	}
 	meta := NewMetadata(netx.New(), db)
 	defer meta.Close()
 	vault := newTestCredentials()
@@ -336,23 +311,13 @@ func TestLegacyAccountCredentialsMigrateToVault(t *testing.T) {
 	if len(profiles) != 3 || !profiles[1].Connected {
 		t.Fatalf("legacy MAL token was not migrated: %+v", profiles)
 	}
-	configured, err := accounts.MALClientSecretConfigured()
-	if err != nil || !configured {
-		t.Fatalf("legacy MAL secret migration status = %v, %v", configured, err)
-	}
 	var got Token
 	if err := accounts.readCredential("oauth:mal", "mal", &got); err != nil || got != legacyToken {
 		t.Fatalf("vault token = %+v, err=%v", got, err)
 	}
-	var storedSecret string
-	if err := accounts.readCredential("mal-client-secret", malClientSecretKey, &storedSecret); err != nil || storedSecret != "migration-secret" {
-		t.Fatalf("vault secret migration failed: configured value missing")
-	}
-	for _, key := range []string{"mal", malClientSecretKey} {
-		var value json.RawMessage
-		if err := db.Get("auth", key, &value); !errors.Is(err, sql.ErrNoRows) {
-			t.Errorf("legacy credential %q remains in SQLite: %v", key, err)
-		}
+	var value json.RawMessage
+	if err := db.Get("auth", "mal", &value); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("legacy MAL token remains in SQLite: %v", err)
 	}
 }
 
@@ -748,35 +713,10 @@ func callbackPageState(page string) (string, error) {
 	return state, nil
 }
 
-// MAL-1 (docs/specs/oauth-account-login.md): the registered MAL client answers
-// invalid_client to a token exchange without a Client Secret, so the login
-// stops before sending the user through an authorization that cannot finish.
-func TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser(t *testing.T) {
+// MAL-1 (docs/specs/oauth-account-login.md): the public MAL client needs no
+// Client Secret, so the login opens the PKCE authorization right away.
+func TestMALLoginOpensPublicClientAuthorization(t *testing.T) {
 	accounts := newLoginTestAccounts(t)
-	opened := false
-	accounts.Open = func(string) error {
-		opened = true
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-
-	err := accounts.Login(ctx, "mal", MALClientID)
-	if opened {
-		t.Fatal("MAL authorization opened although the token exchange requires a Client Secret")
-	}
-	if err == nil || !strings.Contains(err.Error(), "Client Secret") {
-		t.Fatalf("MAL login without Client Secret error = %v", err)
-	}
-}
-
-// MAL-2 (docs/specs/oauth-account-login.md): installations that still hold a
-// legacy Client Secret keep the existing authorization flow.
-func TestMALLoginWithLegacyClientSecretOpensAuthorization(t *testing.T) {
-	accounts := newLoginTestAccounts(t)
-	if err := accounts.SetMALClientSecret("legacy-secret"); err != nil {
-		t.Fatal(err)
-	}
 	browserStub := errors.New("browser handoff stubbed")
 	var opened string
 	accounts.Open = func(raw string) error {
@@ -789,9 +729,294 @@ func TestMALLoginWithLegacyClientSecretOpensAuthorization(t *testing.T) {
 		t.Skipf("MAL callback port is busy on this machine: %v", err)
 	}
 	if !errors.Is(err, browserStub) {
-		t.Fatalf("MAL login with legacy Client Secret error = %v", err)
+		t.Fatalf("MAL login error = %v", err)
 	}
-	if !strings.HasPrefix(opened, "https://myanimelist.net/v1/oauth2/authorize?") {
+	authorize, err := url.Parse(opened)
+	if err != nil || authorize.Scheme != "https" || authorize.Host != "myanimelist.net" || authorize.Path != "/v1/oauth2/authorize" {
 		t.Fatalf("MAL authorization URL = %q", opened)
+	}
+	query := authorize.Query()
+	if query.Get("client_id") != MALClientID || query.Get("response_type") != "code" || query.Get("redirect_uri") != "http://localhost:9743/" || query.Get("code_challenge_method") != "plain" || query.Get("state") == "" || len(query.Get("code_challenge")) < 43 {
+		t.Fatalf("MAL authorization query = %v", query)
+	}
+}
+
+// MAL-3 (docs/specs/oauth-account-login.md): a Client Secret saved by an older
+// version is no longer used, so the MAL login removes it from the vault and
+// from the legacy SQLite copy.
+func TestMALLoginRemovesObsoleteClientSecret(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	if err := accounts.Credentials.Set("mal-client-secret", `"old-secret"`); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Store.Put("auth", malClientSecretKey, "old-secret"); err != nil {
+		t.Fatal(err)
+	}
+	accounts.MALListenAddr = freeLoopbackAddress(t)
+	browserStub := errors.New("browser handoff stubbed")
+	accounts.Open = func(string) error { return browserStub }
+
+	if err := accounts.Login(context.Background(), "mal", MALClientID); !errors.Is(err, browserStub) {
+		t.Fatalf("MAL login error = %v", err)
+	}
+	if _, err := accounts.Credentials.Get("mal-client-secret"); !securestore.IsNotFound(err) {
+		t.Fatalf("obsolete MAL secret is still in the vault: %v", err)
+	}
+	var legacy json.RawMessage
+	if err := accounts.Store.Get("auth", malClientSecretKey, &legacy); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("obsolete MAL secret is still in SQLite: %v", err)
+	}
+}
+
+// readCallbackState fetches the AniList callback page the way the browser does
+// and returns the login state the page embeds for its POST /token.
+func readCallbackState(client *http.Client, listenAddress string) (string, string, error) {
+	response, err := client.Get("http://" + listenAddress + "/")
+	if err != nil {
+		return "", "", err
+	}
+	page, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		return "", "", err
+	}
+	state, err := callbackPageState(string(page))
+	return state, string(page), err
+}
+
+// A refusal must end the login at once instead of holding the login lock until
+// the two-minute timeout.
+func TestAniListLoginEndsPromptlyWhenUserDenies(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	listenAddress := freeLoopbackAddress(t)
+	accounts.AniListListenAddr = listenAddress
+	accounts.Open = func(string) error {
+		go func() {
+			client := &http.Client{Timeout: 5 * time.Second}
+			state, page, err := readCallbackState(client, listenAddress)
+			if err != nil {
+				t.Errorf("AniList callback page: %v", err)
+				return
+			}
+			if !strings.Contains(page, "location.search") {
+				t.Error("callback page does not forward query parameters such as error")
+			}
+			// The page posts the provider's error together with its own state.
+			response, err := client.PostForm("http://"+listenAddress+"/token", url.Values{"error": {"access_denied"}, "state": {state}})
+			if err != nil {
+				t.Errorf("AniList refusal POST: %v", err)
+				return
+			}
+			response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest {
+				t.Errorf("AniList refusal POST returned HTTP %d", response.StatusCode)
+			}
+		}()
+		return nil
+	}
+	started := time.Now()
+	err := accounts.Login(context.Background(), "anilist", "")
+	if err == nil || !strings.Contains(err.Error(), "login do AniList cancelado pelo usuário") {
+		t.Fatalf("denied AniList login error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("denied AniList login took %s; expected prompt completion", elapsed)
+	}
+}
+
+func TestMALLoginEndsPromptlyWhenUserDenies(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	listenAddress := freeLoopbackAddress(t)
+	accounts.MALListenAddr = listenAddress
+	_, port, _ := net.SplitHostPort(listenAddress)
+	accounts.Open = func(raw string) error {
+		authorize, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		query := authorize.Query()
+		if got, want := query.Get("redirect_uri"), "http://localhost:"+port+"/"; got != want {
+			t.Errorf("MAL redirect_uri = %q, want %q", got, want)
+		}
+		go func() {
+			callback := "http://" + listenAddress + "/?" + url.Values{"error": {"access_denied"}, "state": {query.Get("state")}}.Encode()
+			response, requestErr := (&http.Client{Timeout: 5 * time.Second}).Get(callback)
+			if requestErr != nil {
+				t.Errorf("MAL refusal callback: %v", requestErr)
+				return
+			}
+			response.Body.Close()
+		}()
+		return nil
+	}
+	started := time.Now()
+	err := accounts.Login(context.Background(), "mal", MALClientID)
+	if err == nil || !strings.Contains(err.Error(), "login do MyAnimeList cancelado pelo usuário") {
+		t.Fatalf("denied MAL login error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("denied MAL login took %s; expected prompt completion", elapsed)
+	}
+}
+
+// A DNS name rebound to 127.0.0.1 must not read the callback page, which holds
+// the AniList login state.
+func TestLoginCallbackRejectsForeignHost(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	listenAddress := freeLoopbackAddress(t)
+	accounts.AniListListenAddr = listenAddress
+	_, port, _ := net.SplitHostPort(listenAddress)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	accounts.Open = func(string) error {
+		go func() {
+			defer cancel()
+			client := &http.Client{Timeout: 5 * time.Second}
+			for _, host := range []string{"rebind.attacker.example:" + port, "localhost:" + port, "127.0.0.1:" + port} {
+				request, _ := http.NewRequest(http.MethodGet, "http://"+listenAddress+"/", nil)
+				request.Host = host
+				response, err := client.Do(request)
+				if err != nil {
+					t.Errorf("GET with Host %s: %v", host, err)
+					return
+				}
+				page, _ := io.ReadAll(response.Body)
+				response.Body.Close()
+				foreign := strings.HasPrefix(host, "rebind.")
+				if foreign && (response.StatusCode != http.StatusBadRequest || strings.Contains(string(page), "const s=")) {
+					t.Errorf("foreign Host %s got HTTP %d with the page", host, response.StatusCode)
+				}
+				if !foreign && (response.StatusCode != http.StatusOK || !strings.Contains(string(page), "const s=")) {
+					t.Errorf("loopback Host %s got HTTP %d without the page", host, response.StatusCode)
+				}
+			}
+		}()
+		return nil
+	}
+	if err := accounts.Login(ctx, "anilist", ""); err == nil || !strings.Contains(err.Error(), "cancelado") {
+		t.Fatalf("login should end when the test cancels it: %v", err)
+	}
+}
+
+func TestLoginRemovesCredentialWhenProfileFails(t *testing.T) {
+	graphQL := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "indisponível", http.StatusServiceUnavailable)
+	}))
+	defer graphQL.Close()
+	accounts := newLoginTestAccounts(t)
+	accounts.Meta.URL = graphQL.URL
+	accounts.Meta.Gate.Interval = 0
+	listenAddress := freeLoopbackAddress(t)
+	accounts.AniListListenAddr = listenAddress
+	accounts.Open = func(string) error {
+		go func() {
+			client := &http.Client{Timeout: 5 * time.Second}
+			state, _, err := readCallbackState(client, listenAddress)
+			if err != nil {
+				t.Errorf("AniList callback page: %v", err)
+				return
+			}
+			response, err := client.PostForm("http://"+listenAddress+"/token", url.Values{"access_token": {"anilist-access"}, "state": {state}})
+			if err != nil {
+				t.Errorf("AniList token POST: %v", err)
+				return
+			}
+			response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest {
+				t.Errorf("token POST after a failed profile returned HTTP %d", response.StatusCode)
+			}
+		}()
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := accounts.Login(ctx, "anilist", ""); err == nil {
+		t.Fatal("login must fail when the profile cannot be read")
+	}
+	var stored Token
+	if err := accounts.readCredential("oauth:anilist", "anilist", &stored); err == nil {
+		t.Fatalf("token kept after a failed profile: %+v", stored)
+	}
+	if profile := accounts.Profiles()[0]; profile.Connected {
+		t.Fatalf("account shown as connected after a failed login: %+v", profile)
+	}
+}
+
+// MAL-3 cleanup is best effort: a vault that refuses it must not block the login.
+func TestMALLoginContinuesWhenObsoleteSecretCannotBeRemoved(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	credentials := newTestCredentials()
+	credentials.deleteErr = errors.New("cofre recusou a remoção")
+	accounts.Credentials = credentials
+	accounts.MALListenAddr = freeLoopbackAddress(t)
+	browserStub := errors.New("browser handoff stubbed")
+	accounts.Open = func(string) error { return browserStub }
+	if err := accounts.Login(context.Background(), "mal", MALClientID); !errors.Is(err, browserStub) {
+		t.Fatalf("a failed cleanup must not block the MAL login: %v", err)
+	}
+}
+
+func TestLoginWithoutBrowserOpenerFails(t *testing.T) {
+	accounts := newLoginTestAccounts(t)
+	accounts.AniListListenAddr = freeLoopbackAddress(t)
+	accounts.Open = nil
+	if err := accounts.Login(context.Background(), "anilist", ""); err == nil || !strings.Contains(err.Error(), "navegador") {
+		t.Fatalf("login without a browser opener = %v", err)
+	}
+}
+
+func TestDiscordFailedExchangePageDoesNotClaimSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/oauth2/token" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":"invalid_grant"}`)
+			return
+		}
+		t.Errorf("unexpected request after a refused exchange: %s %s", r.Method, r.URL)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	accounts := newLoginTestAccounts(t)
+	accounts.DiscordOAuthBase = server.URL + "/oauth2"
+	accounts.DiscordAuthorizeURL = server.URL + "/authorize"
+	accounts.DiscordAPIBase = server.URL + "/api/v10"
+	listenAddress := freeLoopbackAddress(t)
+	accounts.DiscordListenAddr = listenAddress
+	accounts.DiscordRedirectURI = "http://" + listenAddress + "/"
+	accounts.ReturnToAppURL = "animecaos://oauth/complete"
+	type callbackResult struct {
+		status int
+		body   string
+	}
+	callbackPage := make(chan callbackResult, 1)
+	accounts.Open = func(raw string) error {
+		authorize, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		go func() {
+			callback := "http://" + listenAddress + "/?" + url.Values{"code": {"discord-code"}, "state": {authorize.Query().Get("state")}, "iss": {"https://discord.com"}}.Encode()
+			response, requestErr := (&http.Client{Timeout: 5 * time.Second}).Get(callback)
+			if requestErr != nil {
+				t.Errorf("Discord callback: %v", requestErr)
+				return
+			}
+			body, _ := io.ReadAll(response.Body)
+			response.Body.Close()
+			callbackPage <- callbackResult{response.StatusCode, string(body)}
+		}()
+		return nil
+	}
+	if err := accounts.Login(context.Background(), "discord", ""); err == nil {
+		t.Fatal("Discord login must fail when the token exchange is refused")
+	}
+	select {
+	case got := <-callbackPage:
+		if got.status != http.StatusBadRequest || strings.Contains(got.body, "Conta conectada") || strings.Contains(got.body, "animecaos://") {
+			t.Fatalf("failed Discord login page = HTTP %d %q", got.status, got.body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Discord callback page did not complete")
 	}
 }

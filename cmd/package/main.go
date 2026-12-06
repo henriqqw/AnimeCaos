@@ -271,8 +271,25 @@ func buildDesktopExecutable(root, output, tags, ldflags string) error {
 	return nil
 }
 
+// wailsProductVersion reads info.productVersion, the version a release tag must match.
+func wailsProductVersion(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "wails.json"))
+	if err != nil {
+		return "", err
+	}
+	var config struct {
+		Info struct {
+			ProductVersion string `json:"productVersion"`
+		} `json:"info"`
+	}
+	if err = json.Unmarshal(data, &config); err != nil || config.Info.ProductVersion == "" {
+		return "", fmt.Errorf("wails.json sem info.productVersion válido")
+	}
+	return config.Info.ProductVersion, nil
+}
+
 func run() error {
-	version := flag.String("version", "3.0.2", "version")
+	version := flag.String("version", "", "version (default: info.productVersion in wails.json)")
 	skipUI := flag.Bool("skip-ui", false, "reuse compiled frontend")
 	flag.Parse()
 	root, e := os.Getwd()
@@ -281,6 +298,11 @@ func run() error {
 	}
 	if _, e = os.Stat(filepath.Join(root, "wails.json")); e != nil {
 		return fmt.Errorf("execute na raiz do repositório")
+	}
+	if *version == "" {
+		if *version, e = wailsProductVersion(root); e != nil {
+			return e
+		}
 	}
 	if strings.ContainsAny(*version, "/\\:") {
 		return fmt.Errorf("versão inválida")

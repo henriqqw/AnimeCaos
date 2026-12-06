@@ -28,19 +28,23 @@ genéricos para a versão mais recente.
 
 ## Microsoft Edge WebView2 no Windows
 
-- WebView2 Fixed Version 155.0.4283.62 x64 é redistribuído dentro de
-  `bin/webview2` a partir do CAB oficial
-  <https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/232cf50b-3980-4531-afbb-779f446d7de1/Microsoft.WebView2.FixedVersionRuntime.155.0.4283.62.x64.cab>.
-  A página oficial lista versões fixas e arquiteturas em
-  <https://developer.microsoft.com/en-us/microsoft-edge/webview2/>.
-- O pipeline confirma o ProductVersion e Authenticode de `msedgewebview2.exe`
-  como Microsoft antes e depois de copiar o runtime. O manifesto por release
-  registra SHA-256 e tamanho de todos os arquivos extraídos.
-- A Microsoft documenta o uso de Fixed Version com `WebviewBrowserPath` no
-  Wails e requer a cópia completa dos binários. A versão fixa não recebe
-  atualizações automáticas; o projeto precisa avançar a versão e repetir a
-  validação em cada ciclo de release. A distribuição deve respeitar os termos
-  Microsoft incluídos no runtime e a política de suporte do fornecedor.
+- O app usa o Microsoft Edge WebView2 Runtime Evergreen instalado no sistema e
+  não redistribui o runtime. Até a v3.1.x, o pacote Windows levava o WebView2
+  Fixed Version 155.0.4283.62 x64 em `bin/webview2`.
+- O instalador Windows leva o bootstrapper Evergreen da Microsoft
+  (`MicrosoftEdgeWebview2Setup.exe`), baixado no pipeline pelo link oficial
+  <https://go.microsoft.com/fwlink/p/?LinkId=2124703>, o "Evergreen
+  Bootstrapper" da página
+  <https://developer.microsoft.com/en-us/microsoft-edge/webview2/>. A
+  documentação de distribuição da Microsoft prevê empacotar o bootstrapper com
+  o instalador do app. O setup o executa com `/silent /install` só quando o
+  runtime falta e não o copia para a instalação.
+- Antes de usar o arquivo, o pipeline exige assinatura Authenticode válida de
+  `CN=Microsoft Corporation` e produto "Microsoft Edge…", e registra versão e
+  SHA-256 no log da release. A Microsoft troca o arquivo por trás do link, então
+  não há hash fixo.
+- O runtime instalado pelo bootstrapper segue os termos da Microsoft e é
+  atualizado por ela.
 
 ## MPV para Windows
 

@@ -66,8 +66,9 @@ func removeUpdateLeftovers(target, updatesDir, version string, now time.Time) {
 // updateLeftovers lists, next to target, the previous install and the failed
 // copy that the update helper names <target>.previous-<timestamp> and
 // <target>.failed, but only when they look like an AnimeCaos install of the
-// same kind as target. In updatesDir it lists abandoned helper copies and
-// partial downloads, and packages that are not newer than version.
+// same kind as target. Inside a Windows install it lists the WebView2 runtime
+// that packages up to v3.1.x carried. In updatesDir it lists abandoned helper
+// copies and partial downloads, and packages that are not newer than version.
 func updateLeftovers(target, updatesDir, version string, now time.Time) []string {
 	var leftovers []string
 	if info, err := os.Stat(target); err == nil {
@@ -79,6 +80,11 @@ func updateLeftovers(target, updatesDir, version string, now time.Time) []string
 				continue
 			}
 			if path := filepath.Join(parent, name); looksLikeInstall(path, info.IsDir()) {
+				leftovers = append(leftovers, path)
+			}
+		}
+		if info.IsDir() {
+			if path, ok := bundledWebView2Leftover(target); ok {
 				leftovers = append(leftovers, path)
 			}
 		}
@@ -123,6 +129,25 @@ func looksLikeInstall(path string, dir bool) bool {
 	header := make([]byte, 4)
 	_, err = io.ReadFull(f, header)
 	return err == nil && string(header) == "\x7fELF"
+}
+
+// bundledWebView2Leftover finds bin/webview2, the WebView2 Fixed Version
+// (672 MB) that the Windows package carried up to v3.1.x. The app now uses the
+// system's Evergreen Runtime and never starts that copy. The auto-update
+// replaces the whole folder, so the copy only remains after a setup over an
+// older install that could not delete it, or after the portable ZIP was
+// extracted over an older folder. A link is never followed.
+func bundledWebView2Leftover(install string) (string, bool) {
+	dir := filepath.Join(install, "bin", "webview2")
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	browser, err := os.Lstat(filepath.Join(dir, "msedgewebview2.exe"))
+	if err != nil || !browser.Mode().IsRegular() {
+		return "", false
+	}
+	return dir, true
 }
 
 func olderThan(entry os.DirEntry, now time.Time, age time.Duration) bool {

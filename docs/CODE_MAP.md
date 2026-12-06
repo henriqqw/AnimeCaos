@@ -14,13 +14,14 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `go.mod`, `go.sum` | Versão do Go e dependências |
 | `wails.json` | Configuração do projeto Wails e comandos do frontend |
 | `cmd/animecaos/main.go` | CLI e navegação interativa com os mesmos serviços do app |
-| `cmd/package/main.go` | Criação do stage; compilação do app via CLI Wails no Windows para incorporar ícone, manifesto e metadados PE; inclusão de MPV/FFmpeg/Firefox/GeckoDriver/WebView2, licenças e manifestos SHA-256; sem `-version`, usa o `info.productVersion` do `wails.json` |
+| `cmd/package/main.go` | Criação do stage; compilação do app via CLI Wails no Windows para incorporar ícone, manifesto e metadados PE, com a estratégia `-webview2 download` explícita; inclusão de MPV/FFmpeg/Firefox/GeckoDriver, licenças e manifestos SHA-256; recusa Python, yt-dlp e runtime WebView2 no stage; sem `-version`, usa o `info.productVersion` do `wails.json` |
+| `cmd/package/main_test.go` | Exige `-webview2 download` no build Wails e a recusa do WebView2 fixo, de Python e de yt-dlp no stage |
 | `deploy/go/download-browser-runtime.ps1`, `download-browser-runtime-linux.sh` | Baixar e conferir versões/hashes oficiais de Firefox e GeckoDriver usados na release |
-| `deploy/go/download-webview2-runtime.ps1` | Baixar o CAB oficial WebView2 fixo, conferir assinatura/versão e montar `bin/webview2` para o pacote Windows |
+| `deploy/go/download-webview2-bootstrapper.ps1` | Baixar o bootstrapper Evergreen do WebView2 pelo link permanente da Microsoft para `bin/`, conferir assinatura Authenticode e produto e registrar versão e SHA-256; só o instalador o usa |
 | `deploy/go/build-appimage.sh` | Geração de AppImage com Firefox/GeckoDriver preservados sem RPATH reescrito, executáveis, licenças, bibliotecas GTK/WebKitGTK e patch do diretório dos auxiliares WebKit em `libwebkit2gtk` (após o `linuxdeploy`, com checagem de tamanho) |
 | `deploy/go/com.animecaos.App.desktop` | Desktop entry Linux |
-| `deploy/go/windows.iss` | Definição Inno Setup |
-| `deploy/go/verify-windows-install.ps1` | Smoke test do portátil/instalador, verifica que o processo WebView2 vem do bundle, testa updater, reinício e preservação de dados |
+| `deploy/go/windows.iss` | Definição Inno Setup; apaga o `bin/webview2` de instalações até a v3.1.x e, sem o valor `pv` do WebView2 Runtime, roda o bootstrapper embutido com `/silent /install` |
+| `deploy/go/verify-windows-install.ps1` | Smoke test do instalador e do portátil: remoção do `bin/webview2` antigo, WebView2 Runtime presente depois do setup, processo WebView2 do app vindo do runtime do sistema, updater com o WebView2 ainda fechando, reinício, desinstalação e preservação de dados |
 | `deploy/go/verify-appimage.sh` | Testa os MPV/FFmpeg/FFprobe/Firefox/GeckoDriver extraídos do AppImage, iframe JS, abertura com `WebKitWebProcess` ativo de dentro do AppImage, aplicação do update e preservação de `state.db` |
 | `deploy/go/bootstrap-appimage-tools.sh` | Obtém ferramentas AppImage com versões e SHA-256 fixados |
 | `scripts/write-release-manifest.ps1` | Gera inventário SHA-256 e tamanho dos arquivos do stage após assinatura |
@@ -81,14 +82,14 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
 | `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable`; plataforma em `Initial()` |
 | `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
-| `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper) e poda do cache de imagens para 120 MB quando passa de 150 MB |
+| `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper, WebView2 fixo que sobrou em `bin/webview2`) e poda do cache de imagens para 120 MB quando passa de 150 MB |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
 | `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados; preenchimento do cache de detalhes |
 | `history_cover_test.go` | Aliases legados e persistência de capa recuperada |
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
 | `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
-| `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
+| `maintenance_test.go` | O que a manutenção apaga e o que preserva (inclusive o WebView2 fixo de pacotes antigos), poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
 
@@ -171,13 +172,14 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/platform/process_windows_test.go` | Confirma que `HideConsole` não passa estado `SW_HIDE` ao processo gráfico |
 | `internal/platform/reveal_windows.go`, `reveal_other.go` | Abre ou reutiliza a pasta no gerenciador nativo; no Windows localiza e ativa a janela do Explorer |
 | `internal/platform/window_position*.go` | Valida posição salva contra as áreas de trabalho dos monitores no Windows; teste da interseção da barra de título |
-| `internal/platform/webview.go`, `webview_windows.go`, `webview_other.go`, `webview_runtime_windows_test.go` | Descoberta do WebView2 junto ao executável, configuração do Wails para usar o runtime empacotado, ACL AppContainer e validação pelo loader Wails no Windows |
+| `internal/platform/webview.go`, `webview_windows.go`, `webview_other.go` | Opções Wails do Windows para o WebView2 Evergreen do sistema: pasta do perfil explícita (a mesma das versões anteriores), mensagens em português dos diálogos de runtime ausente e descarte do perfil escrito por um runtime mais novo que o instalado |
+| `internal/platform/webview_test.go`, `webview_windows_test.go` | Descarte e preservação do perfil por versão, perfil em uso, comparação de versões, mensagens traduzidas e `WebViewOptions` ignorando um runtime fixo ao lado do executável |
 | `internal/platform/tray_windows.go`, `tray_other.go` | Menu de notificação Windows para abrir, minimizar, ocultar na bandeja, reiniciar e sair; implementação sem ação nas demais plataformas |
 | `internal/platform/publish.go` | Publicação de arquivo temporário |
 | `internal/platform/publish_test.go` | Não sobrescrever arquivo já existente |
 | `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app; progresso reportado uma vez por percentual e cópia do AppImage por streaming |
-| `internal/update/parent_windows.go`, `parent_unix.go` | Espera do processo pai; no Windows, localização dos processos dentro da instalação e encerramento do WebView2 empacotado |
-| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows; progresso por percentual e troca do AppImage |
+| `internal/update/parent_windows.go`, `parent_unix.go` | Espera do processo pai; no Windows, localização dos processos dentro da instalação e encerramento do WebView2 empacotado de instalações até a v3.1.x |
+| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows, inclusive instalação sem `bin/webview2`; progresso por percentual e troca do AppImage |
 
 ## Legado
 

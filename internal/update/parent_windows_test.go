@@ -64,6 +64,22 @@ func TestStopBundledWebViewProcessesStopsOnlyBundledRuntime(t *testing.T) {
 	}
 }
 
+func TestPrepareInstallDirectoryWithoutBundledWebView(t *testing.T) {
+	// The layout of current packages: no bin/webview2, the system runtime
+	// runs from outside the install.
+	target := filepath.Join(t.TempDir(), "installed")
+	if err := os.MkdirAll(filepath.Join(target, "bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := prepareInstallDirectory(target); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("prepareInstallDirectory waited %s for an install without processes", elapsed)
+	}
+}
+
 func startInstallProcessForTest(t *testing.T, destination string, sleepMillis int) *exec.Cmd {
 	t.Helper()
 	source, err := os.Executable()

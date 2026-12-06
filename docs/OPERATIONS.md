@@ -4,7 +4,7 @@
 
 - Go conforme `go.mod` (atualmente 1.26.0).
 - Node.js/npm compatíveis com as versões travadas em `frontend/package-lock.json`.
-- Wails CLI v2 e dependências nativas para desenvolvimento: WebView2 no Windows; GTK/WebKitGTK na configuração Linux usada pelo Wails. Os pacotes de produção trazem WebView2 fixo no Windows e GTK/WebKitGTK selecionados dentro do AppImage.
+- Wails CLI v2 e dependências nativas para desenvolvimento: WebView2 no Windows; GTK/WebKitGTK na configuração Linux usada pelo Wails. No Windows, os pacotes de produção usam o WebView2 Evergreen do sistema, e o instalador roda o bootstrapper da Microsoft quando ele falta; o AppImage traz GTK/WebKitGTK selecionados.
 - MPV para reprodução e FFmpeg/FFprobe para operações de mídia.
 
 O localizador de executáveis procura primeiro no diretório do pacote e em `bin/`, depois no `PATH`. A documentação não pressupõe que esses programas estejam instalados na máquina.

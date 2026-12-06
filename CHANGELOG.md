@@ -1,5 +1,14 @@
 # Changelog
 
+## Contas: login AniList e diagnóstico de Discord e MyAnimeList (05/12/2026)
+
+- **Sintoma ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)):** nenhuma conta externa conectava. O Discord mostrava “redirect_uri de OAuth2 inválido” e o AniList respondia `unsupported_grant_type`.
+- **Causa no AniList:** a URL de autorização do fluxo implícito enviava `redirect_uri` e `state`. Nesse fluxo o AniList aceita só `client_id` e `response_type=token` e devolve o token ao Redirect URL cadastrado. A origem do JSON foi confirmada comparando a resposta do servidor OAuth do AniList com a do MyAnimeList; relatos de outros clientes descrevem o mesmo comportamento.
+- **Correção no AniList:** a URL leva só os dois parâmetros documentados, e o campo `AniListRedirectURI` saiu de `integrations.Accounts`. A página do retorno local embute o `state` da tentativa no `POST /token`, que recusa requisições sem esse valor, e não pode ser carregada em iframe. O Redirect URL do cliente AniList é `http://localhost:9742`, conferido nas configurações do cliente.
+- **Discord:** o AnimeCaos passou a usar um app Discord novo, `1578955469748183052`, no login e no Rich Presence. O Developer Portal desse app precisa do Redirect `http://127.0.0.1:9744/`, com a barra final, de Public Client habilitado para a renovação do token, do nome `AnimeCaos` e da arte Rich Presence `logo`.
+- **MyAnimeList:** o cadastro atual é do tipo `web`, o único que exige Client Secret. Sem segredo no cofre, o login agora falha antes de abrir o navegador, com uma mensagem que explica o motivo; instalações com segredo legado seguem o fluxo anterior. A solução definitiva é um cliente do tipo `other` ou um serviço intermediário.
+- **Validação:** os testes Go foram escritos antes da correção, falharam pelo motivo esperado e passaram depois. Comandos e resultados em [Testes](docs/TESTING.md). Nenhum login com conta real foi feito. Requisitos na [especificação de login OAuth](docs/specs/oauth-account-login.md). O teste do core Android que acompanha este contrato entra na `android-mobile` na sincronização com a `dev`.
+
 ## Catálogo: AnimesFHD (05/12/2026)
 
 - Contribuição externa (PR #3): adaptador da API pública do AnimesFHD (`animesfhd` no catálogo), sem chave nem cookie. A busca faz uma requisição por página; `Details` segue só as versões declaradas na ficha, com temporada e áudio explícitos, e junta legendado e dublado do mesmo episódio numa linha; `Resolve` aceita só fontes nativas MP4/HLS.

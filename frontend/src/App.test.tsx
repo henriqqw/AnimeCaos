@@ -833,3 +833,57 @@ describe("renderização", () => {
     layoutReads.mockRestore();
   });
 });
+describe("interface leve", () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.platform;
+  });
+
+  // A skeleton that never leaves keeps its shimmer animation running forever.
+  it("troca o skeleton da Home pelo conteúdo vazio quando os destaques falham", async () => {
+    vi.mocked(api.Discover).mockRejectedValue(new Error("AniList fora do ar"));
+    const { container } = await renderReadyApp();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("AniList fora do ar"));
+    expect(container.querySelector(".skeleton-grid")).toBeNull();
+  });
+
+  it("encerra o carregamento do histórico quando a leitura falha", async () => {
+    vi.mocked(api.History).mockRejectedValue(new Error("banco indisponível"));
+    await renderReadyApp();
+    const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Histórico" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("banco indisponível"));
+    expect(screen.queryByRole("status", { name: "Carregando…" })).toBeNull();
+  });
+
+  it("marca a plataforma para o CSS desligar efeitos caros no Linux", async () => {
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "test", accounts: [], platform: "linux" });
+    await renderReadyApp();
+    await waitFor(() => expect(document.documentElement.dataset.platform).toBe("linux"));
+  });
+
+  // Each api.Image call carries the whole image as base64 over the Wails bridge.
+  it("não pede de novo as mesmas imagens ao voltar para a Home", async () => {
+    const covers = ["https://images.example/cache-1.jpg", "https://images.example/cache-2.jpg"];
+    vi.mocked(api.Discover).mockResolvedValue({
+      trending: [{ id: "c1", provider: "anilist", title: "Demon Slayer", cover: covers[0] } as Anime, { id: "c2", provider: "anilist", title: "Frieren", cover: covers[1] } as Anime],
+      seasonal: [],
+      warning: "",
+    });
+    vi.mocked(api.Image).mockImplementation(async (source: string) => `data:image/png;base64,${btoa(source)}`);
+    globalThis.IntersectionObserver = class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) { this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    await renderReadyApp();
+    await waitFor(() => covers.forEach((cover) => expect(api.Image).toHaveBeenCalledWith(cover)));
+    const navigation = screen.getByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Configurações" }));
+    fireEvent.click(within(navigation).getByRole("button", { name: "Início" }));
+    await screen.findAllByText("Ver anime", { exact: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    for (const cover of covers) {
+      expect(vi.mocked(api.Image).mock.calls.filter(([source]) => source === cover)).toHaveLength(1);
+    }
+  });
+});

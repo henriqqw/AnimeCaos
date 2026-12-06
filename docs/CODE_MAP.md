@@ -67,8 +67,8 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `frontend/src/api.ts` | Proxy tipado para Wails, métodos Desktop e eventos, incluindo sinal de fim da splash, status do auto-update, descoberta MangaDex, filtro de categoria, AniList ID na prévia e operações de contas sem setters de credenciais MAL |
 | `frontend/src/types.ts` | Tipos dos DTOs compartilhados com Go, incluindo manga/categoria/prateleiras, metadados de ano/formato e ID externo das contas; configurações não contêm Client ID MAL editável |
 | `frontend/src/store.ts` | Store externo mínimo (`createStore`) para valores que mudam com frequência, lido com `useSyncExternalStore` sem renderizar o App inteiro |
-| `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback |
-| `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback |
+| `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback; cache das 96 imagens resolvidas mais recentes e requisição compartilhada entre quem mostra a mesma imagem |
+| `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback; regras `:root[data-platform="linux"]` que desligam o desfoque de fundo e o brilho dos skeletons no Linux |
 | `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas); isolamento da barra do player e medição das prateleiras só quando muda o número de cards |
 
 As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atualmente, várias telas ainda vivem no mesmo `App.tsx`.
@@ -79,7 +79,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 |---|---|
 | `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
 | `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
-| `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable` |
+| `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable`; plataforma em `Initial()` |
 | `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
 | `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper) e poda do cache de imagens para 120 MB quando passa de 150 MB |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
@@ -151,9 +151,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
 | `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ |
 | `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in |
-| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador |
+| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador; progresso publicado uma vez por percentual (`directProgress`, `hlsProgress`) |
 | `internal/downloads/library.go` | Biblioteca local, descoberta e exclusão de arquivo |
-| `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active` |
+| `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active`; frequência do progresso de downloads diretos e HLS |
 | `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS |
 | `internal/media/hls.go` | Reconhecimento e manipulação HLS |
 | `internal/media/probe.go` | Leitura de codecs, dimensões, bitrate e duração com FFprobe opcional; configuração por `ANIMECAOS_FFPROBE_PATH` |

@@ -296,6 +296,16 @@ export default function App() {
     ? { state: "checking", percent: 0, version: "", done: false }
     : { state: "ready", percent: 100, version: "", done: true });
   const [restartable, setRestartable] = useState(false);
+  const [platform, setPlatform] = useState("");
+  // style.css reads :root[data-platform] to turn off, on Linux, effects that
+  // WebKitGTK paints on the CPU (Wails disables its GPU path there).
+  useEffect(() => {
+    if (!platform) return;
+    document.documentElement.dataset.platform = platform;
+    return () => {
+      delete document.documentElement.dataset.platform;
+    };
+  }, [platform]);
   // Player events arrive about once per second during playback. Only PlayerBar
   // reads the whole event; the App re-renders only when playback starts or stops.
   const [playerStore] = useState(() => createStore<PlayerEvent | undefined>(undefined));
@@ -482,6 +492,7 @@ export default function App() {
         setSettings(v.settings);
         setVersion(v.version);
         setRestartable(Boolean(v.restartable));
+        setPlatform(v.platform ?? "");
         setStartupInitialReady(true);
       })
       .catch((e) => { report(e); setStartupInitialReady(true); });
@@ -1123,7 +1134,12 @@ function Home({
     [heroImageFailed, setHeroImageFailed] = useState(false);
   useEffect(() => {
     const id = op();
-    api.Discover(id).then(setData).catch(report);
+    // On failure, show the empty Home: a skeleton that never leaves keeps its
+    // shimmer animation running, which WebKitGTK paints on the CPU.
+    api.Discover(id).then(setData).catch((e) => {
+      report(e);
+      setData({ trending: [], seasonal: [], warning: "" });
+    });
     return () => {
       api.Cancel(id);
     };
@@ -1574,7 +1590,10 @@ function HistoryView({
     }).catch(() => {});
     return request;
   };
-  const load = () => api.History().then(setH).catch(report);
+  const load = () => api.History().then(setH).catch((e) => {
+    report(e);
+    setH((current) => current ?? []);
+  });
   useEffect(() => {
     load();
   }, []);

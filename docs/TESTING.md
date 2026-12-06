@@ -4,6 +4,19 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Interface leve no Linux, imagens e progresso — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| Vitest "não pede de novo as mesmas imagens ao voltar para a Home" | Passou com um pedido por capa. Contra o código anterior, falhou com quatro pedidos da mesma capa (card e destaque, na ida e na volta). |
+| Vitest "troca o skeleton da Home pelo conteúdo vazio quando os destaques falham" e "encerra o carregamento do histórico quando a leitura falha" | Passaram; contra o código anterior, o skeleton e o indicador continuaram na tela. |
+| Vitest "marca a plataforma para o CSS desligar efeitos caros no Linux" e `TestInitialReportsThePlatform` | Passaram; antes, `data-platform` não existia. |
+| `TestDirectProgressPublishesOncePerPercent` e `TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed` | Passaram: 101 publicações para 1 MiB lido em blocos de 1.000 bytes e no máximo 101 atualizações para os 2.881 blocos do ffmpeg de um episódio de 24 minutos. Exercitam funções novas. |
+| Frontend numa cópia Linux: `npm exec -- tsc --noEmit` e `npm test -- --run` | `tsc` sem diagnósticos; Vitest 47/47. |
+| `go vet ./...` e `go test ./...` (Windows); `go test -race ./...` (WSL Ubuntu, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: a aparência das regras de CSS do Linux numa janela real.
+
 ## Eventos do player e renderização — 06/12/2026
 
 | Comando ou verificação | Resultado |

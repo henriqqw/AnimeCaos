@@ -50,10 +50,10 @@ Três auditorias, de frontend, backend e empacotamento, leram o código com refe
 
 - **DES-9 — Eventos do player.** O backend emite o estado quando algo além da posição muda, no fim do arquivo, em erro, ou quando o segundo inteiro da posição muda.
 - **DES-10 — Renderização isolada.** Eventos do player não renderizam o App inteiro: a barra do player lê o estado de um store próprio, e o App só reage quando a reprodução começa ou termina.
-- **DES-11 — Progresso de downloads.** Emitido só quando o percentual inteiro muda.
+- **DES-11 — Progresso de downloads.** Emitido só quando o percentual inteiro muda, levando a velocidade mais recente; sem tamanho ou duração conhecidos, a cada 2 s.
 - **DES-12 — Carregamento que termina.** Skeletons e indicadores de carregamento param quando a requisição falha.
 - **DES-13 — Prateleiras.** `Rail` cria o `ResizeObserver` uma vez por montagem e não mede o layout a cada renderização do pai.
-- **DES-14 — Linux sem efeitos caros.** No Linux, a interface não usa `backdrop-filter` nem animações infinitas.
+- **DES-14 — Linux sem efeitos caros.** No Linux, a interface não usa `backdrop-filter` nem o brilho animado dos skeletons. Ficam só os indicadores pequenos de carregamento.
 - **DES-15 — Imagens na interface.** Voltar a uma tela não pede de novo as mesmas imagens, e o banner do destaque não é buscado outra vez a cada troca automática.
 
 ### Fase 2: depende de ensaio com tag
@@ -89,5 +89,8 @@ Cada requisito tem um teste automatizado que falha antes da correção, exceto o
 | DES-9 | `TestPlayerPublishesPositionOncePerSecondAndEveryOtherChange` | Implementado (PR #22) |
 | DES-10 | "atualiza só a barra do player quando muda a posição do vídeo" (`App.test.tsx`) | Implementado (PR #22) |
 | DES-13 | "não mede de novo as prateleiras a cada tecla na busca do cabeçalho" (`App.test.tsx`) | Implementado (PR #22) |
-| DES-11, DES-12, DES-14, DES-15 | Definidos nas PRs de implementação | Pendente |
+| DES-11 | `TestDirectProgressPublishesOncePerPercent`, `TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed` | Implementado (PR #23) |
+| DES-12 | "troca o skeleton da Home pelo conteúdo vazio quando os destaques falham" e "encerra o carregamento do histórico quando a leitura falha" (`App.test.tsx`) | Implementado (PR #23) |
+| DES-14 | `TestInitialReportsThePlatform` e "marca a plataforma para o CSS desligar efeitos caros no Linux" (`App.test.tsx`); as regras de CSS não são exercitadas pelo jsdom | Implementado (PR #23) |
+| DES-15 | "não pede de novo as mesmas imagens ao voltar para a Home" (`App.test.tsx`) | Implementado (PR #23) |
 | DES-16 a DES-20 | Ensaio com tag | Fase 2 |

@@ -4,6 +4,22 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Atualização ao reabrir o app — 06/12/2026
+
+Com a janela fechada pelo X, o AnimeCaos fica na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda. Nesta máquina, a v3.0.5 aberta em 04/12 continuava em execução depois da publicação da v3.0.6 e não procurou a versão nova, porque a checagem só acontecia no `OnStartup`.
+
+| Comando | Resultado |
+|---|---|
+| `go build ./...` e `go vet ./...` (Go 1.27.4, Windows) | Sem erros. |
+| `go test ./...` (Windows, `TEMP` em `.task-cache\gotmp`) | Todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`, numa exportação com LF) | Todos os pacotes passaram. |
+| `gofmt -l` sobre os blobs dos arquivos Go alterados | Nenhum arquivo fora do padrão. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run` | `tsc` sem diagnósticos; Vitest 41/41. |
+
+Contra o código anterior, `TestUpdateIsOnlyAnnouncedWhileThePlayerIsOpen` e `TestTrayReopeningOnlyAnnouncesTheUpdate` falharam com `State:failed`: o atualizador antigo tentava baixar o pacote com o player aberto e na reabertura pela bandeja. Os dois testes do aviso no frontend falharam contra o `App.tsx` anterior, que não mostrava aviso. `TestReopenAutoUpdateWaitsAnHourAfterACheckWithoutUpdate`, `TestInitialOffersRestartOnlyOnWindows` e `TestQueueActiveReportsOnlyUnfinishedDownloads` exercitam funções novas e não têm versão anterior para comparar.
+
+Não verificado: a reabertura pelo atalho e pela bandeja num build instalado do Windows, e o botão “Reiniciar e atualizar” reiniciando o app de verdade. O botão usa o mesmo reinício da opção “Reiniciar” da bandeja, que o smoke de instalação do Windows exercita.
+
 ## Verificação da release v3.0.6 — 06/12/2026
 
 Antes da tag, o candidato (a `dev` com a PR #9) passou por três revisões de código paralelas (AnimesFHD; contas, cofre e store; AppImage, splash e pipeline de release) e pela bateria abaixo, repetida depois das correções sobre o commit da branch `release/v3.0.6`.

@@ -141,7 +141,10 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   O atualizador verifica a release no começo
   da splash, usa um limite de 8 s para a consulta, baixa o pacote com limite de
   30 min, confere `SHA256SUMS` e aplica ZIP Windows/AppImage antes de liberar a
-  interface. O fluxo não vale para `wails dev` ou Flatpak.
+  interface. O fluxo não vale para `wails dev` ou Flatpak. Com a janela
+  fechada pelo X, o app fica na bandeja do Windows; reabrir pelo atalho ou
+  pela bandeja repete a checagem, no máximo uma vez por hora quando a anterior
+  não achou versão nova.
 - A release histórica `v2.0.0` para Windows tem um atualizador Python que
   consulta a mesma API e escolhe o ZIP Windows. Na primeira versão 3.x, ela
   detecta a versão nova e pede confirmação para copiar o ZIP. Depois da

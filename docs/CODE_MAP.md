@@ -9,6 +9,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, nova checagem ao reabrir pela segunda instância ou pela bandeja, `Desktop.RestartApp`, single-instance e helper de atualização |
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
+| `assets_budget_test.go` | Exige que todo arquivo de `frontend/public` seja referenciado pela interface, que toda referência exista e que cada imagem, o vídeo e o total caibam no orçamento (256 KiB, 3 MiB e 4 MiB), porque o `dist` vai embutido no executável |
 | `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json` |
 | `go.mod`, `go.sum` | Versão do Go e dependências |
 | `wails.json` | Configuração do projeto Wails e comandos do frontend |
@@ -35,6 +36,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `assets/readme/` | Capturas da Home, busca, detalhes, lista, histórico, downloads e catálogo/leitor de mangás exibidas no README |
 | `assets/x-profile-banner.png` | Banner horizontal da identidade AnimeCaos para perfil social |
 | `public/icon.png`, `public/icon.ico` | Ícones copiados para pacotes |
+| `assets/mascots/` | Artes-mestre da mascote: PNGs em alta resolução, poses, reações e o vídeo original da splash. Não entram no pacote; `frontend/public` recebe só os derivados usados |
 | `assets/screenshots/` | Capturas usadas como material visual do projeto; não são telas do runtime |
 | `README.md`, `CHANGELOG.md` | Apresentação do app, galeria de telas, instalação, uso, arquitetura e histórico da aplicação Go |
 | `docs/release-notes/` | Notas publicadas por versão (`vX.Y.Z.md`); o workflow de release as coloca no topo da release, e uma tag `-rc` usa o arquivo da versão base |
@@ -55,15 +57,13 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `frontend/package.json`, `frontend/package-lock.json` | Dependências e scripts npm |
 | `frontend/tsconfig.json` | Configuração TypeScript |
 | `frontend/index.html` | Documento HTML de entrada do Vite/Wails; inicia o preload do vídeo da splash |
-| `frontend/public/animecaos-icon.png` | Ícone quadrado usado na sidebar recolhida e na identidade web |
-| `frontend/public/animecaos-wordmark.png` | Lettering transparente da sidebar expandida e da tela de carregamento |
-| `frontend/public/avatar_loop.webm` | Único asset da mascote na splash: loop VP9 local de 8 s/60 fps, pré-carregado no HTML; sem poster PNG ou fallback estático |
+| `frontend/public/animecaos-icon.webp` | Ícone quadrado da sidebar recolhida, derivado de `assets/icons/icon.png` em 128 px |
+| `frontend/public/animecaos-wordmark.webp` | Lettering transparente da sidebar expandida, da tela de carregamento e da splash, derivado de `assets/icons/wordmark.png` com 720 px de largura |
+| `frontend/public/avatar_loop.webm` | Loop VP9 com alfa da mascote na splash (802 × 1040, 8 s a 60 fps, 2,3 MB), derivado de `assets/mascots/avatar_loop.webm` e pré-carregado no HTML. Quando o WebView não toca WebM VP9, a splash usa a pose estática |
 | `frontend/public/anilist.ico`, `frontend/public/myanimelist.ico`, `frontend/public/discord.svg` | Ícones locais oficiais para identificar as integrações de conta e Rich Presence |
-| `frontend/public/mascots/` | Artes PNG transparentes da mascote: versão normal, mini superdeformed, miniatura 256 px, poses e reações para busca/lista vazias, erros recuperáveis, feedback, piscadela na Home e leitura no catálogo de mangás. A splash de produção usa o WebM; Home e Mangás exibem suas reações no fim do conteúdo rolável |
+| `frontend/public/mascots/` | Derivados WebP das seis artes da mascote que a interface usa (pose estática da splash e reações de busca e lista vazias, erro, feedback, Home e Mangás), no dobro do tamanho exibido |
 | `frontend/src/main.tsx` | Inicialização do React |
 | `frontend/src/App.tsx` | Splash de inicialização com vídeo local (ou pose estática quando o WebView não decodifica WebM VP9) e wordmark em fade sincronizado, retry de vídeo que não bloqueia a abertura após a segunda falha, barra de progresso responsiva e estado de download do auto-update enquanto a interface fica bloqueada; navegação local, sidebar com links sociais, cabeçalho com busca contextual de anime/mangá, telas, estados vazios com reações e atalhos externos por ícones, cards com ano/episódios e preview de sinopse local-first, CTA “Ver anime” na Home e mascotes no fim do conteúdo rolável, descoberta de mangás com banner/categorias/prateleiras, busca compartilhada, reações contextuais em erros, retomada, capítulos/leitor, contas e Configurações com autosave e feedback via GitHub |
-| `frontend/splash-preview.html`, `frontend/src/splash-preview.tsx`, `frontend/src/splash-preview.css` | Página Vite separada para revisar a animação da splash continuamente, com progresso simulado, ajustes de amplitude/velocidade e reinício do ciclo; não é usada pelo app |
-| `frontend/src/StartupMascot.tsx` | Componente local de preview com Three.js; cria uma camada base e recortes alinhados das mechas laterais a partir dos pixels da arte original, deformando as pontas sem mover rosto ou corpo |
 | `frontend/src/api.ts` | Proxy tipado para Wails, métodos Desktop e eventos, incluindo sinal de fim da splash, status do auto-update, descoberta MangaDex, filtro de categoria, AniList ID na prévia e operações de contas sem setters de credenciais MAL |
 | `frontend/src/types.ts` | Tipos dos DTOs compartilhados com Go, incluindo manga/categoria/prateleiras, metadados de ano/formato e ID externo das contas; configurações não contêm Client ID MAL editável |
 | `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback |

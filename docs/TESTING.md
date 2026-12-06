@@ -4,6 +4,19 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Assets da interface — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestFrontendPublicShipsOnlyReferencedLightAssets\|TestVersionDefaultsMatchWailsJSON' .` | Passou. O mesmo teste contra os assets da `dev` anterior falhou com 36 arquivos sem referência, dezenas de arquivos acima do orçamento e 62.257 KiB no total. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run`, `npm run build` | `tsc` sem diagnósticos; Vitest 41/41; `frontend/dist` com 3,2 MB (antes 62 MB). |
+| `go build -trimpath -tags desktop,production,webkit2_41 -ldflags "-s -w"` no WSL | Executável de 21,0 MB (antes 79,0 MB, mesma linha de comando sobre a `dev` `c653fb28`). |
+| App aberto na Home por 30 s e amostrado por 2 × 60 s no WSLg (WebKitGTK 2.52.6, renderização por software) | RSS total 472 MB (antes 478 MB); `WebKitWebProcess` 220 MB (antes 226 MB). |
+| Canal alfa conferido com Pillow nos mestres e derivados | Transparência preservada no lettering e nas reações; o ícone é opaco no mestre e no derivado. |
+| Quadro 240 do vídeo novo comparado ao original, no tamanho exibido | Sem diferença visível de traço, cor ou borda. |
+
 ## Atualização ao reabrir o app — 06/12/2026
 
 Com a janela fechada pelo X, o AnimeCaos fica na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda. Nesta máquina, a v3.0.5 aberta em 04/12 continuava em execução depois da publicação da v3.0.6 e não procurou a versão nova, porque a checagem só acontecia no `OnStartup`.

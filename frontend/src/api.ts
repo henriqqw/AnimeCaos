@@ -25,6 +25,8 @@ export interface API {
     accounts: Account[];
     /** Desktop.RestartApp can reopen the app (Windows only). */
     restartable?: boolean;
+    /** runtime.GOOS of the backend; "linux" turns off effects WebKitGTK paints on the CPU. */
+    platform?: string;
   }>;
   Cancel(id: string): Promise<void>;
   Search(id: string, q: string, page: number, preferred?: Anime | null): Promise<SearchResult>;

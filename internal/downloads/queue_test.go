@@ -2,6 +2,7 @@ package downloads
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,5 +116,61 @@ func TestQueueActiveReportsOnlyUnfinishedDownloads(t *testing.T) {
 		if !q.Active() {
 			t.Fatalf("Active() = false with a %q download", status)
 		}
+	}
+}
+
+// Each published update writes SQLite and becomes a frontend event.
+func TestDirectProgressPublishesOncePerPercent(t *testing.T) {
+	const size = 1 << 20
+	reported, publications := -1, 0
+	for read := int64(1000); read <= size+999; read += 1000 {
+		total := min(read, size)
+		if percent, due := directProgress(total, size, reported, 0); due {
+			reported, publications = percent, publications+1
+		}
+	}
+	if publications != 101 || reported != 100 {
+		t.Fatalf("%d publications ending at %d%%, want 101 ending at 100%%", publications, reported)
+	}
+	if _, due := directProgress(5000, 0, -1, time.Second); due {
+		t.Fatal("unknown size published before 2 s")
+	}
+	if _, due := directProgress(5000, 0, -1, 2*time.Second); !due {
+		t.Fatal("unknown size did not publish after 2 s")
+	}
+}
+
+// ffmpeg -progress writes out_time_us and speed on separate lines, about
+// twice a second; the queue used to publish each of them.
+func TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed(t *testing.T) {
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	progress := newHLSProgress(1440, start)
+	var updates []domain.Download
+	for block := 0; block <= 2880; block++ { // a block every half second of a 24-minute episode
+		for _, line := range []string{
+			fmt.Sprintf("out_time_us=%d", int64(block)*500_000),
+			fmt.Sprintf("speed=%.1fx", 8+float64(block%3)),
+		} {
+			if update, ok := progress.line(line, start.Add(time.Duration(block)*time.Second/16)); ok {
+				var item domain.Download
+				update(&item)
+				updates = append(updates, item)
+			}
+		}
+	}
+	if len(updates) > 101 {
+		t.Fatalf("%d updates for one episode, want at most one per whole percentage", len(updates))
+	}
+	last := updates[len(updates)-1]
+	if last.Percent < 99 || last.Speed == "" {
+		t.Fatalf("last update = %+v, want ~99.9%% with the latest speed", last)
+	}
+
+	unknown := newHLSProgress(0, start)
+	if _, ok := unknown.line("speed=9.0x", start); !ok {
+		t.Fatal("first speed of a stream with unknown duration was not published")
+	}
+	if _, ok := unknown.line("speed=9.1x", start.Add(time.Second)); ok {
+		t.Fatal("speed of a stream with unknown duration published again within 2 s")
 	}
 }

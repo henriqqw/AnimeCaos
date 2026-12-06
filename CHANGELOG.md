@@ -1,5 +1,12 @@
 # Changelog
 
+## Desempenho: interface leve no Linux, imagens e progresso (06/12/2026)
+
+- **Imagens:** `api.Image` devolve a imagem inteira em base64 pela ponte do Wails, e cada montagem pedia de novo. `Image.tsx` guarda as 96 imagens resolvidas mais recentes e compartilha a requisição em andamento: voltar à Home pediu cada capa uma vez, contra quatro vezes antes (card e destaque, duas vezes).
+- **Carregamento sem fim:** quando os destaques ou o histórico falhavam, o skeleton e o indicador de carregamento ficavam na tela para sempre, com a animação rodando. Agora a tela fica vazia e o erro aparece no alerta.
+- **Linux:** o Wails força o WebKitGTK a renderizar sem GPU. `Initial()` informa a plataforma, e no Linux o CSS desliga o desfoque de fundo do cabeçalho fixo, dos painéis e do leitor e o brilho animado dos skeletons.
+- **Progresso de downloads:** publicado uma vez por percentual inteiro, levando a velocidade mais recente; antes, a cada 300 ms nos downloads diretos e duas vezes por bloco de progresso do ffmpeg nos HLS. Cada publicação grava no SQLite e vira um evento.
+
 ## Desempenho: eventos do player e renderização (06/12/2026)
 
 - **Sintoma:** com um episódio tocando no MPV e a interface sem uso, o renderer do WebView2 gastava 4,7% de um núcleo e o processo Go 1,6% nesta máquina de 12 núcleos. O MPV informa a posição a cada quadro, cerca de 24 vezes por segundo; cada linha do IPC virava um evento com o anime e o episódio completos, e o `App` guardava o evento no estado raiz, renderizando a árvore inteira, inclusive com a janela na bandeja. No Linux, o WebKitGTK pinta isso na CPU.

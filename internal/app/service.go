@@ -101,6 +101,9 @@ type Initial struct {
 	// restart helper relaunches os.Executable(), which only works on Windows:
 	// inside an AppImage it points into a mount that ends with the process.
 	Restartable bool `json:"restartable"`
+	// Platform is runtime.GOOS. On Linux, Wails forces WebKitGTK to render
+	// without the GPU, and the interface turns off effects painted on the CPU.
+	Platform string `json:"platform"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
@@ -185,7 +188,7 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows"}
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
 	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {

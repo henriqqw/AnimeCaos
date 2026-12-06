@@ -1663,3 +1663,14 @@ aside nav .active { border-color: transparent; background: color-mix(in srgb, va
 @media (max-width: 480px) {
   .unexpected-error-mascot, .retry-mascot { width: 36px; height: 36px; flex-basis: 36px; }
 }
+
+/* Linux: o Wails força o WebKitGTK a renderizar sem GPU. O desfoque de fundo
+   repinta o que está atrás da superfície a cada quadro de rolagem, e o brilho
+   dos skeletons repinta áreas grandes a cada quadro. Sem o desfoque, essas
+   superfícies continuam legíveis: o fundo delas já tem de 92% a 96% de opacidade. */
+:root[data-platform="linux"] main > header,
+:root[data-platform="linux"] .reader-tools,
+:root[data-platform="linux"] .reader-topbar,
+:root[data-platform="linux"] .queue,
+:root[data-platform="linux"] .preview { backdrop-filter: none; }
+:root[data-platform="linux"] .skeleton::after { animation: none; }

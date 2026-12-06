@@ -2,6 +2,12 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P2] Interface repetia trabalho e mantinha animações sem fim — corrigido na `dev`
+
+- **Evidência:** a auditoria do frontend de 06/12/2026 encontrou imagens pedidas de novo a cada montagem (`Image.tsx` sem cache; num teste, quatro pedidos da mesma capa ao voltar à Home), skeleton e indicador de carregamento eternos quando a Home ou o Histórico falhavam e `main.go` sem opções Linux, o que faz o Wails 2.16 forçar o WebKitGTK sem GPU (`HARDWARE_ACCELERATION_POLICY_NEVER`) com `backdrop-filter` no cabeçalho fixo e brilho animado em áreas grandes. O progresso de downloads era publicado a cada 300 ms e duas vezes por bloco do ffmpeg.
+- **Correção:** cache de 96 imagens com requisição compartilhada, estado vazio nas falhas, `data-platform` com regras de CSS só para o Linux e progresso publicado por percentual inteiro.
+- **Limite:** a GPU no Linux continua desligada (DES-20 da especificação de desempenho); as regras de CSS não são exercitadas pelo jsdom e não houve conferência visual no Linux.
+
 ### [P1] Cada quadro do MPV renderizava a interface inteira — corrigido na `dev`
 
 - **Evidência:** em 06/12/2026, com um episódio tocando e a interface sem uso, o renderer do WebView2 usou 4,7% de um núcleo e o processo Go 1,6% numa amostra de 60 s. `Controller.read` publicava o estado a cada linha do IPC, e o MPV informa `time-pos` a cada quadro. O `App` guardava cada evento no estado raiz, sem `memo`; num teste, 30 eventos de posição causaram 60 medições de layout das prateleiras.

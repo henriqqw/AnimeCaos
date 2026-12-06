@@ -203,3 +203,15 @@ func TestInitialOffersRestartOnlyOnWindows(t *testing.T) {
 		t.Fatalf("Initial().Restartable = %v on %s", got, runtime.GOOS)
 	}
 }
+
+// The interface turns off effects that WebKitGTK paints on the CPU.
+func TestInitialReportsThePlatform(t *testing.T) {
+	s, err := New(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Initial().Platform; got != runtime.GOOS {
+		t.Fatalf("Initial().Platform = %q, want %q", got, runtime.GOOS)
+	}
+}

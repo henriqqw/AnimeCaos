@@ -10,7 +10,7 @@ As assinaturas exatas de tipos estão em `frontend/src/api.ts`; os DTOs e tags J
 
 | Grupo | Métodos expostos |
 |---|---|
-| Inicialização e operação | `Initial() → {settings, version, accounts, restartable}`, `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
+| Inicialização e operação | `Initial() → {settings, version, accounts, restartable, platform}`, `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
 | Catálogo | `Search(operationID, query, page, preferred?) → SearchResult`, `Discover(operationID) → Discovery` (prateleiras e aviso quando usa fallback), `Details(operationID, Anime) → Detail`, `Preview(operationID, title, preferredAniListID) → Anime`, `Image(source) → data URL`, `SaveHistoryCover(key, cover)` |
 | Biblioteca e histórico | `Library() → Anime[]`, `Favorite(Anime, enabled)`, `History() → History[]`, `RemoveHistory(key)`, `Resume(operationID, key)` |
 | Reprodução | `Play(operationID, Anime, Episode[], index, resume)`, `PlayerCommand(command, value)`, `Adjacent(delta)`, `PlayLocal(path)`, `OfflinePages(path) → string[]` |
@@ -40,7 +40,7 @@ Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou 
 | Evento | Payload aproximado |
 |---|---|
 | `player` | `{state, anime, episode}`, emitido quando algo além da posição muda, no fim do arquivo, em erro ou quando o segundo inteiro da posição muda (cerca de uma vez por segundo durante a reprodução) |
-| `download` | Um registro `Download` atualizado |
+| `download` | Um registro `Download` atualizado, uma vez por percentual inteiro do progresso (a cada 2 s sem tamanho ou duração conhecidos) e a cada mudança de status |
 | `error` | Texto de erro assíncrono |
 | `update` | `{id, percent}` |
 | `startup-update` | `{state, percent, version, done}`, com `state` igual a `checking`, `downloading`, `installing`, `ready`, `failed` ou `pending` |

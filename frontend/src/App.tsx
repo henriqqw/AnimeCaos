@@ -49,6 +49,8 @@ const STARTUP_SPLASH_FADE_IN_MS = 560;
 const STARTUP_SPLASH_EXIT_MS = 600;
 const STARTUP_SPLASH_EXIT_START_MS = STARTUP_SPLASH_TOTAL_MS - STARTUP_SPLASH_EXIT_MS;
 const STARTUP_MASCOT_VIDEO_TYPE = 'video/webm; codecs="vp9"';
+// A mascot video that never reports loadeddata or error must not hold the app behind the splash.
+const STARTUP_MASCOT_TIMEOUT_MS = 8000;
 const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.png";
 type StartupAsset = "mascot" | "wordmark";
 type StartupAssets = Record<StartupAsset, boolean>;
@@ -145,6 +147,13 @@ function StartupSplash({
     };
     frame = window.requestAnimationFrame(update);
     return () => window.cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    // Releases the interface only; the wordmark still waits for the mascot art.
+    const timer = window.setTimeout(() => onAssetLoaded("mascot"), STARTUP_MASCOT_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+    // onAssetLoaded updates the parent with a functional state update, so the first instance is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const markMascotStillSettled = () => {
     setMascotArtReady(true);

@@ -30,7 +30,7 @@ Esta especificação vale para `integrations.Accounts`, usado pelo desktop e pel
 - **AL-4:** A página de retorno envia `Content-Security-Policy: frame-ancestors 'none'` e não pode ser carregada em um iframe.
 - **AL-5:** O token aceito é salvo no cofre com validade de um ano, conforme a documentação do AniList, e o perfil é lido pela consulta `Viewer`.
 
-**Limite conhecido:** sem `state` devolvido pelo AniList, uma página que navegue a janela principal do navegador para `http://localhost:9742/#access_token=...` durante os dois minutos do login consegue entregar outro token. AL-3 bloqueia o POST direto vindo de outra origem e AL-4 bloqueia o carregamento escondido em iframe. O nome e o avatar da conta conectada aparecem na tela Contas.
+**Limite conhecido:** sem `state` devolvido pelo AniList, uma página que navegue a janela principal do navegador para `http://localhost:9742/#access_token=...` durante os dois minutos do login consegue entregar outro token. AL-3 bloqueia o POST direto vindo de outra origem, AL-4 bloqueia o carregamento escondido em iframe e OA-1 impede a leitura da página por DNS rebinding. O nome e o avatar da conta conectada aparecem na tela Contas.
 
 ### Discord
 
@@ -41,11 +41,18 @@ Esta especificação vale para `integrations.Accounts`, usado pelo desktop e pel
 
 ### MyAnimeList
 
-- **MAL-1:** `MALClientID` aponta para um cliente do tipo `other` (público). O login abre a autorização com `response_type=code`, PKCE `plain`, `state` e `redirect_uri=http://localhost:9743/`, sem exigir Client Secret.
+- **MAL-1:** `MALClientID` aponta para um cliente do tipo `other` (público). O login abre a autorização com `response_type=code`, PKCE `plain`, `state` e `redirect_uri=http://localhost:9743/`, sem exigir Client Secret. A porta vem de `MALListenAddr` (padrão `127.0.0.1:9743`); os testes usam uma porta livre.
 - **MAL-2:** A troca do código e a renovação do token enviam `client_id` no corpo, sem `client_secret` e sem cabeçalho `Authorization`, como a documentação do MAL pede para clientes públicos.
-- **MAL-3:** Um Client Secret salvo por versões anteriores deixa de ser usado. O login MAL o apaga do cofre e da cópia antiga no SQLite.
+- **MAL-3:** Um Client Secret salvo por versões anteriores deixa de ser usado. O login MAL o apaga do cofre e da cópia antiga no SQLite. A limpeza não bloqueia o login se o cofre recusar a remoção.
 
 O cliente anterior, do tipo `web`, continua cadastrado no MAL: as versões publicadas usam o ID dele no login e no catálogo público da Home. O app não embute segredo.
+
+### Retorno local (os três provedores)
+
+- **OA-1:** O retorno local só responde a pedidos cujo `Host` seja `127.0.0.1:<porta>` ou `localhost:<porta>` do próprio listener. Outro `Host` recebe 400, sem a página e sem o `state`; um nome de domínio religado a 127.0.0.1 (DNS rebinding) não lê a página do AniList.
+- **OA-2:** Uma recusa do provedor (`error`, como `access_denied`) que chega com o `state` desta tentativa encerra o login na hora, com "login do AniList cancelado pelo usuário" ou o equivalente do MyAnimeList; o Discord já fazia isso. No AniList, a página repassa ao `POST /token` os parâmetros da query, além dos do fragmento.
+- **OA-3:** A página de conclusão só informa sucesso quando o login terminou bem. Se a troca, o cofre ou o perfil falharem, ela responde 400 com o motivo e não redireciona ao app.
+- **OA-4:** Se o perfil não puder ser lido depois da troca, o token salvo é apagado e a conta não aparece como conectada.
 
 ## Testes
 
@@ -56,7 +63,11 @@ O cliente anterior, do tipo `web`, continua cadastrado no MAL: as versões publi
 | AL-1, AL-3 no core Android | `TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures`, na branch `android-mobile` (entra com a sincronização da `dev`) |
 | MAL-1 | `TestMALLoginOpensPublicClientAuthorization` |
 | MAL-2 | `TestMALTokenExchangeSendsPublicClientWithoutSecret`, `TestMALRefreshSendsPublicClientAndPreservesRefreshToken` |
-| MAL-3 | `TestMALLoginRemovesObsoleteClientSecret` |
+| MAL-3 | `TestMALLoginRemovesObsoleteClientSecret`, `TestMALLoginContinuesWhenObsoleteSecretCannotBeRemoved` |
+| OA-1 | `TestLoginCallbackRejectsForeignHost` |
+| OA-2 | `TestAniListLoginEndsPromptlyWhenUserDenies`, `TestMALLoginEndsPromptlyWhenUserDenies` |
+| OA-3 | `TestDiscordFailedExchangePageDoesNotClaimSuccess` |
+| OA-4 | `TestLoginRemovesCredentialWhenProfileFails` |
 | DC-3 | `TestDiscordLoginUsesPKCEAndStoresProfile`, `TestDiscordLoginReturnsPromptlyWhenUserDenies` |
 | DC-1, DC-2, DC-4 | Sem teste automatizado: dependem da configuração do Developer Portal |
 

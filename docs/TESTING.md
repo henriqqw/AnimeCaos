@@ -4,6 +4,27 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Verificação da release v3.0.6 — 06/12/2026
+
+Antes da tag, o candidato (a `dev` com a PR #9) passou por três revisões de código paralelas (AnimesFHD; contas, cofre e store; AppImage, splash e pipeline de release) e pela bateria abaixo, repetida depois das correções sobre o commit da branch `release/v3.0.6`.
+
+| Comando | Resultado |
+|---|---|
+| `go build ./...`, `go vet ./...` e `go test ./...` (Go 1.27.4, Windows, `TEMP` em `.task-cache\gotmp`) | Todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| `GOOS=linux CGO_ENABLED=0 go vet ./internal/... ./cmd/...` e `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet` em `store`, `securestore` e `integrations` | Sem diagnósticos. |
+| `gofmt -l` sobre os blobs do commit | Nenhum arquivo fora do padrão. No checkout do Windows o `gofmt` acusa todos os arquivos por causa do CRLF, por isso a conferência lê o conteúdo do git. |
+| `go mod tidy -diff` numa exportação com LF (`git -c core.autocrlf=false archive`) | Sem diferenças. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run`, `npm run build` | `tsc` sem diagnósticos; Vitest 39/39; build concluído. |
+| `bash -n` nos scripts de deploy, parser do PowerShell nos `.ps1` e YAML dos workflows | Sem erros; o script de publicação extraído do `release.yml` também passou no `bash -n`. |
+| `go test ./...` em `mobile/core` depois de um merge de teste da release na `android-mobile` | Os quatro pacotes passaram, e o merge não teve conflito. |
+
+Cada teste novo foi rodado contra o código anterior à correção e falhou: `TestAnimesFHDDropsRemovedSecondaryVersion`, `TestAnimesFHDVersionWithoutSeasonKeepsPageSeason`, `TestAnimesFHDResolveIgnoresAudioFromAnotherSeason`, `TestAnimesFHDSkipsSourceWhenSubtitleCheckFails`, `TestDiscordFailedExchangePageDoesNotClaimSuccess`, `TestLoginCallbackRejectsForeignHost`, `TestLoginRemovesCredentialWhenProfileFails`, `TestMALLoginContinuesWhenObsoleteSecretCannotBeRemoved`, `TestLoginWithoutBrowserOpenerFails` (panic), `TestVersionDefaultsMatchWailsJSON` e o teste de splash "libera a interface quando o vídeo do mascote nunca responde". Os testes de recusa (`TestAniListLoginEndsPromptlyWhenUserDenies` e `TestMALLoginEndsPromptlyWhenUserDenies`) não passaram por essa prova: sem a correção, eles esperariam o timeout de dois minutos.
+
+A seleção das notas no workflow foi simulada contra as tags reais: `v3.0.6-rc5` e `v3.0.6` usam `docs/release-notes/v3.0.6.md`, e a lista gerada parte da `v3.0.5`.
+
+Não verificado nesta etapa: login com contas reais, a página de escolha de issue renderizada (exige login no GitHub) e o pipeline de release, que só roda com uma tag.
+
 ## MyAnimeList com cliente público — 05/12/2026
 
 `MALClientID` passou a apontar para um cliente MAL do tipo `other`, que dispensa Client Secret. Os requisitos MAL-1 a MAL-3 estão na [especificação de login OAuth](specs/oauth-account-login.md). Os testes foram escritos antes do código, no worktree da branch `fix/mal-cliente-publico`, saída da `dev` em `4132ceb`.

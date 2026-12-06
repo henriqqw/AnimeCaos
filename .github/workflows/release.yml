@@ -333,75 +333,51 @@ jobs:
           if [[ "$tag" == *"-rc"* || "$tag" == *"-beta"* || "$tag" == *"-alpha"* ]]; then
             prerelease_flag="--prerelease"
           fi
-          gh release create "$tag" release/AnimeCaos-*-windows-amd64.zip release/AnimeCaos-*-windows-setup.exe release/AnimeCaos-*-x86_64.AppImage release/SHA256SUMS release/SHA256SUMS.sigstore.json release/WINDOWS-AUTHENTICODE-STATUS.txt --verify-tag --generate-notes --draft $prerelease_flag
-          gh release view "$tag" --json body --jq .body > release/release-notes.md
+          # Compare with the previous final release, never with a release candidate,
+          # so the generated list covers everything since the last stable version.
+          notes_start=""
+          previous_final="$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -vE -- '-(rc|beta|alpha)' | grep -vxF "$tag" | head -n 1 || true)"
+          if [ -n "$previous_final" ]; then
+            notes_start="--notes-start-tag $previous_final"
+          fi
+          gh release create "$tag" release/AnimeCaos-*-windows-amd64.zip release/AnimeCaos-*-windows-setup.exe release/AnimeCaos-*-x86_64.AppImage release/SHA256SUMS release/SHA256SUMS.sigstore.json release/WINDOWS-AUTHENTICODE-STATUS.txt --verify-tag --generate-notes $notes_start --draft $prerelease_flag
+          # Version notes live in docs/release-notes/; a candidate reuses its base version's file.
+          notes_file="docs/release-notes/${tag}.md"
+          if [ ! -f "$notes_file" ]; then
+            notes_file="docs/release-notes/${tag%%-*}.md"
+          fi
+          : > release/release-notes.md
+          if [ -f "$notes_file" ]; then
+            cat "$notes_file" >> release/release-notes.md
+            printf '\n' >> release/release-notes.md
+          fi
+          gh release view "$tag" --json body --jq .body >> release/release-notes.md
           cat >> release/release-notes.md <<'EOF'
 
           ### Atualização de instalações anteriores
 
           No Windows, a versão 2.0.0 pode oferecer a atualização para 3.x ao abrir; confirme a atualização para migrar. Depois disso, a linha 3.x se atualiza automaticamente ao iniciar. O atualizador antigo não verifica SHA-256. A versão Flatpak 2.0.0 não instala AppImage; instale o AppImage manualmente para migrar.
+
+          Instalações Windows até a v3.0.4 precisam executar o setup desta versão manualmente uma vez: o helper de atualização dessas versões não espera o WebView2 fechar e pode deixar a instalação antiga em uso.
           EOF
           if grep -qi 'not Authenticode-signed' release/WINDOWS-AUTHENTICODE-STATUS.txt; then
             cat >> release/release-notes.md <<'EOF'
 
-          ### Windows signature
+          ### Assinatura no Windows
 
-          Windows binaries are not Authenticode-signed. The SHA-256 manifest is signed with Sigstore; Windows may still show a publisher warning.
+          Os executáveis do Windows não têm assinatura Authenticode. O manifesto SHA-256 é assinado com Sigstore; o Windows ainda pode mostrar o aviso de editor desconhecido.
           EOF
           else
             cat >> release/release-notes.md <<'EOF'
 
-          ### Windows signature
+          ### Assinatura no Windows
 
-          The Windows application and installer are Authenticode-signed. The SHA-256 manifest is also signed with Sigstore.
-          EOF
-          fi
-          cat >> release/release-notes.md <<'EOF'
-
-          ### Correções e catálogo
-
-          - No Windows, o MPV deixa de iniciar com a primeira janela gráfica escondida. Isso corrige o caso em que o áudio e o progresso avançavam sem mostrar o vídeo.
-          - O helper de auto-update roda fora da pasta instalada; isso permite renomear o diretório no Windows e corrigir instalações que baixavam o pacote, mas continuavam abrindo a versão anterior.
-          - A Home usa o catálogo público do MyAnimeList como fallback quando a AniList está indisponível e informa a fonte exibida.
-
-          ### MyAnimeList
-
-          O login de primeira conexão com MyAnimeList ainda não foi validado em uma conta real; a troca de token sem Client Secret retornou `invalid_client`. Segredos legados já salvos podem ser usados pelo aplicativo. A sincronização AniList não é afetada.
-          EOF
-          if [ "$tag" = "v3.0.3" ]; then
-            cat >> release/release-notes.md <<'EOF'
-
-          ### Aplicação da v3.0.3 em instalações antigas
-
-          Instalações até a v3.0.2 carregam o helper antigo e precisam executar o setup da v3.0.3 uma vez. Depois disso, as atualizações automáticas usam o helper corrigido.
-          EOF
-          fi
-          if [ "$tag" = "v3.0.4" ]; then
-            cat >> release/release-notes.md <<'EOF'
-
-          ### Correções da v3.0.4
-
-          - O `ffprobe.exe` e os demais subprocessos do app não abrem janelas de console no Windows; as janelas gráficas do MPV, do navegador e do Explorer continuam visíveis.
-          - O aviso de fallback AniList/MyAnimeList na Home agora usa o mesmo estilo visual da mensagem 403, com a chibi do AnimeCaos.
-          EOF
-            cat >> release/release-notes.md <<'EOF'
-
-          ### Aplicação da v3.0.4 em instalações antigas
-
-          Instalações Windows até a v3.0.2 precisam executar o setup da v3.0.4 uma vez. O helper dessas versões não consegue substituir a própria pasta instalada. Depois da instalação manual, as atualizações automáticas voltam a funcionar.
-          EOF
-          fi
-          if [ "$tag" = "v3.0.5" ]; then
-            cat >> release/release-notes.md <<'EOF'
-
-          ### Correção do auto-update no Windows
-
-          O helper aguarda processos que ainda executam arquivos da instalação. Se o WebView2 fixo continuar aberto após o fechamento do AnimeCaos, encerra apenas os processos desse runtime empacotado antes de substituir a pasta. Se a espera atingir o limite, o log lista os processos detectados dentro da instalação.
-
-          ### Aplicação da v3.0.5 em instalações existentes
-
-          Instalações Windows até a v3.0.4 precisam executar o setup da v3.0.5 uma vez. O helper dessas versões não inclui a espera pelo WebView2 e pode deixar a instalação antiga em uso.
+          O aplicativo e o instalador do Windows têm assinatura Authenticode. O manifesto SHA-256 também é assinado com Sigstore.
           EOF
           fi
           gh release edit "$tag" --notes-file release/release-notes.md
-          gh release edit "$tag" --draft=false
+          if [ -n "$prerelease_flag" ]; then
+            gh release edit "$tag" --draft=false
+          else
+            gh release edit "$tag" --draft=false --latest
+          fi

@@ -1,6 +1,6 @@
 # Mapa do código
 
-Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go. Este mapa cobre as branches `main` e `dev`; a pasta `mobile/` só existe na `android-mobile` e tem mapa próprio em `mobile/docs/CODE_MAP.md`.
+Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go. Este mapa cobre as branches `main` e `dev`; a pasta `mobile/` só existe na `android-mobile` e tem mapa próprio em `mobile/docs/CODE_MAP.md`.
 
 ## Raiz e empacotamento
 
@@ -9,10 +9,11 @@ Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, single-instance e helper de atualização |
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
+| `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json` |
 | `go.mod`, `go.sum` | Versão do Go e dependências |
 | `wails.json` | Configuração do projeto Wails e comandos do frontend |
 | `cmd/animecaos/main.go` | CLI e navegação interativa com os mesmos serviços do app |
-| `cmd/package/main.go` | Criação do stage; compilação do app via CLI Wails no Windows para incorporar ícone, manifesto e metadados PE; inclusão de MPV/FFmpeg/Firefox/GeckoDriver/WebView2, licenças e manifestos SHA-256 |
+| `cmd/package/main.go` | Criação do stage; compilação do app via CLI Wails no Windows para incorporar ícone, manifesto e metadados PE; inclusão de MPV/FFmpeg/Firefox/GeckoDriver/WebView2, licenças e manifestos SHA-256; sem `-version`, usa o `info.productVersion` do `wails.json` |
 | `deploy/go/download-browser-runtime.ps1`, `download-browser-runtime-linux.sh` | Baixar e conferir versões/hashes oficiais de Firefox e GeckoDriver usados na release |
 | `deploy/go/download-webview2-runtime.ps1` | Baixar o CAB oficial WebView2 fixo, conferir assinatura/versão e montar `bin/webview2` para o pacote Windows |
 | `deploy/go/build-appimage.sh` | Geração de AppImage com Firefox/GeckoDriver preservados sem RPATH reescrito, executáveis, licenças, bibliotecas GTK/WebKitGTK e patch do diretório dos auxiliares WebKit em `libwebkit2gtk` (após o `linuxdeploy`, com checagem de tamanho) |
@@ -22,7 +23,7 @@ Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `deploy/go/verify-appimage.sh` | Testa os MPV/FFmpeg/FFprobe/Firefox/GeckoDriver extraídos do AppImage, iframe JS, abertura com `WebKitWebProcess` ativo de dentro do AppImage, aplicação do update e preservação de `state.db` |
 | `deploy/go/bootstrap-appimage-tools.sh` | Obtém ferramentas AppImage com versões e SHA-256 fixados |
 | `scripts/write-release-manifest.ps1` | Gera inventário SHA-256 e tamanho dos arquivos do stage após assinatura |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode; as notas da release começam por `docs/release-notes/<tag>.md`, e a lista gerada parte da última release final |
 | `THIRD-PARTY-NOTICES.md`, `licenses/` | Avisos, textos de licença e fontes/metadados de dependências distribuídas |
 | `build/appicon.png`, `build/windows/icon.ico` | Recursos-fonte de ícone do Wails |
 | `build/windows/info.json` | Metadados de identidade usados pela integração Windows do Wails |
@@ -36,6 +37,7 @@ Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `public/icon.png`, `public/icon.ico` | Ícones copiados para pacotes |
 | `assets/screenshots/` | Capturas usadas como material visual do projeto; não são telas do runtime |
 | `README.md`, `CHANGELOG.md` | Apresentação do app, galeria de telas, instalação, uso, arquitetura e histórico da aplicação Go |
+| `docs/release-notes/` | Notas publicadas por versão (`vX.Y.Z.md`); o workflow de release as coloca no topo da release, e uma tag `-rc` usa o arquivo da versão base |
 | `AGENTS.md` | Regras de trabalho, branches, commits e atualização da documentação para sessões de agentes |
 | `CLAUDE.md` | Entrada do Claude Code: importa `AGENTS.md` e repete as regras de branch e commit |
 | `CONTRIBUTING.md` | Branches `main`/`dev`/`android-mobile`, worktree por tarefa, nomes de branch, commits, PRs, sincronização do core, releases e issues |
@@ -90,7 +92,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 |---|---|
 | `internal/domain/models.go` | Modelos de anime, metadados canônicos de ano/formato/episódios, agrupamento provisório interno por consulta sazonal, títulos principais internos do AniList, episódio, stream, histórico, configurações sem credencial OAuth MAL editável, mangá/categoria/descoberta, capítulo com crédito do grupo de tradução, downloads e `AnimeProvider` |
 | `internal/providers/animefire.go` | Busca, detalhes e streams AnimeFire |
-| `internal/providers/animesfhd.go` | API pública AnimesFHD: busca paginada, versões explícitas buscadas com até três requisições simultâneas, descarte de versões ambíguas ou com partes sobrepostas, identidade de episódios, resolução nativa MP4/HLS e descarte de fontes legendadas que dependem de legenda externa |
+| `internal/providers/animesfhd.go` | API pública AnimesFHD: busca paginada, versões explícitas buscadas com até três requisições simultâneas, descarte de versões ambíguas ou com partes sobrepostas, identidade de episódios, resolução nativa MP4/HLS e descarte de fontes legendadas que dependem de legenda externa; versão secundária com 404 é descartada, conferência de legenda que falha descarta a fonte e o áudio alternativo exige a mesma temporada |
 | `internal/providers/onlinecc.go` | Busca HTML, episódios, temporadas, opções de áudio, resolução de páginas estáticas/dinâmicas e fallback do RPC Blogger para mídia renderizada |
 | `internal/providers/sushi.go` | Busca HTML, episódios, temporadas e players AJAX; aceita `data-embed`/`data-id` e usa o extrator filtrado de player embutido como fallback |
 | `internal/providers/otakulogia.go` | Busca GraphQL, detalhes, grupos de temporada, variantes de áudio e verificação de acesso antes de retornar streams |
@@ -124,7 +126,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/live_catalog_test.go` | Busca, detalhes, grupos de episódios e validação live opt-in de manifesto HLS/arquivo em amostras do início, meio e fim |
 | `internal/integrations/anilist.go` | GraphQL, descoberta, aliases, consultas de título em lote/cache AniList (incluindo ano, formato e episódios), coalescência e tradução |
 | `internal/integrations/mal_catalog.go` | Descoberta pública MyAnimeList para ranking e temporada, conversão de metadados, cache e rate gate |
-| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL usa cliente público, sem segredo na troca e no refresh, e apaga o segredo antigo no login; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete` |
+| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL usa cliente público, sem segredo na troca e no refresh, e apaga o segredo antigo no login; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete`; retorno local só no próprio loopback (`loopbackOnly`), recusa encerra o login, página de conclusão só mostra sucesso real e token sem perfil é apagado; `MALListenAddr` (padrão `127.0.0.1:9743`) |
 | `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
 | `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList (URL de autorização, página de retorno e `POST /token`), OAuth/renovação MAL como cliente público e remoção do segredo antigo, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
 | `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat |
@@ -139,7 +141,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada) |
 | `internal/store/driver_desktop.go`, `driver_android.go` | Driver SQLite por build tag: `modernc.org/sqlite` no desktop e `github.com/mattn/go-sqlite3` (CGO/NDK) no Android |
 | `internal/store/mobile_open_test.go` | Garante que `OpenMobile` não importe `config.json` legado nem altere o arquivo de origem |
-| `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore |
+| `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore; `keyring_normalize_test.go` cobre a normalização de `ErrNotFound` |
 | `internal/store/migrate.go` | Importação de JSON/cache da instalação antiga |
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |

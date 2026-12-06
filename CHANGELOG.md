@@ -1,8 +1,14 @@
 # Changelog
 
+## Release: consulta do GeckoDriver com o token do job (06/12/2026)
+
+- **Sintoma:** a primeira execução da tag `v3.0.6` perdeu o job Linux com HTTP 403 na consulta à API do GitHub que confere o digest fixado do GeckoDriver. A consulta era anônima, e a cota anônima, de 60 pedidos por hora, é dividida por IP com outros runners. A `v3.0.6-rc5`, no mesmo commit, tinha passado.
+- **Correção:** `download-browser-runtime-linux.sh` e `download-browser-runtime.ps1` enviam o `GITHUB_TOKEN` do job quando ele existe, e o `release.yml` o passa aos dois passos. Fora do CI a consulta continua anônima. A correção vale a partir da próxima tag.
+
 ## Release Go/Wails v3.0.6
 
 - Reúne as mudanças desde a v3.0.5 descritas nas entradas abaixo: janela vazia do AppImage, limite de 4 s na tradução dos destaques da Home, login de AniList, MyAnimeList (cliente público) e Discord (app novo), a fonte AnimesFHD e a separação do core Go por plataforma para o build Android. O texto publicado fica em `docs/release-notes/v3.0.6.md`.
+- **Publicação:** a tag `v3.0.6` (commit `8ec881d`, o mesmo da `v3.0.6-rc5`, que ensaiou o workflow) foi publicada em 06/12/2026 e é a Latest. A primeira tentativa do workflow perdeu o job Linux por um 403 da API do GitHub; a segunda repetiu só esse job e a publicação. Pacotes e hashes em `docs/DISTRIBUTION.md`.
 - **Revisão antes da tag:** três revisões de código acharam os defeitos abaixo, todos corrigidos com teste que falhava antes da correção.
   - AnimesFHD: uma versão secundária removida (404) derrubava a obra inteira; com preferência por dublado, o `Resolve` podia tocar o episódio de outra temporada; uma falha ao conferir a legenda deixava passar fonte que depende de legenda externa; uma versão sem temporada apagava a temporada da página.
   - Contas: a página do Discord dizia "Conta conectada" depois de um login com falha; recusar no AniList ou no MyAnimeList deixava o login pendente por dois minutos; o retorno local aceitava qualquer `Host` (DNS rebinding); o token ficava salvo quando o perfil falhava; a limpeza do segredo antigo do MyAnimeList podia bloquear o login; um `Open` nulo causava panic.

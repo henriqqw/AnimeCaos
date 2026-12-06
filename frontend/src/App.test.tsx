@@ -197,7 +197,7 @@ describe("splash de inicialização", () => {
     expect(container.querySelector(".startup-splash")).toBeTruthy();
     expect(container.querySelector(".startup-splash video")).toBeNull();
     const still = container.querySelector<HTMLImageElement>(".startup-splash-mascot-still");
-    expect(still?.getAttribute("src")).toBe("/mascots/poses/animecaos-pose-startup-v2.png");
+    expect(still?.getAttribute("src")).toBe("/mascots/poses/animecaos-pose-startup-v2.webp");
   });
 
   it("libera a interface quando o WebView não toca o vídeo do mascote", async () => {

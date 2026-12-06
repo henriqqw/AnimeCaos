@@ -51,7 +51,7 @@ const STARTUP_SPLASH_EXIT_START_MS = STARTUP_SPLASH_TOTAL_MS - STARTUP_SPLASH_EX
 const STARTUP_MASCOT_VIDEO_TYPE = 'video/webm; codecs="vp9"';
 // A mascot video that never reports loadeddata or error must not hold the app behind the splash.
 const STARTUP_MASCOT_TIMEOUT_MS = 8000;
-const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.png";
+const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.webp";
 type StartupAsset = "mascot" | "wordmark";
 type StartupAssets = Record<StartupAsset, boolean>;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -82,12 +82,12 @@ const navPaths: Record<string, string> = {
   message: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
 };
 const mascotAssets = {
-  searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.png",
-  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.png",
-  unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.png",
-  bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.png",
-  mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.png",
-  homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.png",
+  searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
+  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.webp",
+  unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.webp",
+  homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.webp",
 } as const;
 type MascotAsset = keyof typeof mascotAssets;
 const externalLinks = {
@@ -217,7 +217,7 @@ function StartupSplash({
         </div>
         <div className="startup-splash-brand">
           <img
-            src="/animecaos-wordmark.png"
+            src="/animecaos-wordmark.webp"
             alt=""
             aria-hidden="true"
             className={`startup-splash-wordmark startup-splash-art${artLoadedClass}`}
@@ -546,7 +546,7 @@ export default function App() {
     return (
       <>
         <main className="boot" data-theme={localStorage.getItem("animecaos-theme") || "system"} aria-busy="true" aria-hidden={startupSplashVisible}>
-          <img src="/animecaos-wordmark.png" alt="AnimeCaos" className="boot-logo" />
+          <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="boot-logo" />
           <small>v{version}</small>
           <p>{error || "Abrindo sua biblioteca…"}</p>
         </main>
@@ -567,8 +567,8 @@ export default function App() {
       >
       <aside>
         <div className="brand">
-          <img src="/animecaos-wordmark.png" alt="AnimeCaos" className="brand-wordmark" />
-          <img src="/animecaos-icon.png" alt="" className="brand-icon" />
+          <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="brand-wordmark" />
+          <img src="/animecaos-icon.webp" alt="" className="brand-icon" />
           <SidebarToggle collapsed={sidebarCollapsed} onClick={toggleSidebar} />
         </div>
         <small>v{version}</small>

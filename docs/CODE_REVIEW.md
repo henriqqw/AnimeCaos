@@ -2,6 +2,13 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P2] Pacote embutia 59 MB de arte sem uso ou superdimensionada — corrigido na `dev`
+
+- **Evidência:** em 06/12/2026, o `frontend/dist` tinha 62 MB e o executável Linux 79,0 MB. Só 7 dos 43 PNGs da mascote eram referenciados (um deles só pela prévia local em Three.js); os outros 36 somavam 39 MB. As artes usadas tinham entre 1254 e 1446 px no maior lado, para exibição entre 42 e 180 px, e o vídeo da splash tinha 1200 × 1558 px para exibição de até 520 px de altura.
+- **Impacto:** download, instalação e cada atualização maiores nos três pacotes, e memória de decodificação de cerca de 6 MB por arte exibida.
+- **Correção:** artes-mestre em `assets/` e só derivados usados em `frontend/public` (2,8 MB). O executável Linux caiu para 21,0 MB.
+- **Prevenção:** `assets_budget_test.go` falha se um arquivo de `frontend/public` não for referenciado pela interface, se uma referência apontar para arquivo inexistente ou se imagem, vídeo ou total passarem do orçamento.
+
 ### [P1] Login AniList recusado com `unsupported_grant_type` — corrigido no código; login real pendente
 
 - **Evidência:** a [issue #4](https://github.com/henriqqw/AnimeCaos/issues/4) mostrou o JSON `unsupported_grant_type`. O servidor OAuth do AniList devolve exatamente esse JSON; o do MAL usa outra dica. A URL do app tinha `redirect_uri` e `state`, que a documentação do fluxo implícito não lista e que outros clientes (izumi, AniSequel, AnymeX) relatam como causa do mesmo erro.

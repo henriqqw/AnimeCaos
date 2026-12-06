@@ -1,5 +1,12 @@
 # Changelog
 
+## Desempenho: assets da interface (06/12/2026)
+
+- **Sintoma:** o executável tinha 79 MB, dos quais 62 MB eram o `frontend/dist` embutido: 43 PNGs da mascote (49,9 MB, de 1,5 a 1,8 MB cada, 36 deles sem nenhuma referência) e o vídeo da splash em 1200 × 1558 a 60 fps (12,3 MB). As artes usadas, exibidas entre 42 e 180 px, eram decodificadas no tamanho do arquivo, cerca de 6 MB de memória cada.
+- **Correção:** as artes-mestre foram para `assets/mascots/`, fora do pacote. `frontend/public` ficou só com os derivados usados: seis WebP no dobro do tamanho exibido, lettering e ícone em WebP derivados de `assets/icons/` (as cópias PNG em `frontend/public` eram idênticas a eles) e o vídeo reencodado em 802 × 1040, com alfa e os mesmos 60 fps. `frontend/public` caiu de 62 MB para 2,8 MB e o executável Linux de 79,0 MB para 21,0 MB.
+- **Removido:** a prévia local da splash em Three.js (`splash-preview.html`, `splash-preview.tsx`, `splash-preview.css` e `StartupMascot.tsx`) e as dependências `three` e `@types/three`. A página nunca entrou na splash de produção; o commit `2d9584fb` guarda a versão removida.
+- **Proteção:** `assets_budget_test.go` exige que todo arquivo de `frontend/public` seja referenciado pela interface e caiba no orçamento.
+
 ## Atualização ao reabrir o app (06/12/2026)
 
 - **Sintoma:** fechar a janela pelo X deixa o AnimeCaos na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda, com a splash de novo. A checagem de atualização só acontecia quando o processo iniciava, então uma instalação aberta havia dias não recebia a versão nova.

@@ -15,6 +15,11 @@ import (
 
 const startupAutoUpdateOperationID = "startup-auto-update"
 
+// reopenUpdateInterval spaces out the checks made when the app is opened again
+// while it still runs in the tray, so reopening it several times in a row does
+// not spend the anonymous GitHub API quota (60 requests per hour per IP).
+const reopenUpdateInterval = time.Hour
+
 func startupUpdateTarget(goos, executable, appImage, flatpakID string) (string, bool) {
 	switch goos {
 	case "windows":
@@ -48,15 +53,62 @@ func (s *Service) supportsStartupAutoUpdate() bool {
 // packages continue starting without checking or replacing files.
 func (s *Service) StartStartupAutoUpdate() {
 	s.startupUpdateOnce.Do(func() {
-		if !s.supportsStartupAutoUpdate() {
-			return
+		if s.supportsStartupAutoUpdate() && s.beginAutoUpdate(time.Now(), 0) {
+			go s.runAutoUpdate(true)
 		}
-		s.setStartupUpdateStatus(StartupUpdateStatus{State: "checking", Done: false})
-		go s.runStartupAutoUpdate()
 	})
 }
 
-func (s *Service) runStartupAutoUpdate() {
+// StartReopenAutoUpdate repeats the check when the app is opened again while
+// it still runs in the tray. Closing the window only hides it, and a second
+// launch only shows the existing window, so the startup check would not run
+// again until the process exits. With installWhenIdle, used right before the
+// interface reloads into the splash, an update is downloaded and installed as
+// at startup. Without it, as when the tray menu shows the window as it was, the
+// interface only announces the version. It reports whether a check started.
+func (s *Service) StartReopenAutoUpdate(installWhenIdle bool) bool {
+	if !s.supportsStartupAutoUpdate() || !s.beginAutoUpdate(time.Now(), reopenUpdateInterval) {
+		return false
+	}
+	go s.runAutoUpdate(installWhenIdle)
+	return true
+}
+
+// beginAutoUpdate reserves the single update run and publishes "checking"
+// before the caller reloads the interface. It refuses while a run is in
+// progress and while the last check that found no update is newer than
+// minInterval. Failed checks and announced versions are not recorded, so the
+// next reopening checks again.
+func (s *Service) beginAutoUpdate(now time.Time, minInterval time.Duration) bool {
+	s.startupUpdateMu.Lock()
+	if s.autoUpdateRunning || (!s.lastUpdateCheck.IsZero() && now.Sub(s.lastUpdateCheck) < minInterval) {
+		s.startupUpdateMu.Unlock()
+		return false
+	}
+	s.autoUpdateRunning = true
+	s.startupUpdateMu.Unlock()
+	s.setStartupUpdateStatus(StartupUpdateStatus{State: "checking", Done: false})
+	return true
+}
+
+func (s *Service) endAutoUpdate() {
+	s.startupUpdateMu.Lock()
+	s.autoUpdateRunning = false
+	s.startupUpdateMu.Unlock()
+}
+
+// updateWouldInterrupt reports activity that installing would cut: installing
+// restarts the app, which closes the player, and the queue marks unfinished
+// downloads as interrupted when it opens again.
+func (s *Service) updateWouldInterrupt() bool {
+	if s.player != nil && s.player.State().Playing {
+		return true
+	}
+	return s.queue != nil && s.queue.Active()
+}
+
+func (s *Service) runAutoUpdate(install bool) {
+	defer s.endAutoUpdate()
 	checkCtx, cancelCheck := context.WithTimeout(s.ctx, 8*time.Second)
 	info, err := s.updater.Check(checkCtx)
 	cancelCheck()
@@ -65,7 +117,14 @@ func (s *Service) runStartupAutoUpdate() {
 		return
 	}
 	if !info.Available || info.Managed {
+		s.startupUpdateMu.Lock()
+		s.lastUpdateCheck = time.Now()
+		s.startupUpdateMu.Unlock()
 		s.setStartupUpdateStatus(StartupUpdateStatus{State: "ready", Percent: 100, Done: true})
+		return
+	}
+	if !install || s.updateWouldInterrupt() {
+		s.setStartupUpdateStatus(StartupUpdateStatus{State: "pending", Version: info.Version, Done: true})
 		return
 	}
 

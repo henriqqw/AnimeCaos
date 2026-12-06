@@ -6,7 +6,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 
 | Caminho | Responsabilidade |
 |---|---|
-| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, single-instance e helper de atualização |
+| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, nova checagem ao reabrir pela segunda instância ou pela bandeja, `Desktop.RestartApp`, single-instance e helper de atualização |
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
 | `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json` |
@@ -77,8 +77,8 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | Arquivo | Conteúdo |
 |---|---|
 | `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
-| `updater.go` | Checagem automática na inicialização para Windows/AppImage, progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
-| `updater_test.go` | Cobertura das plataformas elegíveis e do comportamento de seguir com a inicialização se a checagem de release falhar |
+| `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
+| `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable` |
 | `images.go` | Busca/cache de imagem e recuperação de capas |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
 | `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados |
@@ -147,9 +147,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
 | `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ |
 | `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in |
-| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento e persistência |
+| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador |
 | `internal/downloads/library.go` | Biblioteca local, descoberta e exclusão de arquivo |
-| `internal/downloads/queue_test.go` | Cancelamento/concorrência e interrupção em restart |
+| `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active` |
 | `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS |
 | `internal/media/hls.go` | Reconhecimento e manipulação HLS |
 | `internal/media/probe.go` | Leitura de codecs, dimensões, bitrate e duração com FFprobe opcional; configuração por `ANIMECAOS_FFPROBE_PATH` |

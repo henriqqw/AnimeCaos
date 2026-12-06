@@ -1,5 +1,11 @@
 # Changelog
 
+## Atualização ao reabrir o app (06/12/2026)
+
+- **Sintoma:** fechar a janela pelo X deixa o AnimeCaos na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda, com a splash de novo. A checagem de atualização só acontecia quando o processo iniciava, então uma instalação aberta havia dias não recebia a versão nova.
+- **Correção:** reabrir pelo atalho procura atualização antes de recarregar a interface, e a splash instala a versão nova como na inicialização. Reabrir pela bandeja procura em segundo plano e só avisa. Depois de uma checagem sem versão nova, a próxima ao reabrir espera uma hora.
+- **Proteção:** com o player aberto ou um download em andamento, o app não reinicia sozinho. Ele mostra “Versão X disponível” e, no Windows, o botão “Reiniciar e atualizar”, que avisa o que será interrompido; downloads interrompidos por um reinício não são retomados automaticamente.
+
 ## Release: consulta do GeckoDriver com o token do job (06/12/2026)
 
 - **Sintoma:** a primeira execução da tag `v3.0.6` perdeu o job Linux com HTTP 403 na consulta à API do GitHub que confere o digest fixado do GeckoDriver. A consulta era anônima, e a cota anônima, de 60 pedidos por hora, é dividida por IP com outros runners. A `v3.0.6-rc5`, no mesmo commit, tinha passado.

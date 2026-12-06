@@ -23,6 +23,8 @@ export interface API {
     settings: Settings;
     version: string;
     accounts: Account[];
+    /** Desktop.RestartApp can reopen the app (Windows only). */
+    restartable?: boolean;
   }>;
   Cancel(id: string): Promise<void>;
   Search(id: string, q: string, page: number, preferred?: Anime | null): Promise<SearchResult>;
@@ -74,7 +76,8 @@ export interface API {
   StartupUpdateStatus(): Promise<StartupUpdateStatus>;
 }
 export interface StartupUpdateStatus {
-  state: "ready" | "checking" | "downloading" | "installing" | "failed";
+  /** "pending": a newer version exists but was not installed, because the window was reopened from the tray or a restart would interrupt a download or the player. */
+  state: "ready" | "checking" | "downloading" | "installing" | "failed" | "pending";
   percent: number;
   version: string;
   done: boolean;
@@ -90,6 +93,7 @@ declare global {
           OpenLink(url: string): Promise<void>;
           StartupSplashToken(): Promise<number>;
           StartupSplashFinished(token: number): Promise<void>;
+          RestartApp(): Promise<void>;
         };
       };
     };

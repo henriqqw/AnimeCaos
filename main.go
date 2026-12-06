@@ -188,6 +188,15 @@ func (d *Desktop) StartupSplashToken() uint64 {
 	return startupTopmostGeneration
 }
 
+// RestartApp closes and reopens AnimeCaos, like the tray's "Reiniciar", so the
+// new process installs a pending update during the startup splash. The
+// interface only offers it when Initial.Restartable is true (Windows).
+func (d *Desktop) RestartApp() {
+	if d.ctx != nil {
+		restartFromTray(d.ctx)
+	}
+}
+
 func (d *Desktop) StartupSplashFinished(token uint64) {
 	if d.ctx == nil {
 		return
@@ -260,7 +269,13 @@ func main() {
 				wr.WindowCenter(ctx)
 			}
 			prioritizeStartupWindow(ctx)
-			platform.RunTray(trayIcon, func() { showMainWindow(ctx) }, func() { wr.WindowMinimise(ctx) }, func() { wr.WindowHide(ctx) }, func() {
+			platform.RunTray(trayIcon, func() {
+				showMainWindow(ctx)
+				if !developmentBuild {
+					// The window comes back as it was, so a new version is only announced.
+					service.StartReopenAutoUpdate(false)
+				}
+			}, func() { wr.WindowMinimise(ctx) }, func() { wr.WindowHide(ctx) }, func() {
 				restartFromTray(ctx)
 			}, func() {
 				quitRequested.Store(true)
@@ -288,6 +303,12 @@ func main() {
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: appInstanceID, OnSecondInstanceLaunch: func(options.SecondInstanceData) {
 			if desktop.ctx != nil {
+				if !developmentBuild {
+					// Closing the window only hid it, so OnStartup will not check
+					// again. Start the check before the reload: the splash follows
+					// it and installs an update as at startup.
+					service.StartReopenAutoUpdate(true)
+				}
 				showMainWindowWithSplash(desktop.ctx)
 			}
 		}},

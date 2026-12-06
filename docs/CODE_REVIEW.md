@@ -51,6 +51,14 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 
 ## Achados corrigidos nesta etapa
 
+### [P2] Revisão pré-release da v3.0.6 — corrigido antes da tag
+
+- **Escopo:** o código que muda desde a v3.0.5 (AnimesFHD, contas, core por plataforma, AppImage, splash e pipeline de release), revisado em três frentes paralelas, além de `go vet`, `go test`, race e testes de frontend em toda a base.
+- **Corrigido, cada item com teste que falhava antes da correção:** no AnimesFHD, 404 de versão secundária derrubando a obra, áudio alternativo de outra temporada no `Resolve`, conferência de legenda que falhava aberta e versão sem temporada apagando a da página. Nas contas, página do Discord anunciando sucesso em login com falha, recusa travando o login por dois minutos, retorno local sem validar `Host`, token salvo sem perfil, limpeza do segredo do MyAnimeList bloqueando o login e `Open` nulo causando panic. Na splash, falta de limite para vídeo travado.
+- **Release:** as notas repetiam seções antigas (uma afirmava que o login do MyAnimeList falha sem segredo), não tinham a v3.0.6 e seriam geradas a partir da rc4; os padrões de versão estavam entre 3.0.2 e 3.0.5. Corrigido com `docs/release-notes/`, `--notes-start-tag` na última release final, `--latest` e o teste `TestVersionDefaultsMatchWailsJSON`.
+- **Mantido por decisão de design:** quando a animação da splash falha duas vezes, a wordmark continua escondida e a splash mostra "Tentar novamente". Mascote e wordmark entram juntas, e o teste "não revela a logo se a animação falhar" documenta isso.
+- **Fora desta versão:** o smoke do AppImage amostra os processos uma única vez aos 14 s, e um início lento ou a troca de PID nesse instante pode reprovar a release por engano. Uma mudança no smoke só se valida no workflow de release, por isso fica para um ensaio dedicado.
+
 ### [P2] Commits desktop na branch do Android e tags `v3.0.6-rc1`/`rc2` sem release — corrigido no fluxo
 
 - **Evidência:** os commits da 3.0.6 foram feitos na `codex/android-mobile`, branch em que o checkout compartilhado estava desde 23/10/2026. O CI só rodava em push para a `main`, então nada foi testado antes das tags. O workflow da `v3.0.6-rc1` (`13f612e`) falhou em `go test` com `no required module provides package github.com/henriqqw/animecaos/internal/catalogsearch`: o `b2f1d6a` passou a importar o pacote, que só entrou no `317471b`. O da `v3.0.6-rc2` (`317471b`) falhou no empacotamento com `Tag 3.0.6-rc2 diverge de wails.json (3.0.5)`; o bump veio no `338569f` (rc3).
@@ -265,18 +273,18 @@ Os itens visuais acima descrevem a implementação e a validação registrada. A
 - **Impacto:** se o Developer Portal não tiver o callback local `http://127.0.0.1:9744/`, o cliente público habilitado e a arte `logo`, o vínculo ou a imagem da presença não funcionarão corretamente.
 - **Encaminhamento:** configurar nome/ícone, habilitar cliente público e cadastrar o callback exato; enviar a arte `logo`; testar autorização, reprodução, pausa, seek e parada em um Discord Desktop com compartilhamento de atividade habilitado. Se a troca HTTP for recusada, substituir por `Client::GetToken` via SDK oficial ou por um backend confidencial sem distribuir segredo no app. A conta Discord apenas identifica o perfil; progresso de episódios continua nas integrações AniList/MAL.
 
-### [P2] Login MyAnimeList não conclui sem Client Secret — bloqueado antes do navegador; cadastro pendente
+### [P2] Login MyAnimeList exigia Client Secret — corrigido com cliente público; login real pendente
 
-- **Evidência em 05/12/2026:** a troca com código falso devolveu `invalid_client` com e sem o cabeçalho Basic, então o cadastro atual exige segredo. Antes desta correção, a pessoa passava pelo login e pela aprovação no MAL e só então recebia o erro.
-- **Correção parcial:** sem segredo no cofre, `Login` falha antes de iniciar o retorno local e de abrir o navegador, com mensagem que cita o Client Secret. `TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser` e `TestMALLoginWithLegacyClientSecretOpensAuthorization` cobrem os dois caminhos.
-- **Causa do cadastro:** as configurações do cliente, informadas pelo mantenedor em 05/12/2026, mostram App Type `web`, o único tipo confidencial do MAL. O tipo não pode ser trocado depois de criado.
-- **Encaminhamento:** criar um cliente MAL do tipo `other`, com o Redirect `http://localhost:9743/`, ou um serviço intermediário; trocar `MALClientID`, retirar o bloqueio e deixar de enviar segredo na troca quando o novo cadastro for verificado. Não embutir segredo no app.
+- **Evidência em 05/12/2026:** o cliente anterior tinha App Type `web`, o único tipo confidencial do MAL, e devolvia `invalid_client` à troca sem segredo, com e sem o cabeçalho Basic. O tipo não pode ser trocado depois de criado. A pessoa passava pelo login e pela aprovação no MAL e só então recebia o erro.
+- **Correção:** `MALClientID` aponta para um cliente novo do tipo `other`. Nesse cliente, a troca com código falso e sem segredo devolveu `invalid_request`, ou seja, o cliente passou na autenticação. O login abre a autorização sem exigir segredo; troca e refresh enviam só `client_id` no corpo; o segredo antigo é apagado do cofre e do SQLite no login. O bloqueio provisório, que falhava antes do navegador, saiu.
+- **Cobertura:** `TestMALLoginOpensPublicClientAuthorization`, `TestMALTokenExchangeSendsPublicClientWithoutSecret`, `TestMALRefreshSendsPublicClientAndPreservesRefreshToken` e `TestMALLoginRemovesObsoleteClientSecret`.
+- **Limite:** login com conta real não foi feito. O cliente anterior continua cadastrado porque as versões publicadas usam o ID dele.
 
 ### [P2] Credenciais de contas em instalações antigas no SQLite — mitigado no caminho ativo; revisão de release pendente
 
-- **Evidência atual:** tokens AniList/MAL e Client Secret MAL novos são gravados em `internal/securestore` via Windows Credential Manager ou Linux Secret Service. A migração legacy grava primeiro no cofre e só então apaga a linha antiga com `secure_delete`, checkpoint e `VACUUM`; testes verificam os dois caminhos.
+- **Evidência atual:** tokens AniList/MAL/Discord são gravados em `internal/securestore` via Windows Credential Manager ou Linux Secret Service. A migração legacy grava primeiro no cofre e só então apaga a linha antiga com `secure_delete`, checkpoint e `VACUUM`; testes verificam os dois caminhos. Desde 05/12/2026, o Client Secret MAL legado não é mais usado nem migrado: o login MAL o apaga do cofre e do SQLite.
 - **Limite:** cópias do diretório de dados, snapshots/backup anteriores e o Client Secret MAL que foi compartilhado fora do banco ativo não podem ser limpos pelo app. O cofre Linux precisa estar desbloqueado/disponível. Não foi validada ainda uma conta real em cada sistema operacional.
-- **Ação de publicação:** rotacionar no painel MyAnimeList o segredo exposto durante o suporte; remover a cópia antiga de backups sob controle do usuário; confirmar o cofre Linux em uma sessão gráfica limpa.
+- **Ação de publicação:** rotacionar no painel MyAnimeList o segredo do cliente anterior, exposto durante o suporte; remover a cópia antiga de backups sob controle do usuário; confirmar o cofre Linux em uma sessão gráfica limpa.
 
 ### [P2] Teste da home verifica navegação de busca, mas não o ciclo de resultados reais — parcialmente coberto
 

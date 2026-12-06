@@ -1,5 +1,22 @@
 # Changelog
 
+## Release Go/Wails v3.0.6
+
+- Reúne as mudanças desde a v3.0.5 descritas nas entradas abaixo: janela vazia do AppImage, limite de 4 s na tradução dos destaques da Home, login de AniList, MyAnimeList (cliente público) e Discord (app novo), a fonte AnimesFHD e a separação do core Go por plataforma para o build Android. O texto publicado fica em `docs/release-notes/v3.0.6.md`.
+- **Revisão antes da tag:** três revisões de código acharam os defeitos abaixo, todos corrigidos com teste que falhava antes da correção.
+  - AnimesFHD: uma versão secundária removida (404) derrubava a obra inteira; com preferência por dublado, o `Resolve` podia tocar o episódio de outra temporada; uma falha ao conferir a legenda deixava passar fonte que depende de legenda externa; uma versão sem temporada apagava a temporada da página.
+  - Contas: a página do Discord dizia "Conta conectada" depois de um login com falha; recusar no AniList ou no MyAnimeList deixava o login pendente por dois minutos; o retorno local aceitava qualquer `Host` (DNS rebinding); o token ficava salvo quando o perfil falhava; a limpeza do segredo antigo do MyAnimeList podia bloquear o login; um `Open` nulo causava panic.
+  - Inicialização: a splash não tinha limite de tempo se o vídeo da mascote travasse sem responder.
+  - Release: as notas repetiam seções antigas, uma delas dizendo que o login do MyAnimeList falha sem segredo, não traziam a v3.0.6 e seriam geradas a partir da rc4. Agora vêm de `docs/release-notes/<tag>.md`, a lista começa na última release final e releases finais saem com `--latest`. Os padrões de versão estavam entre 3.0.2 e 3.0.5; o empacotador e o script do AppImage leem o `wails.json`, e um teste mantém `update.Version`, `package.json` e o instalador iguais a ele.
+- Comandos e resultados da verificação em `docs/TESTING.md`.
+
+## Contas: MyAnimeList com cliente público (05/12/2026)
+
+- **Mudança:** `MALClientID` aponta para um cliente MAL novo, do tipo `other`. O cliente anterior era do tipo `web`, o único que exige Client Secret, e por isso a primeira conexão nunca concluía ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)).
+- **Login:** a autorização com PKCE `plain` abre sem exigir segredo. A troca do código e a renovação enviam `client_id` no corpo, sem `client_secret` nem cabeçalho `Authorization`. O bloqueio provisório, que falhava antes do navegador, saiu.
+- **Segredo antigo:** um Client Secret salvo por versões anteriores deixa de ser lido; o login MAL o apaga do cofre e da cópia SQLite. `SetMALClientSecret` e `MALClientSecretConfigured` saíram, porque não tinham uso fora dos testes.
+- **Verificação:** com o cliente novo, a troca com código falso e sem segredo devolveu `invalid_request` (o cliente passou na autenticação) e o catálogo público respondeu HTTP 200. Os testes foram escritos antes do código; `go vet`, `go test` e `go test -race` passaram. Login com conta real não foi feito. O cliente anterior continua cadastrado porque as versões publicadas usam o ID dele.
+
 ## Contas: login AniList e diagnóstico de Discord e MyAnimeList (05/12/2026)
 
 - **Sintoma ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)):** nenhuma conta externa conectava. O Discord mostrava “redirect_uri de OAuth2 inválido” e o AniList respondia `unsupported_grant_type`.
@@ -29,6 +46,11 @@
 - **Motivo:** várias sessões de agente trabalhavam no mesmo checkout, que estava na `codex/android-mobile` desde 23/10/2026. Os commits desktop da 3.0.6 (`b2f1d6a`, `13f612e`, `317471b`, `338569f` e `ff5fbc3`) foram feitos nessa branch, e o código do app Android nunca tinha sido commitado. O `b2f1d6a` importava `internal/catalogsearch` antes de o pacote existir, por isso a tag `v3.0.6-rc1` não compila.
 - Os commits da 3.0.6 ficaram na `main`, e a `codex/android-mobile` foi removida. As seções Android que o `b2f1d6a` trouxe para este changelog, para `docs/CODE_REVIEW.md` e para `docs/TESTING.md` foram movidas sem alteração para `mobile/CHANGELOG.md` e `mobile/docs/`, na branch `android-mobile`.
 - `AGENTS.md` e o novo `CLAUDE.md` exigem worktree por tarefa e conferência da branch e dos arquivos antes de cada commit. O repositório ganhou templates de PR e de issue (bug no desktop, bug no Android, sugestão), e o CI passou a rodar em push para as três branches, além das PRs.
+
+## Home: tradução dos destaques com limite de 4 s (05/12/2026)
+
+- **Sintoma:** com o cache vazio, a Home podia levar até 30 s para aparecer, esperando a tradução das sinopses dos destaques.
+- **Correção:** `Service.Discover` traduz só os cinco primeiros destaques, em paralelo, sob um contexto de 4 s; quando ele expira, `Translate` devolve o texto original. Entrou no commit `b2f1d6a` (v3.0.6-rc1) e não tinha entrada neste changelog.
 
 ## Linux: tela preta do AppImage (05/12/2026)
 

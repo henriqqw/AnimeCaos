@@ -52,12 +52,12 @@ Pendências: AppImage gerado pelo CI com estas correções; teste em Linux Mint 
 
 ## Provider AnimesFHD (PR #3) — 05/12/2026
 
-Revisão e ajustes da contribuição externa no branch `feat/animesfhd`, que contém o commit do PR e o merge do `main` (`ff5fbc3`). Ambiente: Windows 10, Go 1.27.4, `CGO_ENABLED=0`.
+Revisão e ajustes da contribuição externa no branch `feat/animesfhd`, que contém o commit do PR, os ajustes e o merge da `dev` (`c9429fd`). Ambiente: Windows 10, Go 1.27.4, `CGO_ENABLED=0`. Os testes Go abaixo rodaram antes e depois do merge da `dev`, com o mesmo resultado.
 
 | Comando | Resultado |
 |---|---|
 | `gofmt -l` (conteúdo normalizado para LF) em `internal/providers/animesfhd.go` e `animesfhd_test.go` | Sem diferenças |
-| `go vet ./internal/providers/` | Passou |
+| `go vet ./internal/providers/` (após o merge, também `./internal/app/`) | Passou |
 | `go test ./internal/providers/ -run AnimesFHD -count=1 -v` | 16 testes passaram; `TestLiveAnimesFHD` pulado sem `ANIMECAOS_LIVE` |
 | `$env:ANIMECAOS_LIVE='1'; go test ./internal/providers/ -run '^TestLiveAnimesFHD$' -count=1 -v` | Passou em 5,49 s: busca `frieren`, 38 episódios e 2 fontes nativas |
 | `go test ./internal/... -count=1` | Todos os pacotes passaram, exceto `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`), com `Access is denied` em `Service.Resume`. O mesmo teste falhou igual num worktree limpo de `origin/main` (`ff5fbc3`) neste ambiente; a falha não vem desta mudança |

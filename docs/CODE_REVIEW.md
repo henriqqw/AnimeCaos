@@ -53,11 +53,13 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 
 Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
 
-### [P2] Smoke do Firefox empacotado estoura o prazo de 12 s no runner Windows — risco conhecido
+### [P2] Teste de fumaça do Firefox empacotado era cortado por um prazo escondido de 12 s — corrigido na `dev`; ensaio pendente
 
-- **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s. O código do navegador, os scripts de empacotamento e o workflow não mudaram entre esses ensaios.
-- **Impacto:** a release falha sem defeito no código e só sai com `gh run rerun <id> --failed`. No app, o mesmo prazo (`renderedPlayerTimeout`, 12 s) vale para a primeira consulta com o Firefox, e numa máquina lenta essa consulta pode estourar o prazo. Isso não foi medido em máquina de usuário.
-- **Tratamento atual:** só a repetição do job. Aumentar o prazo alonga a espera quando a fonte está mesmo fora do ar, e aquecer o Firefox antes do teste esconderia a partida a frio que ele mede. Qualquer mudança no workflow exige um novo ensaio `-rcN`.
+- **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s.
+- **Causa:** `startSeleniumSession` aplicava 12 s por conta própria, além dos 12 s que `renderedPlayerURLs` dá ao navegador do app. No app, o prazo de fora começa antes e sempre vencia primeiro, então o de dentro não mudava nada. No teste de fumaça, que chama a sessão direto e dava 18 s, era ele que cortava a partida a frio do Firefox no runner Windows.
+- **Correção:** a sessão herda o prazo de quem chama. O app continua com 12 s em `renderedPlayerURLs`; o teste de fumaça dá um minuto ao Firefox e registra no log o tempo ao lado do prazo do app.
+- **Validação:** `TestSeleniumSessionKeepsTheCallerDeadline` falhava antes (prazo da sessão de 12 s, contra 1 h dado por quem chamou) e passa depois. `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget` confere que o app para o navegador no prazo e falha quando o prazo é retirado de `renderedPlayerURLs`. O teste de fumaça passou nesta máquina com o Firefox 157.0.1 e o GeckoDriver 0.37.1 da instalação, em 3,9 s e 3,5 s (PR #33). No runner, a confirmação vem no próximo ensaio `-rc`.
+- **Limite:** no app, o prazo continua 12 s, e a primeira consulta com o Firefox numa máquina lenta pode estourá-lo. Isso não foi medido em máquina de usuário.
 
 ### [P2] Windows sem Authenticode quando não há certificado configurado — risco conhecido
 

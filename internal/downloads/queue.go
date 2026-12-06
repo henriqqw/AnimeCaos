@@ -61,6 +61,19 @@ func (q *Queue) SetStreamClient(stream func(context.Context, string, map[string]
 	}
 }
 func pending(s string) bool { return s == "queued" || s == "resolving" || s == "downloading" }
+
+// Active reports whether a download is queued, resolving or running. New marks
+// these as interrupted when the app starts again, so a restart would cut them.
+func (q *Queue) Active() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, item := range q.items {
+		if pending(item.Status) {
+			return true
+		}
+	}
+	return false
+}
 func (q *Queue) List() []domain.Download {
 	q.mu.Lock()
 	defer q.mu.Unlock()

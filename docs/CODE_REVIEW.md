@@ -51,6 +51,13 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 
 ## Achados corrigidos nesta etapa
 
+### [P2] App na bandeja não recebia atualização — corrigido na `dev`
+
+- **Evidência:** em 06/12/2026, o processo `D:\AnimeCaos\AnimeCaos.exe` da v3.0.5 rodava desde 04/12, depois da publicação da v3.0.6. `OnBeforeClose` esconde a janela quando há bandeja, `OnSecondInstanceLaunch` só recarrega a interface com a splash e `StartStartupAutoUpdate` rodava apenas no `OnStartup`.
+- **Impacto:** quem fecha pelo X e reabre pelo atalho ou pela bandeja continuava na versão antiga até sair pela bandeja ou reiniciar o Windows, e a splash repetida parecia uma inicialização.
+- **Correção:** `StartReopenAutoUpdate` repete a checagem ao reabrir, com uma execução por vez e intervalo de uma hora depois de uma checagem sem versão nova. Pelo atalho, a splash instala como na inicialização. Pela bandeja, ou com player aberto ou download em andamento, a interface só anuncia a versão e, no Windows, oferece “Reiniciar e atualizar”.
+- **Limite:** a v3.0.6 e as anteriores não têm a correção. Quem estiver numa delas com o app na bandeja só recebe a próxima versão depois de usar “Reiniciar” na bandeja ou sair e abrir de novo. O botão de reinício só aparece no Windows, porque o helper relança `os.Executable()`, que no AppImage aponta para dentro de uma montagem que termina com o processo.
+
 ### [P2] Release dependia da cota anônima da API do GitHub — corrigido na `dev`
 
 - **Evidência:** na primeira tentativa do [workflow `47605523915`](https://github.com/henriqqw/AnimeCaos/actions/runs/47605523915) (tag `v3.0.6`), o job Linux parou às 03:57 UTC em `download-browser-runtime-linux.sh` com `curl: (22) The requested URL returned error: 403`. O script consulta `api.github.com` para conferir o digest fixado do GeckoDriver, e a consulta era anônima. A cota anônima é de 60 pedidos por hora por IP, e os runners hospedados dividem IPs. A `v3.0.6-rc5`, no mesmo commit, tinha passado. O `download-browser-runtime.ps1` do Windows faz a mesma consulta.

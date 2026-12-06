@@ -14,6 +14,7 @@ import App from "./App";
 import { api } from "./api";
 import type { Anime, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
+const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn() }));
 vi.mock("./api", () => ({
   api: {
     Initial: vi.fn(),
@@ -46,8 +47,9 @@ vi.mock("./api", () => ({
     Resume: vi.fn(),
     SaveSettings: vi.fn(),
     ClearCache: vi.fn(),
+    StartupUpdateStatus: vi.fn(),
   },
-  desktop: () => ({ OpenLink: vi.fn() }),
+  desktop: () => desktopMock,
   op: () => crypto.randomUUID(),
   on: (name: string, cb: (data: unknown) => void) => {
     events.set(name, cb);
@@ -209,6 +211,41 @@ describe("splash de inicialização", () => {
     const { container } = await renderReadyApp({ mascotVideo: "stalled" });
     expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
     expect(container.querySelector(".startup-splash")).toBeNull();
+  });
+});
+describe("aviso de atualização", () => {
+  afterEach(() => {
+    delete (window as { go?: unknown }).go;
+  });
+
+  // Reopening with the player open: the backend finds the version but does not restart the app.
+  it("anuncia a versão que não foi instalada e reinicia pelo aviso", async () => {
+    (window as { go?: unknown }).go = { app: { Service: { StartupUpdateStatus: () => undefined } } };
+    vi.mocked(api.StartupUpdateStatus).mockResolvedValue({ state: "pending", percent: 0, version: "3.0.7", done: true });
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.0.6", accounts: [], restartable: true });
+
+    await renderReadyApp();
+    act(() => events.get("player")?.({
+      state: { playing: true, paused: false, position: 0, duration: 1440, eof: false, error: "" },
+      anime: { title: "Frieren", provider: "animefire" },
+      episode: { season: 1, number: 3 },
+    }));
+    const notice = await screen.findByText("Versão 3.0.7 disponível. Reinicie o AnimeCaos para instalar. O episódio aberto será fechado.");
+    expect(notice.closest('[role="status"]')?.classList.contains("update-notice")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reiniciar e atualizar" }));
+    expect(desktopMock.RestartApp).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Fechar aviso de atualização" }));
+    expect(screen.queryByText(/Versão 3\.0\.7 disponível/)).toBeNull();
+  });
+
+  // The tray menu shows the window without reloading it, so the status arrives as an event.
+  it("mostra a versão encontrada ao reabrir pela bandeja sem oferecer reinício onde ele não existe", async () => {
+    await renderReadyApp();
+    act(() => events.get("startup-update")?.({ state: "pending", percent: 0, version: "3.0.7", done: true }));
+
+    expect(await screen.findByText("Versão 3.0.7 disponível. Feche e abra o AnimeCaos para instalar.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reiniciar e atualizar" })).toBeNull();
   });
 });
 async function searchScreen() {

@@ -100,3 +100,20 @@ func TestRestartMarksPendingDownloadsInterrupted(t *testing.T) {
 		t.Fatalf("bad recovery: %+v", items)
 	}
 }
+
+// A restart marks unfinished downloads as interrupted, so the updater waits for them.
+func TestQueueActiveReportsOnlyUnfinishedDownloads(t *testing.T) {
+	q := &Queue{}
+	for _, status := range []string{"done", "error", "failed", "cancelled", "interrupted"} {
+		q.items = []domain.Download{{ID: status, Status: status}}
+		if q.Active() {
+			t.Fatalf("Active() = true with a %q download", status)
+		}
+	}
+	for _, status := range []string{"queued", "resolving", "downloading"} {
+		q.items = []domain.Download{{ID: "done", Status: "done"}, {ID: status, Status: status}}
+		if !q.Active() {
+			t.Fatalf("Active() = false with a %q download", status)
+		}
+	}
+}

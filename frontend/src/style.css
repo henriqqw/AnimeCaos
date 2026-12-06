@@ -892,6 +892,17 @@ aside nav .active { border-color: transparent; background: color-mix(in srgb, va
   font-size: 1.15rem;
 }
 .alert button:hover { color: var(--text); }
+.alert .update-notice-action {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.alert .update-notice-action:hover { background: var(--surface-muted); }
 
 .spotlight { border: 0; }
 .episodes li, .row {

@@ -71,6 +71,8 @@ type Service struct {
 	startupUpdateMu   sync.RWMutex
 	startupUpdateOnce sync.Once
 	startupUpdate     StartupUpdateStatus
+	autoUpdateRunning bool      // guarded by startupUpdateMu
+	lastUpdateCheck   time.Time // last check that found no update; guarded by startupUpdateMu
 	bookRelease       func()
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
@@ -95,6 +97,10 @@ type Initial struct {
 	Settings domain.Settings        `json:"settings"`
 	Version  string                 `json:"version"`
 	Accounts []integrations.Account `json:"accounts"`
+	// Restartable reports whether Desktop.RestartApp can reopen the app. The
+	// restart helper relaunches os.Executable(), which only works on Windows:
+	// inside an AppImage it points into a mount that ends with the process.
+	Restartable bool `json:"restartable"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
@@ -179,7 +185,7 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles()}
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows"}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
 	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {

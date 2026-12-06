@@ -295,6 +295,8 @@ export default function App() {
   const [startupUpdate, setStartupUpdate] = useState<StartupUpdateStatus>(() => hasStartupUpdateAPI()
     ? { state: "checking", percent: 0, version: "", done: false }
     : { state: "ready", percent: 100, version: "", done: true });
+  const [restartable, setRestartable] = useState(false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
   const [startupAssets, setStartupAssets] = useState<StartupAssets>({ mascot: false, wordmark: false });
   const [startupSplashArtEntranceComplete, setStartupSplashArtEntranceComplete] = useState(false);
   const startupSplashCanDismiss =
@@ -364,6 +366,18 @@ export default function App() {
     setLogs((v) =>
       [`${new Date().toLocaleTimeString()} ${m}`, ...v].slice(0, 200),
     );
+  };
+  const pendingUpdateVersion =
+    !startupSplashVisible && startupUpdate.state === "pending" && startupUpdate.version !== dismissedUpdateVersion
+      ? startupUpdate.version
+      : "";
+  // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
+  const restartInterrupts = [
+    queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
+    player?.state.playing && "O episódio aberto será fechado.",
+  ].filter(Boolean).join(" ");
+  const restartForUpdate = () => {
+    Promise.resolve(desktop().RestartApp()).catch(report);
   };
   const toggleSidebar = () => setSidebarCollapsed((current) => {
     const next = !current;
@@ -463,6 +477,7 @@ export default function App() {
         settingsRef.current = v.settings;
         setSettings(v.settings);
         setVersion(v.version);
+        setRestartable(Boolean(v.restartable));
         setStartupInitialReady(true);
       })
       .catch((e) => { report(e); setStartupInitialReady(true); });
@@ -474,6 +489,8 @@ export default function App() {
         if (e?.state.error) report(e.state.error);
       }),
       on<string>("error", report),
+      // Reopening from the tray checks for updates without reloading this page.
+      on<StartupUpdateStatus>("startup-update", setStartupUpdate),
       on<Download>("download", (d) => {
         setQueueLoaded(true);
         setQueue((v) => {
@@ -622,6 +639,23 @@ export default function App() {
             <MascotArt asset="unexpectedError" className="unexpected-error-mascot" />
             <span>{error}</span>
             <button aria-label="Fechar erro" onClick={() => setError("")}>
+              ×
+            </button>
+          </div>
+        )}
+        {pendingUpdateVersion && (
+          <div role="status" className="alert update-notice">
+            <span>
+              {restartable
+                ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+            </span>
+            {restartable && (
+              <button type="button" className="update-notice-action" onClick={restartForUpdate}>
+                Reiniciar e atualizar
+              </button>
+            )}
+            <button type="button" aria-label="Fechar aviso de atualização" onClick={() => setDismissedUpdateVersion(pendingUpdateVersion)}>
               ×
             </button>
           </div>

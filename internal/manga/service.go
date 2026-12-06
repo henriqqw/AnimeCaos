@@ -25,6 +25,16 @@ type Service struct {
 	Gate   *netx.Gate
 }
 
+// userAgent identifica o app em todos os pedidos ao MangaDex. A borda do
+// MangaDex redireciona para um desafio anti-bot os pedidos com User-Agent de
+// navegador, como o padrão do netx, e recusa os pedidos sem User-Agent
+// (observado em 06/12/2026 na API e no host das capas).
+const userAgent = "AnimeCaos (+https://github.com/henriqqw/AnimeCaos)"
+
+func requestHeaders() map[string]string {
+	return map[string]string{"User-Agent": userAgent}
+}
+
 func New(c *netx.Client) *Service {
 	return &Service{c, "https://api.mangadex.org", &netx.Gate{Interval: 250 * time.Millisecond}}
 }
@@ -48,7 +58,7 @@ func (s *Service) get(ctx context.Context, path string, out any) error {
 	if e := s.Gate.Wait(ctx); e != nil {
 		return e
 	}
-	return s.Client.JSON(ctx, "GET", s.Base+path, nil, nil, out)
+	return s.Client.JSON(ctx, "GET", s.Base+path, nil, requestHeaders(), out)
 }
 func (s *Service) Search(ctx context.Context, q string) ([]domain.Manga, error) {
 	out := []domain.Manga{}
@@ -322,6 +332,7 @@ func (s *Service) ChaptersLanguage(ctx context.Context, id, language string) ([]
 type Page struct {
 	URL          string
 	Alternatives []string
+	Headers      map[string]string
 }
 
 func (s *Service) PageSources(ctx context.Context, id string) ([]Page, error) {
@@ -349,7 +360,7 @@ func (s *Service) PageSources(ctx context.Context, id string) ([]Page, error) {
 	out := []Page{}
 	count := max(len(r.Chapter.Data), len(r.Chapter.Saver))
 	for i := 0; i < count; i++ {
-		page := Page{}
+		page := Page{Headers: requestHeaders()}
 		if i < len(r.Chapter.Data) && r.Chapter.Data[i] != "" {
 			page.URL = strings.TrimRight(r.Base, "/") + "/data/" + url.PathEscape(r.Chapter.Hash) + "/" + url.PathEscape(r.Chapter.Data[i])
 		}
@@ -414,7 +425,7 @@ func (s *Service) Download(ctx context.Context, m domain.Manga, ch domain.Chapte
 		var e error
 		chosen := p.URL
 		for _, u := range append([]string{p.URL}, p.Alternatives...) {
-			r, e = s.Client.Do(ctx, "GET", u, nil, nil)
+			r, e = s.Client.Do(ctx, "GET", u, nil, p.Headers)
 			if e == nil {
 				chosen = u
 				break

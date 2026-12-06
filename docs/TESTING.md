@@ -4,6 +4,26 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
+
+Relato: na v3.0.6 instalada, a tela de Mangás mostrava "Não foi possível carregar o catálogo de descoberta". Correção na PR #27.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `curl` no WSL Ubuntu contra `api.mangadex.org/manga/tag`, `/manga` com os parâmetros da descoberta e uma capa em `uploads.mangadex.org`, com o User-Agent do app (`Mozilla/5.0 AnimeCaos/3.0`) | HTTP 302 para `https://mangadex.org/edge/challenge`, com o corpo "Redirecting to bot challenge page... (if this isn't a browser, don't send a browser UA)". O User-Agent do Edge recebeu a mesma resposta. |
+| Mesmas consultas com `AnimeCaos (+https://github.com/henriqqw/AnimeCaos)`, `curl/8.5.0` e `Go-http-client/2.0` | HTTP 200. Sem User-Agent, a API respondeu 400 ("You must set an appropriate User-Agent header"). |
+| Página de capítulo num nó `*.mangadex.network` | HTTP 200 com todos os User-Agents acima. |
+| `ANIMECAOS_LIVE=1 go test ./internal/manga/ -run TestLiveMangaDex` (Windows) antes da correção | Falhou na busca: `formato inesperado da fonte: invalid character '<' looking for beginning of value`. |
+| `go test ./internal/manga/ ./internal/app/ -run BehindMangaDexBotChallenge` antes da correção | `TestDiscoverWorksBehindMangaDexBotChallenge`, `TestChapterDownloadWorksBehindMangaDexBotChallenge` e `TestMangaReaderPagesWorkBehindMangaDexBotChallenge` falharam com a mesma mensagem. |
+| O mesmo comando depois da correção | Os três passaram. |
+| `TestLiveMangaDex` depois da correção, agora começando pela descoberta | Passou: descoberta com categorias e sem aviso, busca "One Piece", 62 capítulos e 53 páginas num CBZ legível. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+A API do MangaDex só negocia TLS 1.3 (`curl --tls-max 1.2` falha no WSL). O `curl` do Git Bash usa o Schannel do Windows 10, que não tem TLS 1.3, e falha no handshake com `SEC_E_UNSUPPORTED_FUNCTION`; o app usa o TLS do Go e não é afetado.
+
+Não verificado: a tela de Mangás numa janela do app com a correção, porque o pacote só sai do workflow de release.
+
 ## Verificação da release v3.1.0 — 06/12/2026
 
 Sobre a branch `release/v3.1.0`: a `dev` com as PRs #16 e #18 a #23 e a versão 3.1.0.

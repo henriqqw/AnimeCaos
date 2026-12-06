@@ -5,6 +5,7 @@
 - Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23), a checagem de atualização ao reabrir o app (PR #16) e a correção do catálogo de mangás (PR #27). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.
 - **Fica para a fase 2:** WebView2 Evergreen no lugar do runtime fixo de 672 MB, Firefox fora do pacote do Windows, ffmpeg e ffprobe compartilhados, compressão dos pacotes e GPU no Linux. Todos mexem só no empacotamento e dependem de um ensaio com tag.
 - O `release.yml` mudou na PR #13, então a tag final precisa de um ensaio `-rcN` antes (`CONTRIBUTING.md`, passo 6).
+- **Publicada em 06/12/2026** pelo workflow `47621661271`, no commit da `v3.1.0-rc2`. A `rc1` ensaiou o commit anterior; a correção de mangás pediu o segundo ensaio. No `rc2` e na publicação, o job Windows só passou na repetição, porque o Firefox empacotado estourou o prazo de 12 s do smoke test na primeira tentativa (risco registrado em `docs/CODE_REVIEW.md`). Os pacotes ficaram 51 a 55 MB menores que os da v3.0.6; tamanhos e hashes em `docs/DISTRIBUTION.md`.
 - Comandos e resultados da verificação em `docs/TESTING.md`.
 
 ## Mangás: catálogo bloqueado pelo desafio anti-bot do MangaDex (06/12/2026)

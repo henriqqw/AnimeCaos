@@ -48,7 +48,29 @@ Medições com o método descrito em `docs/specs/performance.md`:
 
 O ganho em ocioso é pequeno porque a Home parada não exercita os pontos corrigidos; reprodução, busca, disco e tamanho são onde as mudanças agem.
 
-Não verificado: o tamanho dos pacotes (só o workflow de release os gera), a CPU numa reprodução real, a aparência das regras de CSS do Linux numa janela real e os logins com contas reais.
+Não verificado: a CPU numa reprodução real, a aparência das regras de CSS do Linux numa janela real e os logins com contas reais. O tamanho dos pacotes, que só o workflow de release gera, está na subseção abaixo.
+
+### Ensaios `v3.1.0-rc1` e `v3.1.0-rc2` e publicação
+
+A tag `v3.1.0-rc1`, no commit `e73e6bb` da `main` (merge da PR #25), ensaiou o workflow com a consulta autenticada da PR #13. O [workflow `47617385753`](https://github.com/henriqqw/AnimeCaos/actions/runs/47617385753) passou nos cinco jobs. Nos dois jobs de pacote, o passo "Download and verify Firefox and GeckoDriver runtimes" rodou com `GITHUB_TOKEN: ***` no ambiente e conferiu o digest do GeckoDriver. A pré-release saiu com as notas de `docs/release-notes/v3.1.0.md` e a lista gerada a partir da `v3.0.6`, e a Latest continuou na `v3.0.6`.
+
+Durante esse ensaio, a tela de Mangás da v3.0.6 instalada deixou de carregar o catálogo. A correção (PR #27, na seção "Catálogo de mangás e o desafio anti-bot do MangaDex") chegou à `main` pela PR #28, e a tag final passou a precisar de um ensaio no novo commit. A `v3.1.0-rc2`, no commit `7f81694`, disparou o [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820). Na primeira tentativa, o job Windows parou em `TestBundledFirefoxDynamicPlayerFixture`: o Firefox empacotado não abriu a sessão Selenium dentro dos 12 s de `renderedPlayerTimeout` (`context deadline exceeded`, 14,4 s no total). O mesmo teste tinha levado 6,1 s, 7,8 s e 8,3 s nas três execuções de release anteriores, e `internal/providers`, `deploy/` e `.github/` não mudaram entre os dois ensaios. `gh run rerun 47619420820 --failed` repetiu o job Windows, em que o teste levou 6,7 s, e a publicação da pré-release. A tag `v3.1.0`, no mesmo commit, disparou o [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271). Na primeira tentativa, o job Windows falhou no mesmo teste, desta vez na navegação até a página local depois de a sessão abrir (`context deadline exceeded`, 14,1 s no total). A repetição com `gh run rerun 47621661271 --failed` passou, com o teste em 6,2 s, e publicou a release às 07:38 UTC.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.1.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.1.0` é a Latest. |
+| `git ls-remote` das tags | `v3.1.0` e `v3.1.0-rc2` apontam para `7f81694`, a ponta da `main`; a `v3.1.0-rc1`, para `e73e6bb`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem, na `v3.1.0` e nos dois ensaios. |
+| Notas | Começam por "O que mudou desde a v3.0.6". A lista gerada cobre `v3.0.6...v3.1.0`, com 13 PRs (#13, #14, #16, #18, #19, #20, #21, #22, #23, #24, #25, #27, #28). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.0.6 | v3.1.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 639,0 MB | 584,1 MB | −54,9 MB |
+| Instalador | 467,1 MB | 415,8 MB | −51,3 MB |
+| AppImage | 327,1 MB | 273,0 MB | −54,1 MB |
 
 ## Interface leve no Linux, imagens e progresso — 06/12/2026
 

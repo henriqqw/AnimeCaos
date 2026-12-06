@@ -40,6 +40,8 @@ flowchart LR
 
 `internal/app.Service` compõe os serviços e concentra as operações usadas pela interface e pela CLI. Os adaptadores externos ficam em pacotes próprios. `domain` contém os modelos compartilhados. A UI chama métodos exportados via bindings gerados pelo Wails; usa eventos separados para progresso e estado que mudam enquanto uma chamada está em andamento.
 
+O core também compila para Android. Arquivos com build tag (`*_android.go` e `//go:build !android`) separam o driver SQLite, o cofre de credenciais e a abertura do navegador OAuth; no build desktop eles não mudam o comportamento. O host Android que usa esse core (Kotlin, AAR Go e React/WebView) fica em `mobile/`, na branch `android-mobile`.
+
 ## Entradas do aplicativo
 
 - `main.go`: inicializa o store, configura o serviço, incorpora `frontend/dist` no executável e cria a janela Wails. Valida a posição persistida antes de restaurá-la, traz a janela para frente com prioridade temporária na inicialização, reapresenta a splash quando uma segunda instância é aberta, integra abrir/ocultar/reiniciar/sair pela bandeja do Windows, recarrega a interface sem sair do processo em `wails dev`, inicia a checagem de auto-update em builds instaladas, relança o pacote atualizado e roteia os helpers de atualização.

@@ -356,6 +356,25 @@ func TestLegacyAccountCredentialsMigrateToVault(t *testing.T) {
 	}
 }
 
+func TestOAuthReturnToAppAcceptsOnlyTheFixedMobileCallback(t *testing.T) {
+	accounts := &Accounts{ReturnToAppURL: "animecaos://oauth/complete"}
+	if got := accounts.oauthReturnToApp(); got != "animecaos://oauth/complete" {
+		t.Fatalf("valid app return URL rejected: %q", got)
+	}
+	for _, invalid := range []string{
+		"https://example.org/",
+		"animecaos://oauth/complete?token=secret",
+		"animecaos://oauth.evil/complete",
+		"animecaos://oauth/other",
+		"animecaos://user@oauth/complete",
+	} {
+		accounts.ReturnToAppURL = invalid
+		if got := accounts.oauthReturnToApp(); got != "" {
+			t.Errorf("unsafe return URL accepted: %q", got)
+		}
+	}
+}
+
 func TestDiscordLoginUsesPKCEAndStoresProfile(t *testing.T) {
 	var tokenRequests int
 	var expectedChallenge atomic.Value
@@ -407,6 +426,8 @@ func TestDiscordLoginUsesPKCEAndStoresProfile(t *testing.T) {
 	accounts.DiscordAPIBase = server.URL + "/api/v10"
 	accounts.DiscordListenAddr = fmt.Sprintf("127.0.0.1:%d", port)
 	accounts.DiscordRedirectURI = redirect
+	accounts.ReturnToAppURL = "animecaos://oauth/complete"
+	callbackPage := make(chan string, 1)
 	accounts.Open = func(raw string) error {
 		authorize, parseErr := url.Parse(raw)
 		if parseErr != nil {
@@ -428,7 +449,13 @@ func TestDiscordLoginUsesPKCEAndStoresProfile(t *testing.T) {
 				t.Errorf("Discord callback request failed: %v", requestErr)
 				return
 			}
+			body, readErr := io.ReadAll(response.Body)
 			response.Body.Close()
+			if readErr != nil {
+				t.Errorf("read Discord callback page: %v", readErr)
+				return
+			}
+			callbackPage <- string(body)
 		}()
 		return nil
 	}
@@ -442,6 +469,14 @@ func TestDiscordLoginUsesPKCEAndStoresProfile(t *testing.T) {
 	}()
 	if err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case page := <-callbackPage:
+		if !strings.Contains(page, `location.replace("animecaos://oauth/complete")`) {
+			t.Fatalf("successful callback did not return to the app: %s", page)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Discord callback page did not complete")
 	}
 	if tokenRequests != 1 || !profile.Connected || profile.ExternalID != "123456789012345678" || profile.Name != "Caos Dev" {
 		t.Fatalf("Discord login/profile = %+v; token requests=%d", profile, tokenRequests)

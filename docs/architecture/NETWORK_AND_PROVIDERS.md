@@ -6,6 +6,8 @@
 
 As fontes remotas mudam sem aviso. Os parsers têm fixtures locais para formatos conhecidos; os testes ao vivo são opcionais e podem falhar por bloqueio, rate limit, indisponibilidade regional ou mudança do site.
 
+A montagem dos candidatos de pesquisa fica em `internal/catalogsearch` e é chamada por `internal/app.Service.Search`. O host Android, na branch `android-mobile`, reutiliza o mesmo pacote; assim a seleção de provedores, os aliases, a identidade canônica e a paginação seguem um único fluxo.
+
 `internal/media.Validate` e o gateway preservam um `User-Agent` definido pelo provedor e aplicam `Mozilla/5.0 AnimeCaos/3.0` somente quando a stream não define um. Isso é necessário para URLs assinadas que o player do site entrega ao navegador: trocar o User-Agent entre a extração e a requisição da mídia pode fazer a origem responder 403, embora a mesma URL responda 206 no navegador.
 
 ## AnimeFire

@@ -2,6 +2,8 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
+
 ### [P2] Windows sem Authenticode quando não há certificado configurado — risco conhecido
 
 - **Evidência:** o repositório não tem os secrets `WINDOWS_CERTIFICATE_PFX_BASE64` e `WINDOWS_CERTIFICATE_PASSWORD`. O workflow publica ZIP e instalador sem assinatura Authenticode nesse caso e inclui um aviso nas notas e nos arquivos da release.
@@ -40,22 +42,14 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Evidência:** nas execuções com a correção no Xvfb sem gerenciador de janelas, um retângulo preto de 51×59 px cobre o início da wordmark no canto da janela. Ele aparece com tema claro ou escuro, com a splash em outra cor e com `WEBKIT_DISABLE_COMPOSITING_MODE=1`; não é uma janela X separada. Não aparecia no rc3 porque a página nem chegava a ser pintada.
 - **Pendente:** conferir se ocorre num desktop real (captura do usuário Linux) antes de investigar WebKit ou GTK.
 
-## Android — riscos ainda abertos (24/10/2026)
-
-### [P1] APK Android ainda não tem paridade de produto
-
-- **Evidência:** o APK debug contém host Kotlin, WebView local, core Go, SQLite privado, health, preferências parciais, cofre Keystore ligado a `integrations.Accounts`, ações OAuth AniList/Discord com fixture, descoberta/busca e detalhes/episódios validados em uma jornada live no AVD. Ainda não há paridade dos fluxos de biblioteca, histórico, player, downloads e mangás. Consulte [`mobile/docs/FEATURE_PARITY.md`](../mobile/docs/FEATURE_PARITY.md).
-- **Impacto:** este artefato não substitui o aplicativo desktop para assistir, baixar ou ler conteúdo.
-- **Mitigação:** manter versão e escopo identificados como desenvolvimento; avançar pelas etapas do [`mobile/docs/ROADMAP.md`](../mobile/docs/ROADMAP.md) e não declarar paridade antes das respectivas jornadas.
-- **Limite de validação:** testes e smoke até agora ocorreram em emulador API 36 x86_64; o Moto g06 físico não foi identificado nesta execução.
-
-### [P2] APK disponível usa certificado Android Debug
-
-- **Evidência:** `apksigner` confirmou signer `Android Debug` com fingerprint SHA-256 `254b17f279812ed7748e2b517c5cc234acc417d22eaf3d17506c3d5c7416be95`.
-- **Impacto:** esse APK serve para desenvolvimento local e não deve ser tratado como release de distribuição nem como chave persistente de atualização.
-- **Ação antes da entrega:** criar chave release persistente fora do repositório, assinar um APK release e validar atualização com certificado estável.
-
 ## Achados corrigidos nesta etapa
+
+### [P2] Commits desktop na branch do Android e tags `v3.0.6-rc1`/`rc2` sem release — corrigido no fluxo
+
+- **Evidência:** os commits da 3.0.6 foram feitos na `codex/android-mobile`, branch em que o checkout compartilhado estava desde 23/10/2026. O CI só rodava em push para a `main`, então nada foi testado antes das tags. O workflow da `v3.0.6-rc1` (`13f612e`) falhou em `go test` com `no required module provides package github.com/henriqqw/animecaos/internal/catalogsearch`: o `b2f1d6a` passou a importar o pacote, que só entrou no `317471b`. O da `v3.0.6-rc2` (`317471b`) falhou no empacotamento com `Tag 3.0.6-rc2 diverge de wails.json (3.0.5)`; o bump veio no `338569f` (rc3).
+- **Impacto:** as duas tags continuam no GitHub, mas não geram release e não devem ser reaproveitadas. Commits intermediários sem build também atrapalham `git bisect`.
+- **Correção:** três branches com papéis fixos e regras em `CONTRIBUTING.md`, `AGENTS.md` e `CLAUDE.md`, incluindo worktree por tarefa. O CI passou a rodar em push para `main`, `dev` e `android-mobile`, e o roteiro de release manda atualizar `wails.json` antes de criar a tag.
+- **Limite:** não há rulesets no GitHub; um push direto continua possível e a separação depende do processo descrito.
 
 ### [P1] AppImage Linux abria janela vazia — corrigido na splash e no empacotamento
 
@@ -65,21 +59,6 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Correção:** a splash consulta `canPlayType('video/webm; codecs="vp9"')` antes de criar o vídeo e usa a pose estática quando a resposta é vazia; após a segunda falha de carga, o vídeo deixa de segurar a splash. O build aplica o patch depois do `linuxdeploy`, troca só o prefixo `/usr` por `././` e falha se o tamanho do arquivo mudar. `verify-appimage.sh` passou a exigir um `WebKitWebProcess` ativo, executado de dentro do AppImage, 14 s após a abertura. O rc3 também adicionara `GDK_BACKEND=x11` (já definida pelo hook do linuxdeploy-plugin-gtk) e `WEBKIT_DISABLE_COMPOSITING_MODE=1` (sem evidência); ambas foram removidas.
 - **Validação:** testes da splash e a checagem nova do smoke falharam antes das correções e passaram depois. O binário de `HEAD` com a correção, montado no AppDir do rc3 com o patch do build, renderizou a Home nas variantes com sistema completo, sem plugins GStreamer e sem WebKit do sistema. Detalhes em [Testes](TESTING.md).
 - **Limite:** ainda não houve teste em Linux Mint real nem em sessão com GPU física ou Wayland; o AppImage do CI com as correções precisa ser conferido nesses ambientes.
-
-### [P2] Grid da Home excedia a viewport do Android — corrigido e validado no AVD
-
-- **Evidência:** inspeção da captura do usuário e do DOM WebView em API 36 encontrou coluna de 2.644 px, `scrollX=710` e cards fora da área visível. Em inspeções posteriores, o texto do botão MAL na linha de conta também aumentou o scrollWidth para 351 px.
-- **Correção:** grid principal com trilha shrinkable, largura mínima flexível no root, trilhos horizontais confinados e contas empilhadas em largura estreita.
-- **Validação:** teste responsivo, build e instalação do APK; Home, busca e detalhes live mediram `innerWidth=clientWidth=scrollWidth=320`, `scrollX=0`. Detalhes Naruto abriu 220 episódios em quatro temporadas. Evidências em `mobile/docs/TESTING.md`.
-
-  - **Verificação de navegação Android (25/10):** a troca de aba partindo dos detalhes também foi exercitada após uma tentativa inicial preservar scroll vertical incorreto. O APK atual mostra “Animes salvos” e card abaixo da barra fixa; a captura do Histórico mostra título e estado vazio. Vitest cobre a rolagem ao trocar a seção. A medição do DOM usada como evidência registra largura 320 e `scrollX=0`; a geometria final deve continuar incluída nas jornadas futuras.
-
-### [P2] Conteúdo WebView ficava sob as barras do sistema — corrigido e validado no AVD
-
-- **Evidência:** captura enviada pelo usuário mostrou conteúdo da interface junto às barras do sistema. No AVD API 36, `SystemBarInsetsTest` inicialmente falhou porque a WebView ocupava todo o decor. Uma primeira tentativa aplicou padding, mas a captura seguinte ainda mostrou a barra de gesto sobre o conteúdo; o teste geométrico continuou falhando.
-- **Causa:** targetSdk 36 executa edge-to-edge; aplicar padding ao WebView não reduziu a altura da área nativa que desenha a página.
-- **Correção:** um `FrameLayout` consome atualizações de `systemBars` e `displayCutout` e ajusta as margens do próprio WebView. O teste verifica as coordenadas reais da view em relação aos insets.
-- **Validação/limite:** após a mudança, os quatro testes instrumentados, Android lint e assemble passaram. Capturas de conteúdo inicial e rolado mostram a página fora das barras em Android 16/API36 x86_64. Moto g06, rotação e recortes físicos não foram validados.
 
 ### [P2] FFprobe abria console durante busca e validação de reprodução — corrigido no código; release pendente
 

@@ -58,3 +58,11 @@ A tela de Configurações mostra o símbolo Discord, o estado do controle de pre
 ## Configuração e credenciais
 
 Tokens OAuth e um Client Secret MAL legado ficam em `internal/securestore`, que delega ao Windows Credential Manager no Windows e ao Secret Service via D-Bus no Linux. A integração exige um cofre de credenciais disponível; se ele estiver indisponível, a chamada mostra erro e não grava credenciais no SQLite como fallback. Em instalações anteriores, a primeira leitura migra a credencial do bucket `auth`, grava no cofre e remove a cópia SQLite com `secure_delete`, checkpoint e `VACUUM`. O frontend não recebe o segredo nem seu estado de configuração; um segredo legado já salvo continua disponível ao backend. `Logout` apaga o token OAuth, sem alterar essa credencial antiga. Cópias antigas do diretório de dados e backups feitos pelo usuário não são alterados. Nunca registrar valores de tokens, segredos ou URLs assinadas. Consulte [dados e migrações](DATA_AND_MIGRATIONS.md).
+
+## Abertura do navegador e retorno ao app
+
+`NewAccountsWithCredentialsAndOpen` recebe a função que abre a URL de autorização; autorização, state, PKCE, retorno loopback, troca de token, perfil e sincronização continuam em `integrations.Accounts`. No desktop, `NewAccounts` usa `platform.Open` (`accounts_open_desktop.go`). No build Android, a abertura padrão (`accounts_open_android.go`) só devolve erro: o host precisa injetar a sua, que no app da branch `android-mobile` abre Custom Tabs.
+
+`Accounts.ReturnToAppURL` é opcional e só aceita a URL fixa `animecaos://oauth/complete`, sem query, fragmento ou usuário. Depois de um callback aceito, a página de conclusão redireciona para ela; a URL não carrega token nem código. Sem esse campo, o desktop mostra a mesma mensagem de antes, agora numa página HTML com `Cache-Control: no-store`. O endereço de escuta e o redirect do AniList ficaram configuráveis (`AniListListenAddr`, `AniListRedirectURI`), com os valores anteriores (`127.0.0.1:9742` e `http://localhost:9742`) como padrão.
+
+O cofre também depende da plataforma: `securestore.System` usa o keyring no desktop e, no Android, devolve `ErrUnavailable`, para que o host injete o cofre Android Keystore. A cobertura é de fixture (`TestOAuthReturnToAppAcceptsOnlyTheFixedMobileCallback` e o teste Discord com PKCE); nenhum login com conta real foi feito nesta validação.

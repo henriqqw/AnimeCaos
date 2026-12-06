@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/netx"
-	"github.com/henriqqw/animecaos/internal/platform"
 	"github.com/henriqqw/animecaos/internal/securestore"
 	"github.com/henriqqw/animecaos/internal/store"
 )
@@ -33,6 +32,8 @@ const defaultMALAPIBase = "https://api.myanimelist.net/v2"
 const defaultDiscordOAuthBase = "https://discord.com/api/oauth2"
 const defaultDiscordAuthorizeURL = "https://discord.com/oauth2/authorize"
 const defaultDiscordAPIBase = "https://discord.com/api/v10"
+const defaultAniListListenAddr = "127.0.0.1:9742"
+const defaultAniListRedirectURI = "http://localhost:9742"
 const defaultDiscordListenAddr = "127.0.0.1:9744"
 const defaultDiscordRedirectURI = "http://127.0.0.1:9744/"
 const malClientSecretKey = "mal-client-secret"
@@ -65,8 +66,11 @@ type Accounts struct {
 	DiscordOAuthBase    string
 	DiscordAuthorizeURL string
 	DiscordAPIBase      string
+	AniListListenAddr   string
+	AniListRedirectURI  string
 	DiscordListenAddr   string
 	DiscordRedirectURI  string
+	ReturnToAppURL      string
 	login               sync.Mutex
 	refresh             sync.Mutex
 	syncMu              sync.Mutex
@@ -79,11 +83,18 @@ func NewAccounts(s *store.Store, m *Metadata) *Accounts {
 
 // NewAccountsWithCredentials allows tests to use an isolated in-memory vault.
 func NewAccountsWithCredentials(s *store.Store, m *Metadata, credentials securestore.Store) *Accounts {
+	return NewAccountsWithCredentialsAndOpen(s, m, credentials, defaultAccountsOpen())
+}
+
+// NewAccountsWithCredentialsAndOpen allows each host platform to inject its
+// browser handoff while keeping OAuth state, redirects, and token exchange in
+// the shared integration implementation.
+func NewAccountsWithCredentialsAndOpen(s *store.Store, m *Metadata, credentials securestore.Store, open func(string) error) *Accounts {
 	malGate := &netx.Gate{Interval: time.Second}
 	if m != nil && m.MAL != nil && m.MAL.Gate != nil {
 		malGate = m.MAL.Gate
 	}
-	return &Accounts{Store: s, Meta: m, Client: m.Client, MALGate: malGate, Credentials: credentials, MALOAuthBase: defaultMALOAuthBase, MALAPIBase: defaultMALAPIBase, DiscordOAuthBase: defaultDiscordOAuthBase, DiscordAuthorizeURL: defaultDiscordAuthorizeURL, DiscordAPIBase: defaultDiscordAPIBase, DiscordListenAddr: defaultDiscordListenAddr, DiscordRedirectURI: defaultDiscordRedirectURI, Open: platform.Open}
+	return &Accounts{Store: s, Meta: m, Client: m.Client, MALGate: malGate, Credentials: credentials, MALOAuthBase: defaultMALOAuthBase, MALAPIBase: defaultMALAPIBase, DiscordOAuthBase: defaultDiscordOAuthBase, DiscordAuthorizeURL: defaultDiscordAuthorizeURL, DiscordAPIBase: defaultDiscordAPIBase, AniListListenAddr: defaultAniListListenAddr, AniListRedirectURI: defaultAniListRedirectURI, DiscordListenAddr: defaultDiscordListenAddr, DiscordRedirectURI: defaultDiscordRedirectURI, Open: open}
 }
 
 func (a *Accounts) clearLegacyCredential(key string) error {
@@ -268,18 +279,24 @@ func (a *Accounts) Login(ctx context.Context, provider, malID string) (resultErr
 	if provider != "anilist" && provider != "mal" {
 		return fmt.Errorf("integração desconhecida")
 	}
-	port := "9742"
-	redirect := "http://localhost:9742"
+	listenAddress := strings.TrimSpace(a.AniListListenAddr)
+	if listenAddress == "" {
+		listenAddress = defaultAniListListenAddr
+	}
+	redirect := strings.TrimSpace(a.AniListRedirectURI)
+	if redirect == "" {
+		redirect = defaultAniListRedirectURI
+	}
 	if provider == "mal" {
-		port = "9743"
+		listenAddress = "127.0.0.1:9743"
 		redirect = "http://localhost:9743/"
 		if malID == "" {
 			return fmt.Errorf("configure o Client ID do MyAnimeList")
 		}
 	}
-	listener, e := net.Listen("tcp4", "127.0.0.1:"+port)
+	listener, e := net.Listen("tcp4", listenAddress)
 	if e != nil {
-		return fmt.Errorf("não foi possível iniciar retorno do login na porta %s: %w", port, e)
+		return fmt.Errorf("não foi possível iniciar retorno local de login em %s: %w", listenAddress, e)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -312,7 +329,8 @@ func (a *Accounts) Login(ctx context.Context, provider, malID string) (resultErr
 		}
 		if provider == "anilist" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AnimeCaos</title><p id="message">Conectando…</p><script>const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'','/');fetch('/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p.toString()}).then(r=>{document.getElementById('message').textContent=r.ok?'Conectado! Você pode voltar ao AnimeCaos.':'Login inválido. Volte ao aplicativo e tente novamente.'})</script>`)
+			returnToApp, _ := json.Marshal(a.oauthReturnToApp())
+			io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AnimeCaos</title><p id="message">Conectando…</p><script>const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'','/');fetch('/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p.toString()}).then(r=>{document.getElementById('message').textContent=r.ok?'Conectado! Você pode voltar ao AnimeCaos.':'Login inválido. Volte ao aplicativo e tente novamente.';if(r.ok&&`+string(returnToApp)+`){setTimeout(()=>location.replace(`+string(returnToApp)+`),150) }})</script>`)
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(state)) != 1 {
@@ -329,7 +347,7 @@ func (a *Accounts) Login(ctx context.Context, provider, malID string) (resultErr
 		default:
 		}
 		if complete(w, r) {
-			io.WriteString(w, "Conectado. Volte ao AnimeCaos.")
+			writeOAuthCompletion(w, a.oauthReturnToApp(), "Conectado. Volte ao AnimeCaos.")
 		}
 	})
 	handler.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
@@ -352,7 +370,7 @@ func (a *Accounts) Login(ctx context.Context, provider, malID string) (resultErr
 		default:
 		}
 		if complete(w, r) {
-			w.WriteHeader(204)
+			w.WriteHeader(http.StatusNoContent)
 		}
 	})
 	server := http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
@@ -443,7 +461,7 @@ func (a *Accounts) loginDiscord(parent context.Context) error {
 		}
 		select {
 		case <-finished:
-			io.WriteString(w, "Conta conectada. Volte ao AnimeCaos.")
+			writeOAuthCompletion(w, a.oauthReturnToApp(), "Conta conectada. Volte ao AnimeCaos.")
 		case <-ctx.Done():
 			http.Error(w, "Login cancelado ou expirado. Volte ao AnimeCaos.", http.StatusRequestTimeout)
 		case <-r.Context().Done():
@@ -502,6 +520,25 @@ func (a *Accounts) loginDiscord(parent context.Context) error {
 	}
 	_, err = a.Profile(ctx, "discord", "")
 	return err
+}
+
+func (a *Accounts) oauthReturnToApp() string {
+	parsed, err := url.Parse(strings.TrimSpace(a.ReturnToAppURL))
+	if err != nil || parsed.Scheme != "animecaos" || parsed.Host != "oauth" || parsed.Path != "/complete" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+		return ""
+	}
+	return parsed.String()
+}
+
+func writeOAuthCompletion(w http.ResponseWriter, returnToApp, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	encoded, _ := json.Marshal(returnToApp)
+	if returnToApp == "" {
+		io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AnimeCaos</title><p>`+message+`</p>`)
+		return
+	}
+	io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AnimeCaos</title><p>`+message+`</p><script>location.replace(`+string(encoded)+`)</script>`)
 }
 
 func (a *Accounts) exchangeDiscord(ctx context.Context, form url.Values) (Token, error) {

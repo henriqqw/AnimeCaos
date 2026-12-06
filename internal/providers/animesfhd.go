@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -177,6 +178,13 @@ type fhdDetails struct {
 type fhdVersionData struct {
 	head     fhdDetails
 	episodes []fhdListedEpisode
+	// missing marks a secondary version that the API no longer serves (404).
+	missing bool
+}
+
+func fhdNotFound(err error) bool {
+	var httpErr *netx.HTTPError
+	return errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound
 }
 
 func (p *AnimesFHD) detailsPage(ctx context.Context, id string, page int) (fhdDetails, error) {
@@ -292,6 +300,13 @@ func (p *AnimesFHD) fetchVersions(ctx context.Context, ids []string, first fhdDe
 			if err == nil {
 				data[i], err = p.versionEpisodes(ctx, id, page)
 			}
+			// A removed dub or sequel must not hide the selected work: drop only
+			// that version. Any other failure stays fatal, because Catalog caches
+			// Details and an incomplete list would persist after a transient error.
+			if err != nil && i > 0 && fhdNotFound(err) {
+				data[i] = fhdVersionData{missing: true}
+				return
+			}
 			if err != nil {
 				fail(err)
 			}
@@ -335,9 +350,16 @@ func (p *AnimesFHD) Details(ctx context.Context, anime domain.Anime) (domain.Det
 		return strconv.Itoa(season) + ":" + strconv.FormatFloat(number, 'f', -1, 64)
 	}
 	for i, id := range ids {
+		if data[i].missing {
+			continue
+		}
 		season, part, audio := data[i].head.SEO.Season, 0, fhdAudio(data[i].head.Series.Category)
 		if version, ok := versions[id]; ok {
-			season, part = version.Season, version.Part
+			// A version without a season keeps the season from the work's own page.
+			if version.Season > 0 {
+				season = version.Season
+			}
+			part = version.Part
 			if version.Audio != "" {
 				audio = fhdAudio(version.Audio)
 			}
@@ -416,23 +438,29 @@ func (p *AnimesFHD) episode(ctx context.Context, id string) (fhdEpisode, error) 
 var fhdSRTCue = regexp.MustCompile(`^\d+\r?\n\d{2}:\d{2}:\d{2}[,.]\d{3} -->`)
 
 // externalSubtitle reports whether raw serves a WebVTT, ASS/SSA or SRT file.
-func (p *AnimesFHD) externalSubtitle(ctx context.Context, raw string) bool {
+// A 404, or a response that is not a subtitle, means the source carries no
+// external subtitle. Any other failure leaves that unknown and is returned, so
+// the caller does not offer a subbed source that may play without subtitles.
+func (p *AnimesFHD) externalSubtitle(ctx context.Context, raw string) (bool, error) {
 	if raw == "" {
-		return false
+		return false, nil
 	}
 	headers := fhdHeaders()
 	headers["Range"] = "bytes=0-127"
 	response, err := p.Client.Do(ctx, http.MethodGet, raw, nil, headers)
 	if err != nil {
-		return false
+		if fhdNotFound(err) {
+			return false, nil
+		}
+		return false, err
 	}
 	defer response.Body.Close()
 	prefix, err := io.ReadAll(io.LimitReader(response.Body, 128))
 	if err != nil {
-		return false
+		return false, err
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(prefix), string(rune(0xFEFF))))
-	return strings.HasPrefix(text, "WEBVTT") || strings.HasPrefix(text, "[Script Info]") || fhdSRTCue.MatchString(text)
+	return strings.HasPrefix(text, "WEBVTT") || strings.HasPrefix(text, "[Script Info]") || fhdSRTCue.MatchString(text), nil
 }
 
 func (p *AnimesFHD) Resolve(ctx context.Context, ep domain.Episode) ([]domain.Stream, error) {
@@ -446,14 +474,24 @@ func (p *AnimesFHD) Resolve(ctx context.Context, ep domain.Episode) ([]domain.St
 	owner := response.Episode.SeriesID.String()
 	validOwner := ep.AnimeID == "" || owner == ep.AnimeID
 	var own fhdVersion
+	ownFound, ownConflict := false, false
 	for _, version := range response.Versions {
 		if version.contains(owner) {
-			own = version
+			if ownFound && (own.Season != version.Season || own.Part != version.Part || own.Audio != version.Audio) {
+				ownConflict = true
+			}
+			own, ownFound = version, true
 			validOwner = validOwner || version.contains(ep.AnimeID)
 		}
 	}
 	if !validOwner || (ep.Number > 0 && response.Episode.Number != nil && ep.Number != *response.Episode.Number) {
 		return nil, fmt.Errorf("AnimesFHD: identidade do episódio não confirmada")
+	}
+	// Same rule as fhdVersionPlan: conflicting declarations for the owner, or a
+	// season other than the one Details listed, cannot pick alternate audio.
+	// Only this episode's own sources are offered, labeled by the source or ep.
+	if ownConflict || (ep.Season > 0 && own.Season != ep.Season) {
+		own = fhdVersion{}
 	}
 	pages := []fhdEpisode{response}
 	audios := []string{fhdAudio(own.Audio)}
@@ -503,9 +541,19 @@ func (p *AnimesFHD) Resolve(ctx context.Context, ep domain.Episode) ([]domain.St
 			}
 			seen[key] = true
 			// domain.Stream has no subtitle field, so a subbed source that needs one is skipped.
-			if audio != "dublado" && p.externalSubtitle(ctx, p.absolute(source.SubtitleURL)) {
-				lastErr = fmt.Errorf("AnimesFHD: a fonte depende de legenda externa, que o app ainda não exibe")
-				continue
+			if audio != "dublado" {
+				needsSubtitle, err := p.externalSubtitle(ctx, p.absolute(source.SubtitleURL))
+				if err != nil {
+					if ctx.Err() != nil {
+						return nil, ctx.Err()
+					}
+					lastErr = fmt.Errorf("AnimesFHD: não foi possível conferir a legenda da fonte: %w", err)
+					continue
+				}
+				if needsSubtitle {
+					lastErr = fmt.Errorf("AnimesFHD: a fonte depende de legenda externa, que o app ainda não exibe")
+					continue
+				}
 			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

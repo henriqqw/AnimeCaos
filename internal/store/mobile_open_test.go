@@ -22,8 +22,9 @@ func TestOpenMobileDoesNotImportDesktopLegacyFiles(t *testing.T) {
 	}
 	defer s.Close()
 
+	// ImportLegacy stores config.json keys in the legacy_config bucket.
 	var theme string
-	if err := s.Get("settings", "theme", &theme); err == nil {
+	if err := s.Get("legacy_config", "theme", &theme); err == nil {
 		t.Fatalf("OpenMobile importou configuração desktop sem autorização: %q", theme)
 	}
 	if _, err := os.Stat(legacyConfig); err != nil {

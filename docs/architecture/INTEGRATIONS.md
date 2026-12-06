@@ -60,6 +60,10 @@ A tela de Configurações mostra o símbolo Discord, o estado do controle de pre
 
 Tokens OAuth ficam em `internal/securestore`, que delega ao Windows Credential Manager no Windows e ao Secret Service via D-Bus no Linux. A integração exige um cofre de credenciais disponível; se ele estiver indisponível, a chamada mostra erro e não grava credenciais no SQLite como fallback. Em instalações anteriores, a primeira leitura migra a credencial do bucket `auth`, grava no cofre e remove a cópia SQLite com `secure_delete`, checkpoint e `VACUUM`. O frontend não recebe tokens nem segredos. Um Client Secret MAL salvo por versões anteriores não é mais lido; o login MAL o apaga do cofre e da cópia SQLite. `Logout` apaga o token OAuth. Cópias antigas do diretório de dados e backups feitos pelo usuário não são alterados. Nunca registrar valores de tokens, segredos ou URLs assinadas. Consulte [dados e migrações](DATA_AND_MIGRATIONS.md).
 
+## Retorno local do login
+
+Os retornos locais de AniList, MyAnimeList e Discord só respondem ao próprio endereço de loopback (`Host` igual a `127.0.0.1` ou `localhost` com a porta do listener), o que impede uma página de ler o retorno por DNS rebinding. Uma recusa do provedor encerra o login na hora. A página de conclusão só mostra sucesso quando o login terminou bem, e um token cujo perfil não pôde ser lido é apagado do cofre. O endereço do MyAnimeList vem de `MALListenAddr` (padrão `127.0.0.1:9743`, que gera o redirect cadastrado `http://localhost:9743/`). Requisitos OA-1 a OA-4 em `docs/specs/oauth-account-login.md`.
+
 ## Abertura do navegador e retorno ao app
 
 `NewAccountsWithCredentialsAndOpen` recebe a função que abre a URL de autorização; autorização, state, PKCE, retorno loopback, troca de token, perfil e sincronização continuam em `integrations.Accounts`. No desktop, `NewAccounts` usa `platform.Open` (`accounts_open_desktop.go`). No build Android, a abertura padrão (`accounts_open_android.go`) só devolve erro: o host precisa injetar a sua, que no app da branch `android-mobile` abre Custom Tabs.

@@ -115,7 +115,11 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   tests de instalação/update e publica checksums assinados com Sigstore.
   As tags saem da `main`, depois do merge da PR `dev → main`
   ([CONTRIBUTING](../CONTRIBUTING.md#releases-do-desktop)). Tags com `-rc`,
-  `-beta` ou `-alpha` viram pré-release no GitHub.
+  `-beta` ou `-alpha` viram pré-release no GitHub. As notas começam pelo
+  arquivo `docs/release-notes/<tag>.md` (uma tag `-rc` usa o da versão base),
+  seguem com a lista gerada pelo GitHub desde a última release final e
+  terminam com os avisos fixos de atualização e assinatura. Releases finais
+  são publicadas com `--latest`.
 - Com os secrets `WINDOWS_CERTIFICATE_PFX_BASE64` e
   `WINDOWS_CERTIFICATE_PASSWORD`, o workflow assina EXE e instalador com
   Authenticode e verifica as assinaturas. Sem os dois secrets, publica os
@@ -124,7 +128,11 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   ela não substitui o certificado Authenticode nem elimina o aviso de editor
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
-  A versão padrão atual é `3.0.6`. O atualizador verifica a release no começo
+  Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
+  `info.productVersion` do `wails.json` (3.0.6); o teste
+  `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
+  `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
+  O atualizador verifica a release no começo
   da splash, usa um limite de 8 s para a consulta, baixa o pacote com limite de
   30 min, confere `SHA256SUMS` e aplica ZIP Windows/AppImage antes de liberar a
   interface. O fluxo não vale para `wails dev` ou Flatpak.

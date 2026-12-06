@@ -285,6 +285,89 @@ func TestPageSourcesRejectsInvalidServerAndEmptyChapter(t *testing.T) {
 	}
 }
 
+// mangaDexEdge reproduz a borda do MangaDex observada em 06/12/2026: pedido com
+// User-Agent de navegador é redirecionado para o desafio anti-bot, uma página
+// HTML, e pedido sem User-Agent recebe 400.
+func mangaDexEdge(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agent := r.Header.Get("User-Agent")
+		switch {
+		case r.URL.Path == "/edge/challenge":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "<!doctype html><title>MangaDex</title>")
+		case agent == "":
+			http.Error(w, "You must set an appropriate User-Agent header", http.StatusBadRequest)
+		case strings.HasPrefix(agent, "Mozilla/"):
+			http.Redirect(w, r, "/edge/challenge", http.StatusFound)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func TestDiscoverWorksBehindMangaDexBotChallenge(t *testing.T) {
+	server := httptest.NewServer(mangaDexEdge(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/manga/tag" {
+			json.NewEncoder(w).Encode(map[string]any{"data": []any{
+				map[string]any{"id": "action-id", "attributes": map[string]any{"name": map[string]string{"en": "Action"}, "group": "genre"}},
+			}})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{
+			"id": "manga-id", "attributes": map[string]any{"title": map[string]string{"en": "Manga"}},
+		}}})
+	})))
+	defer server.Close()
+	s := New(netx.New())
+	s.Base = server.URL
+	s.Gate.Interval = 0
+
+	discovery, err := s.Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if discovery.Warning != "" || len(discovery.Popular) != 1 || len(discovery.Publishing) != 1 || len(discovery.Categories) != 1 {
+		t.Fatalf("discovery = %+v, want every shelf and the categories loaded", discovery)
+	}
+}
+
+func TestChapterDownloadWorksBehindMangaDexBotChallenge(t *testing.T) {
+	var base string
+	server := httptest.NewServer(mangaDexEdge(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/at-home/server/chapter":
+			json.NewEncoder(w).Encode(map[string]any{"baseUrl": base, "chapter": map[string]any{"hash": "hash", "data": []string{"1.jpg"}}})
+		case "/data/hash/1.jpg":
+			io.WriteString(w, "jpeg-page")
+		default:
+			http.NotFound(w, r)
+		}
+	})))
+	defer server.Close()
+	base = server.URL
+	s := New(netx.New())
+	s.Base = base
+	s.Gate.Interval = 0
+
+	path, err := s.Download(context.Background(), domain.Manga{Title: "Mangá"}, domain.Chapter{ID: "chapter", Number: "1"}, t.TempDir(), func(int, int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	page, err := z.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Close()
+	if b, _ := io.ReadAll(page); string(b) != "jpeg-page" {
+		t.Fatalf("page = %q, want the image served to the app", b)
+	}
+}
+
 func TestLiveMangaDex(t *testing.T) {
 	if os.Getenv("ANIMECAOS_LIVE") != "1" {
 		t.Skip("set ANIMECAOS_LIVE=1")
@@ -292,6 +375,10 @@ func TestLiveMangaDex(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	s := New(netx.New())
+	discovery, e := s.Discover(ctx)
+	if e != nil || discovery.Warning != "" || len(discovery.Categories) == 0 {
+		t.Fatalf("discover: %v %q", e, discovery.Warning)
+	}
 	items, e := s.Search(ctx, "One Piece")
 	if e != nil || len(items) == 0 {
 		t.Fatalf("search: %v", e)
@@ -313,7 +400,7 @@ func TestLiveMangaDex(t *testing.T) {
 	}
 	s.get(ctx, "/at-home/server/"+chapters[0].ID, &home)
 	if len(home.Chapter.Saver) > 0 {
-		r, e := s.Client.Do(ctx, "GET", home.Base+"/data-saver/"+home.Chapter.Hash+"/"+home.Chapter.Saver[0], nil, nil)
+		r, e := s.Client.Do(ctx, "GET", home.Base+"/data-saver/"+home.Chapter.Hash+"/"+home.Chapter.Saver[0], nil, requestHeaders())
 		if r != nil {
 			r.Body.Close()
 		}

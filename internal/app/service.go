@@ -1092,7 +1092,7 @@ func (s *Service) Pages(id, chapterID string) ([]string, error) {
 	urls := []string{}
 	releases := []func(){}
 	for _, p := range pages {
-		u, release := s.gateway.RegisterImage(p.URL, p.Alternatives)
+		u, release := s.gateway.RegisterImage(p.URL, p.Alternatives, p.Headers)
 		urls = append(urls, u)
 		releases = append(releases, release)
 	}

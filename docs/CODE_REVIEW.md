@@ -2,6 +2,14 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] MangaDex bloqueava o User-Agent com cara de navegador — corrigido na `dev`
+
+- **Evidência:** em 06/12/2026, a tela de Mangás da v3.0.6 mostrava "Não foi possível carregar o catálogo de descoberta". Com `Mozilla/5.0 AnimeCaos/3.0`, o padrão do `netx`, a API do MangaDex e o host das capas respondiam 302 para `https://mangadex.org/edge/challenge`; o Go seguia o redirecionamento e recebia HTML no lugar do JSON (`invalid character '<'`). Sem User-Agent, a API responde 400.
+- **Impacto:** na v3.0.6, descoberta, busca, categorias, capítulos, leitor e download de mangás paravam de funcionar.
+- **Correção:** o serviço de mangá envia `AnimeCaos (+https://github.com/henriqqw/AnimeCaos)` na API, e as páginas levam o mesmo cabeçalho até o gateway do leitor e o CBZ. O padrão do `netx` continua igual para as fontes de anime, que raspam sites onde se espera um navegador.
+- **Validação:** três testes com uma borda que imita a do MangaDex falham antes da correção e passam depois; `TestLiveMangaDex` passou contra o MangaDex real (PR #27).
+- **Limite:** se outro host adotar a mesma regra, o sintoma é o mesmo: HTML no lugar de JSON, com a mensagem "formato inesperado da fonte".
+
 ### [P2] Interface repetia trabalho e mantinha animações sem fim — corrigido na `dev`
 
 - **Evidência:** a auditoria do frontend de 06/12/2026 encontrou imagens pedidas de novo a cada montagem (`Image.tsx` sem cache; num teste, quatro pedidos da mesma capa ao voltar à Home), skeleton e indicador de carregamento eternos quando a Home ou o Histórico falhavam e `main.go` sem opções Linux, o que faz o Wails 2.16 forçar o WebKitGTK sem GPU (`HARDWARE_ACCELERATION_POLICY_NEVER`) com `backdrop-filter` no cabeçalho fixo e brilho animado em áreas grandes. O progresso de downloads era publicado a cada 300 ms e duas vezes por bloco do ffmpeg.

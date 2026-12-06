@@ -1,6 +1,7 @@
 import Image from "./Image";
 import { createPortal } from "react-dom";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Children, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createStore, type Store } from "./store";
 import { api, desktop, on, op, type StartupUpdateStatus } from "./api";
 import {
   key,
@@ -51,7 +52,7 @@ const STARTUP_SPLASH_EXIT_START_MS = STARTUP_SPLASH_TOTAL_MS - STARTUP_SPLASH_EX
 const STARTUP_MASCOT_VIDEO_TYPE = 'video/webm; codecs="vp9"';
 // A mascot video that never reports loadeddata or error must not hold the app behind the splash.
 const STARTUP_MASCOT_TIMEOUT_MS = 8000;
-const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.png";
+const STARTUP_MASCOT_STILL = "/mascots/poses/animecaos-pose-startup-v2.webp";
 type StartupAsset = "mascot" | "wordmark";
 type StartupAssets = Record<StartupAsset, boolean>;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -82,12 +83,12 @@ const navPaths: Record<string, string> = {
   message: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
 };
 const mascotAssets = {
-  searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.png",
-  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.png",
-  unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.png",
-  bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.png",
-  mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.png",
-  homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.png",
+  searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
+  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.webp",
+  unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.webp",
+  homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.webp",
 } as const;
 type MascotAsset = keyof typeof mascotAssets;
 const externalLinks = {
@@ -217,7 +218,7 @@ function StartupSplash({
         </div>
         <div className="startup-splash-brand">
           <img
-            src="/animecaos-wordmark.png"
+            src="/animecaos-wordmark.webp"
             alt=""
             aria-hidden="true"
             className={`startup-splash-wordmark startup-splash-art${artLoadedClass}`}
@@ -284,7 +285,6 @@ export default function App() {
     [error, setError] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [library, setLibrary] = useState<Anime[]>([]),
-    [player, setPlayer] = useState<PlayerEvent>(),
     [queue, setQueue] = useState<Download[]>([]),
     [queueLoaded, setQueueLoaded] = useState(false),
     [panel, setPanel] = useState(false);
@@ -295,6 +295,22 @@ export default function App() {
   const [startupUpdate, setStartupUpdate] = useState<StartupUpdateStatus>(() => hasStartupUpdateAPI()
     ? { state: "checking", percent: 0, version: "", done: false }
     : { state: "ready", percent: 100, version: "", done: true });
+  const [restartable, setRestartable] = useState(false);
+  const [platform, setPlatform] = useState("");
+  // style.css reads :root[data-platform] to turn off, on Linux, effects that
+  // WebKitGTK paints on the CPU (Wails disables its GPU path there).
+  useEffect(() => {
+    if (!platform) return;
+    document.documentElement.dataset.platform = platform;
+    return () => {
+      delete document.documentElement.dataset.platform;
+    };
+  }, [platform]);
+  // Player events arrive about once per second during playback. Only PlayerBar
+  // reads the whole event; the App re-renders only when playback starts or stops.
+  const [playerStore] = useState(() => createStore<PlayerEvent | undefined>(undefined));
+  const playerPlaying = useSyncExternalStore(playerStore.subscribe, () => playerStore.get()?.state.playing ?? false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
   const [startupAssets, setStartupAssets] = useState<StartupAssets>({ mascot: false, wordmark: false });
   const [startupSplashArtEntranceComplete, setStartupSplashArtEntranceComplete] = useState(false);
   const startupSplashCanDismiss =
@@ -364,6 +380,18 @@ export default function App() {
     setLogs((v) =>
       [`${new Date().toLocaleTimeString()} ${m}`, ...v].slice(0, 200),
     );
+  };
+  const pendingUpdateVersion =
+    !startupSplashVisible && startupUpdate.state === "pending" && startupUpdate.version !== dismissedUpdateVersion
+      ? startupUpdate.version
+      : "";
+  // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
+  const restartInterrupts = [
+    queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
+    playerPlaying && "O episódio aberto será fechado.",
+  ].filter(Boolean).join(" ");
+  const restartForUpdate = () => {
+    Promise.resolve(desktop().RestartApp()).catch(report);
   };
   const toggleSidebar = () => setSidebarCollapsed((current) => {
     const next = !current;
@@ -463,6 +491,8 @@ export default function App() {
         settingsRef.current = v.settings;
         setSettings(v.settings);
         setVersion(v.version);
+        setRestartable(Boolean(v.restartable));
+        setPlatform(v.platform ?? "");
         setStartupInitialReady(true);
       })
       .catch((e) => { report(e); setStartupInitialReady(true); });
@@ -470,10 +500,12 @@ export default function App() {
     api.Downloads().then((items) => { setQueue(items); setQueueLoaded(true); }).catch((e) => { report(e); setQueueLoaded(true); });
     const off = [
       on<PlayerEvent | null>("player", (e) => {
-        setPlayer(e || undefined);
+        playerStore.set(e || undefined);
         if (e?.state.error) report(e.state.error);
       }),
       on<string>("error", report),
+      // Reopening from the tray checks for updates without reloading this page.
+      on<StartupUpdateStatus>("startup-update", setStartupUpdate),
       on<Download>("download", (d) => {
         setQueueLoaded(true);
         setQueue((v) => {
@@ -529,7 +561,7 @@ export default function App() {
     return (
       <>
         <main className="boot" data-theme={localStorage.getItem("animecaos-theme") || "system"} aria-busy="true" aria-hidden={startupSplashVisible}>
-          <img src="/animecaos-wordmark.png" alt="AnimeCaos" className="boot-logo" />
+          <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="boot-logo" />
           <small>v{version}</small>
           <p>{error || "Abrindo sua biblioteca…"}</p>
         </main>
@@ -550,8 +582,8 @@ export default function App() {
       >
       <aside>
         <div className="brand">
-          <img src="/animecaos-wordmark.png" alt="AnimeCaos" className="brand-wordmark" />
-          <img src="/animecaos-icon.png" alt="" className="brand-icon" />
+          <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="brand-wordmark" />
+          <img src="/animecaos-icon.webp" alt="" className="brand-icon" />
           <SidebarToggle collapsed={sidebarCollapsed} onClick={toggleSidebar} />
         </div>
         <small>v{version}</small>
@@ -622,6 +654,23 @@ export default function App() {
             <MascotArt asset="unexpectedError" className="unexpected-error-mascot" />
             <span>{error}</span>
             <button aria-label="Fechar erro" onClick={() => setError("")}>
+              ×
+            </button>
+          </div>
+        )}
+        {pendingUpdateVersion && (
+          <div role="status" className="alert update-notice">
+            <span>
+              {restartable
+                ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+            </span>
+            {restartable && (
+              <button type="button" className="update-notice-action" onClick={restartForUpdate}>
+                Reiniciar e atualizar
+              </button>
+            )}
+            <button type="button" aria-label="Fechar aviso de atualização" onClick={() => setDismissedUpdateVersion(pendingUpdateVersion)}>
               ×
             </button>
           </div>
@@ -746,72 +795,7 @@ export default function App() {
           <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} />
         </section>
       )}
-      {player && (
-        <footer className="player">
-          <div>
-            <strong>{player.anime.title}</strong>
-            <small>
-              Temporada {player.episode.season} · Episódio{" "}
-              {player.episode.number}
-            </small>
-          </div>
-          <button
-            disabled={player.anime.provider === "local"}
-            onClick={() => run(() => api.Adjacent(-1))}
-            aria-label="Episódio anterior"
-          >
-            ⏮
-          </button>
-          <button disabled={!player.state.playing} onClick={() => run(() => api.PlayerCommand("pause", 0))}>
-            {player.state.playing
-              ? player.state.paused ? "Retomar" : "Pausar"
-              : player.state.eof ? "Concluído" : "Encerrado"}
-          </button>
-          <button
-            disabled={player.anime.provider === "local"}
-            onClick={() => run(() => api.Adjacent(1))}
-            aria-label="Próximo episódio"
-          >
-            ⏭
-          </button>
-          <span>{time(player.state.position)}</span>
-          <input
-            aria-label="Posição do vídeo"
-            type="range"
-            min="0"
-            max={player.state.duration || 1}
-            value={player.state.position}
-            onChange={(e) =>
-              run(() => api.PlayerCommand("seek", +e.target.value))
-            }
-          />
-          <span>{time(player.state.duration)}</span>
-          <label>
-            Volume
-            <input
-              aria-label="Volume"
-              type="range"
-              min="0"
-              max="100"
-              defaultValue="100"
-              onChange={(e) =>
-                run(() => api.PlayerCommand("volume", +e.target.value))
-              }
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={settings.autoplay}
-              onChange={(e) => updateSettings({ autoplay: e.target.checked })}
-            />{" "}
-            Autoplay
-          </label>
-          <button onClick={() => run(() => api.PlayerCommand("stop", 0))}>
-            Fechar vídeo
-          </button>
-        </footer>
-      )}
+      <PlayerBar store={playerStore} run={run} autoplay={settings.autoplay} onAutoplayChange={(autoplay) => updateSettings({ autoplay })} />
       </div>
       {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
     </>
@@ -865,9 +849,85 @@ function Cards({ items, open, layout = "grid", label = "Animes", showAvailabilit
     </div>
   );
 }
+function PlayerBar({ store, run, autoplay, onAutoplayChange }: {
+  store: Store<PlayerEvent | undefined>;
+  run: (action: () => Promise<unknown>) => unknown;
+  autoplay: boolean;
+  onAutoplayChange: (autoplay: boolean) => void;
+}) {
+  const player = useSyncExternalStore(store.subscribe, store.get);
+  if (!player) return null;
+  return (
+    <footer className="player">
+      <div>
+        <strong>{player.anime.title}</strong>
+        <small>
+          Temporada {player.episode.season} · Episódio{" "}
+          {player.episode.number}
+        </small>
+      </div>
+      <button
+        disabled={player.anime.provider === "local"}
+        onClick={() => run(() => api.Adjacent(-1))}
+        aria-label="Episódio anterior"
+      >
+        ⏮
+      </button>
+      <button disabled={!player.state.playing} onClick={() => run(() => api.PlayerCommand("pause", 0))}>
+        {player.state.playing
+          ? player.state.paused ? "Retomar" : "Pausar"
+          : player.state.eof ? "Concluído" : "Encerrado"}
+      </button>
+      <button
+        disabled={player.anime.provider === "local"}
+        onClick={() => run(() => api.Adjacent(1))}
+        aria-label="Próximo episódio"
+      >
+        ⏭
+      </button>
+      <span>{time(player.state.position)}</span>
+      <input
+        aria-label="Posição do vídeo"
+        type="range"
+        min="0"
+        max={player.state.duration || 1}
+        value={player.state.position}
+        onChange={(e) =>
+          run(() => api.PlayerCommand("seek", +e.target.value))
+        }
+      />
+      <span>{time(player.state.duration)}</span>
+      <label>
+        Volume
+        <input
+          aria-label="Volume"
+          type="range"
+          min="0"
+          max="100"
+          defaultValue="100"
+          onChange={(e) =>
+            run(() => api.PlayerCommand("volume", +e.target.value))
+          }
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={autoplay}
+          onChange={(e) => onAutoplayChange(e.target.checked)}
+        />{" "}
+        Autoplay
+      </label>
+      <button onClick={() => run(() => api.PlayerCommand("stop", 0))}>
+        Fechar vídeo
+      </button>
+    </footer>
+  );
+}
 function Rail({ children, label }: { children: ReactNode; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const cardCount = Children.count(children);
   const sync = () => {
     const node = ref.current;
     if (!node) return;
@@ -885,7 +945,10 @@ function Rail({ children, label }: { children: ReactNode; label: string }) {
     const observer = new ResizeObserver(sync);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [children]);
+    // Card widths are fixed in CSS, so only the number of cards changes the
+    // scroll width; `children` is a new array on every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardCount]);
   const move = (direction: -1 | 1) => ref.current?.scrollBy({ left: direction * Math.max(260, ref.current.clientWidth * .8), behavior: "smooth" });
   return (
     <div className="carousel" role="region" aria-label={label}>
@@ -1071,7 +1134,12 @@ function Home({
     [heroImageFailed, setHeroImageFailed] = useState(false);
   useEffect(() => {
     const id = op();
-    api.Discover(id).then(setData).catch(report);
+    // On failure, show the empty Home: a skeleton that never leaves keeps its
+    // shimmer animation running, which WebKitGTK paints on the CPU.
+    api.Discover(id).then(setData).catch((e) => {
+      report(e);
+      setData({ trending: [], seasonal: [], warning: "" });
+    });
     return () => {
       api.Cancel(id);
     };
@@ -1522,7 +1590,10 @@ function HistoryView({
     }).catch(() => {});
     return request;
   };
-  const load = () => api.History().then(setH).catch(report);
+  const load = () => api.History().then(setH).catch((e) => {
+    report(e);
+    setH((current) => current ?? []);
+  });
   useEffect(() => {
     load();
   }, []);

@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,14 +53,14 @@ func TestStageRejectsTraversal(t *testing.T) {
 func TestDownloadChecksReleaseChecksumBeforePublishing(t *testing.T) {
 	payload := []byte("signed-by-checksum-release-payload")
 	digest := sha256.Sum256(payload)
-	artifactName := "AnimeCaos-3.1.0-windows-amd64.zip"
+	artifactName := "AnimeCaos-99.0.0-windows-amd64.zip"
 	if runtime.GOOS == "linux" {
-		artifactName = "AnimeCaos-3.1.0-x86_64.AppImage"
+		artifactName = "AnimeCaos-99.0.0-x86_64.AppImage"
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest":
-			json.NewEncoder(w).Encode(map[string]any{"tag_name": "v3.1.0", "assets": []any{
+			json.NewEncoder(w).Encode(map[string]any{"tag_name": "v99.0.0", "assets": []any{
 				map[string]string{"name": "SHA256SUMS", "browser_download_url": serverURL(r, "/checksums")},
 				map[string]string{"name": artifactName, "browser_download_url": serverURL(r, "/package")},
 			}})
@@ -213,6 +215,124 @@ func TestUpdateHelperRollsBackWhenUpdatedAppCannotStart(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
 		t.Fatalf("previous app was not restored: %q, err=%v", got, err)
+	}
+}
+
+// smallReads hands the response body over in 1000-byte reads, as a slow
+// connection does, so progress is exercised once per read.
+type smallReads struct{ io.ReadCloser }
+
+func (r smallReads) Read(p []byte) (int, error) {
+	if len(p) > 1000 {
+		p = p[:1000]
+	}
+	return r.ReadCloser.Read(p)
+}
+
+type smallReadTransport struct{ base http.RoundTripper }
+
+func (t smallReadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err == nil {
+		resp.Body = smallReads{resp.Body}
+	}
+	return resp, err
+}
+
+// Each progress call becomes a startup-update event and a frontend render, so
+// a 670 MB package must not report thousands of identical percentages.
+func TestDownloadReportsProgressOncePerPercent(t *testing.T) {
+	payload := make([]byte, 1<<20)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+	digest := sha256.Sum256(payload)
+	artifactName := "AnimeCaos-3.1.0-windows-amd64.zip"
+	if runtime.GOOS == "linux" {
+		artifactName = "AnimeCaos-3.1.0-x86_64.AppImage"
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/checksums":
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(digest[:]), artifactName)
+		case "/package":
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := netx.New()
+	client.HTTP = &http.Client{Transport: smallReadTransport{server.Client().Transport}}
+	info := Info{Available: true, Name: artifactName, URL: server.URL + "/package", ChecksumURL: server.URL + "/checksums"}
+	var reported []int
+	if _, err := New(client).Download(context.Background(), info, t.TempDir(), func(percent int) { reported = append(reported, percent) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported) == 0 || len(reported) > 101 {
+		t.Fatalf("progress reported %d times, want between 1 and 101", len(reported))
+	}
+	for i := 1; i < len(reported); i++ {
+		if reported[i] <= reported[i-1] {
+			t.Fatalf("progress repeated or went back: %v", reported[i-1:i+1])
+		}
+	}
+	if last := reported[len(reported)-1]; last != 100 {
+		t.Fatalf("last progress = %d, want 100", last)
+	}
+}
+
+func TestUpdateHelperReplacesAppImage(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "AnimeCaos.AppImage")
+	if err := os.WriteFile(target, []byte("\x7fELF-old-build"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	packagePath := filepath.Join(root, "AnimeCaos-3.1.0-x86_64.AppImage")
+	if err := os.WriteFile(packagePath, []byte("\x7fELF-new-build"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var launched string
+	if err := runHelper(packagePath, target, 2147483647, func(path string) error { launched = path; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "\x7fELF-new-build" {
+		t.Fatalf("updated AppImage = %q, err=%v", got, err)
+	}
+	if launched != target {
+		t.Fatalf("launched %q, want %q", launched, target)
+	}
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(target); err != nil || info.Mode().Perm()&0100 == 0 {
+			t.Fatalf("updated AppImage is not executable: %v, err=%v", info.Mode(), err)
+		}
+	}
+	backups, _ := filepath.Glob(target + ".previous-*")
+	if len(backups) != 1 {
+		t.Fatalf("backups = %v, want the previous build kept for the rollback window", backups)
+	}
+	if got, err := os.ReadFile(backups[0]); err != nil || string(got) != "\x7fELF-old-build" {
+		t.Fatalf("backup = %q, err=%v", got, err)
+	}
+}
+
+func TestUpdateHelperRejectsPackageThatIsNotAnAppImage(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "AnimeCaos.AppImage")
+	if err := os.WriteFile(target, []byte("\x7fELF-old-build"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	packagePath := filepath.Join(root, "AnimeCaos-3.1.0-x86_64.AppImage")
+	if err := os.WriteFile(packagePath, []byte("<html>not a build</html>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err == nil {
+		t.Fatal("helper accepted a package without an ELF header")
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "\x7fELF-old-build" {
+		t.Fatalf("target changed after a rejected package: %q, err=%v", got, err)
 	}
 }
 

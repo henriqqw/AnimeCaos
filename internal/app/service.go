@@ -71,6 +71,8 @@ type Service struct {
 	startupUpdateMu   sync.RWMutex
 	startupUpdateOnce sync.Once
 	startupUpdate     StartupUpdateStatus
+	autoUpdateRunning bool      // guarded by startupUpdateMu
+	lastUpdateCheck   time.Time // last check that found no update; guarded by startupUpdateMu
 	bookRelease       func()
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
@@ -95,6 +97,13 @@ type Initial struct {
 	Settings domain.Settings        `json:"settings"`
 	Version  string                 `json:"version"`
 	Accounts []integrations.Account `json:"accounts"`
+	// Restartable reports whether Desktop.RestartApp can reopen the app. The
+	// restart helper relaunches os.Executable(), which only works on Windows:
+	// inside an AppImage it points into a mount that ends with the process.
+	Restartable bool `json:"restartable"`
+	// Platform is runtime.GOOS. On Linux, Wails forces WebKitGTK to render
+	// without the GPU, and the interface turns off effects painted on the CPU.
+	Platform string `json:"platform"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
@@ -179,7 +188,7 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles()}
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
 	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {
@@ -626,13 +635,6 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 	}
 	a.Availability = nil
 	s.db.Put("history", a.Key(), domain.History{Anime: a, Episode: ep, Position: position, Updated: time.Now().Unix()})
-	if index+1 < len(episodes) {
-		go func() {
-			prefetch, cancel := context.WithTimeout(s.ctx, 15*time.Second)
-			defer cancel()
-			s.catalog.Resolve(prefetch, episodes[index+1], settings.Audio)
-		}()
-	}
 	return nil
 }
 

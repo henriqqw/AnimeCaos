@@ -61,6 +61,19 @@ func (q *Queue) SetStreamClient(stream func(context.Context, string, map[string]
 	}
 }
 func pending(s string) bool { return s == "queued" || s == "resolving" || s == "downloading" }
+
+// Active reports whether a download is queued, resolving or running. New marks
+// these as interrupted when the app starts again, so a restart would cut them.
+func (q *Queue) Active() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, item := range q.items {
+		if pending(item.Status) {
+			return true
+		}
+	}
+	return false
+}
 func (q *Queue) List() []domain.Download {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -343,6 +356,7 @@ func (q *Queue) direct(ctx context.Context, id, u, path string) error {
 	var total int64
 	start := time.Now()
 	last := start
+	reported := -1
 	buf := make([]byte, 128<<10)
 	for {
 		n, err := r.Body.Read(buf)
@@ -355,8 +369,8 @@ func (q *Queue) direct(ctx context.Context, id, u, path string) error {
 				return io.ErrShortWrite
 			}
 			total += int64(n)
-			if time.Since(last) > 300*time.Millisecond {
-				last = time.Now()
+			if percent, due := directProgress(total, r.ContentLength, reported, time.Since(last)); due {
+				reported, last = percent, time.Now()
 				q.update(id, func(x *domain.Download) {
 					if r.ContentLength > 0 {
 						x.Percent = float64(total) * 100 / float64(r.ContentLength)
@@ -408,26 +422,78 @@ func (q *Queue) hls(ctx context.Context, id, u, path string) error {
 		return e
 	}
 	scanner := bufio.NewScanner(out)
-	started := time.Now()
+	progress := newHLSProgress(duration, time.Now())
 	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "out_time_us=") && duration > 0 {
-			micros, _ := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
-			seconds := micros / 1e6
-			q.update(id, func(x *domain.Download) {
-				x.Percent = min(99.9, seconds*100/duration)
-				if seconds > 0 {
-					x.ETA = fmt.Sprintf("%.0fs", max(0, duration-seconds)*time.Since(started).Seconds()/seconds)
-				}
-			})
-		}
-		if strings.HasPrefix(line, "speed=") {
-			v := strings.TrimPrefix(line, "speed=")
-			q.update(id, func(x *domain.Download) { x.Speed = v })
+		if update, ok := progress.line(scanner.Text(), time.Now()); ok {
+			q.update(id, update)
 		}
 	}
 	if e = cmd.Wait(); e != nil {
 		return fmt.Errorf("FFmpeg: %s (%w)", strings.TrimSpace(errout.String()), e)
 	}
 	return scanner.Err()
+}
+
+// Each published update writes SQLite and becomes a frontend event.
+const unknownSizeProgressInterval = 2 * time.Second
+
+// directProgress decides when a direct download publishes progress: once per
+// whole percentage, or every unknownSizeProgressInterval while the size is
+// unknown. It returns the whole percentage to remember (-1 when unknown).
+func directProgress(total, length int64, reported int, sinceLast time.Duration) (int, bool) {
+	if length <= 0 {
+		return -1, sinceLast >= unknownSizeProgressInterval
+	}
+	percent := int(total * 100 / length)
+	return percent, percent != reported
+}
+
+// hlsProgress turns ffmpeg -progress output into download updates. ffmpeg
+// writes a block about twice a second, with out_time_us and speed on separate
+// lines; the queue publishes once per whole percentage, carrying the latest
+// speed, or the speed every unknownSizeProgressInterval when the duration is
+// unknown.
+type hlsProgress struct {
+	duration    float64
+	started     time.Time
+	speed       string
+	reported    int
+	speedShown  time.Time
+	speedPosted bool
+}
+
+func newHLSProgress(duration float64, started time.Time) *hlsProgress {
+	return &hlsProgress{duration: duration, started: started, reported: -1}
+}
+
+func (p *hlsProgress) line(text string, now time.Time) (func(*domain.Download), bool) {
+	switch {
+	case strings.HasPrefix(text, "speed="):
+		p.speed = strings.TrimPrefix(text, "speed=")
+		if p.duration > 0 || (p.speedPosted && now.Sub(p.speedShown) < unknownSizeProgressInterval) {
+			return nil, false
+		}
+		p.speedShown, p.speedPosted = now, true
+		speed := p.speed
+		return func(x *domain.Download) { x.Speed = speed }, true
+	case strings.HasPrefix(text, "out_time_us=") && p.duration > 0:
+		micros, _ := strconv.ParseFloat(strings.TrimPrefix(text, "out_time_us="), 64)
+		seconds := micros / 1e6
+		percent := min(99.9, seconds*100/p.duration)
+		if int(percent) == p.reported {
+			return nil, false
+		}
+		p.reported = int(percent)
+		speed, elapsed, duration := p.speed, now.Sub(p.started).Seconds(), p.duration
+		return func(x *domain.Download) {
+			x.Percent = percent
+			if speed != "" {
+				x.Speed = speed
+			}
+			if seconds > 0 {
+				x.ETA = fmt.Sprintf("%.0fs", max(0, duration-seconds)*elapsed/seconds)
+			}
+		}, true
+	}
+	return nil, false
 }

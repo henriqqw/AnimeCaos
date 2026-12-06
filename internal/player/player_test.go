@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,5 +142,60 @@ func TestOldPlayerSessionIgnored(t *testing.T) {
 	<-done
 	if c.State().EOF {
 		t.Fatal("old event modified new player")
+	}
+}
+
+// mpv's defaults read 150 MiB ahead and keep 50 MiB behind for network
+// streams, and decode in software only.
+func TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding(t *testing.T) {
+	args := mpvArgs("http://127.0.0.1/stream", "ipc-path", 42)
+	if args[0] != "http://127.0.0.1/stream" {
+		t.Fatalf("first argument = %q, want the stream URL", args[0])
+	}
+	for _, want := range []string{"--no-config", "--input-ipc-server=ipc-path", "--start=42", "--demuxer-max-bytes=64MiB", "--demuxer-max-back-bytes=16MiB", "--hwdec=auto-safe"} {
+		found := false
+		for _, arg := range args {
+			found = found || arg == want
+		}
+		if !found {
+			t.Errorf("mpv arguments miss %s: %v", want, args)
+		}
+	}
+}
+
+// mpv reports time-pos about once per frame. Each published state becomes a
+// frontend event and a render, while the interface shows whole seconds.
+func TestPlayerPublishesPositionOncePerSecondAndEveryOtherChange(t *testing.T) {
+	var mu sync.Mutex
+	var published []State
+	c := New(func(s State) { mu.Lock(); published = append(published, s); mu.Unlock() })
+	c.state = State{Session: "a", Playing: true}
+	local, remote := net.Pipe()
+	done := make(chan struct{})
+	go func() { c.read(local, "a", time.Now()); close(done) }()
+	var lines strings.Builder
+	for frame := 0; frame < 240; frame++ { // 10 s at 24 fps
+		fmt.Fprintf(&lines, `{"event":"property-change","name":"time-pos","data":%.4f}`+"\n", float64(frame)/24)
+	}
+	lines.WriteString(`{"event":"property-change","name":"pause","data":true}` + "\n")
+	lines.WriteString(`{"request_id":0,"error":"success"}` + "\n")
+	lines.WriteString(`{"event":"end-file","reason":"eof"}` + "\n")
+	io.WriteString(remote, lines.String())
+	remote.Close()
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(published) > 13 {
+		t.Fatalf("%d states published for 10 s of playback, want one per second plus pause and end", len(published))
+	}
+	if last := published[len(published)-1]; !last.EOF {
+		t.Fatalf("end of file was not published last: %+v", last)
+	}
+	if paused := published[len(published)-2]; !paused.Paused || paused.EOF {
+		t.Fatalf("pause was not published before the end: %+v", paused)
+	}
+	if position := c.State().Position; math.Abs(position-239.0/24) > 0.001 {
+		t.Fatalf("state position = %v, want the last reported %v", position, 239.0/24)
 	}
 }

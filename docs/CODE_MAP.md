@@ -6,9 +6,10 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 
 | Caminho | Responsabilidade |
 |---|---|
-| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, single-instance e helper de atualização |
+| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, nova checagem ao reabrir pela segunda instância ou pela bandeja, `Desktop.RestartApp`, single-instance e helper de atualização |
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
+| `assets_budget_test.go` | Exige que todo arquivo de `frontend/public` seja referenciado pela interface, que toda referência exista e que cada imagem, o vídeo e o total caibam no orçamento (256 KiB, 3 MiB e 4 MiB), porque o `dist` vai embutido no executável |
 | `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json` |
 | `go.mod`, `go.sum` | Versão do Go e dependências |
 | `wails.json` | Configuração do projeto Wails e comandos do frontend |
@@ -35,6 +36,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `assets/readme/` | Capturas da Home, busca, detalhes, lista, histórico, downloads e catálogo/leitor de mangás exibidas no README |
 | `assets/x-profile-banner.png` | Banner horizontal da identidade AnimeCaos para perfil social |
 | `public/icon.png`, `public/icon.ico` | Ícones copiados para pacotes |
+| `assets/mascots/` | Artes-mestre da mascote: PNGs em alta resolução, poses, reações e o vídeo original da splash. Não entram no pacote; `frontend/public` recebe só os derivados usados |
 | `assets/screenshots/` | Capturas usadas como material visual do projeto; não são telas do runtime |
 | `README.md`, `CHANGELOG.md` | Apresentação do app, galeria de telas, instalação, uso, arquitetura e histórico da aplicação Go |
 | `docs/release-notes/` | Notas publicadas por versão (`vX.Y.Z.md`); o workflow de release as coloca no topo da release, e uma tag `-rc` usa o arquivo da versão base |
@@ -55,20 +57,19 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `frontend/package.json`, `frontend/package-lock.json` | Dependências e scripts npm |
 | `frontend/tsconfig.json` | Configuração TypeScript |
 | `frontend/index.html` | Documento HTML de entrada do Vite/Wails; inicia o preload do vídeo da splash |
-| `frontend/public/animecaos-icon.png` | Ícone quadrado usado na sidebar recolhida e na identidade web |
-| `frontend/public/animecaos-wordmark.png` | Lettering transparente da sidebar expandida e da tela de carregamento |
-| `frontend/public/avatar_loop.webm` | Único asset da mascote na splash: loop VP9 local de 8 s/60 fps, pré-carregado no HTML; sem poster PNG ou fallback estático |
+| `frontend/public/animecaos-icon.webp` | Ícone quadrado da sidebar recolhida, derivado de `assets/icons/icon.png` em 128 px |
+| `frontend/public/animecaos-wordmark.webp` | Lettering transparente da sidebar expandida, da tela de carregamento e da splash, derivado de `assets/icons/wordmark.png` com 720 px de largura |
+| `frontend/public/avatar_loop.webm` | Loop VP9 com alfa da mascote na splash (802 × 1040, 8 s a 60 fps, 2,3 MB), derivado de `assets/mascots/avatar_loop.webm` e pré-carregado no HTML. Quando o WebView não toca WebM VP9, a splash usa a pose estática |
 | `frontend/public/anilist.ico`, `frontend/public/myanimelist.ico`, `frontend/public/discord.svg` | Ícones locais oficiais para identificar as integrações de conta e Rich Presence |
-| `frontend/public/mascots/` | Artes PNG transparentes da mascote: versão normal, mini superdeformed, miniatura 256 px, poses e reações para busca/lista vazias, erros recuperáveis, feedback, piscadela na Home e leitura no catálogo de mangás. A splash de produção usa o WebM; Home e Mangás exibem suas reações no fim do conteúdo rolável |
+| `frontend/public/mascots/` | Derivados WebP das seis artes da mascote que a interface usa (pose estática da splash e reações de busca e lista vazias, erro, feedback, Home e Mangás), no dobro do tamanho exibido |
 | `frontend/src/main.tsx` | Inicialização do React |
-| `frontend/src/App.tsx` | Splash de inicialização com vídeo local (ou pose estática quando o WebView não decodifica WebM VP9) e wordmark em fade sincronizado, retry de vídeo que não bloqueia a abertura após a segunda falha, barra de progresso responsiva e estado de download do auto-update enquanto a interface fica bloqueada; navegação local, sidebar com links sociais, cabeçalho com busca contextual de anime/mangá, telas, estados vazios com reações e atalhos externos por ícones, cards com ano/episódios e preview de sinopse local-first, CTA “Ver anime” na Home e mascotes no fim do conteúdo rolável, descoberta de mangás com banner/categorias/prateleiras, busca compartilhada, reações contextuais em erros, retomada, capítulos/leitor, contas e Configurações com autosave e feedback via GitHub |
-| `frontend/splash-preview.html`, `frontend/src/splash-preview.tsx`, `frontend/src/splash-preview.css` | Página Vite separada para revisar a animação da splash continuamente, com progresso simulado, ajustes de amplitude/velocidade e reinício do ciclo; não é usada pelo app |
-| `frontend/src/StartupMascot.tsx` | Componente local de preview com Three.js; cria uma camada base e recortes alinhados das mechas laterais a partir dos pixels da arte original, deformando as pontas sem mover rosto ou corpo |
+| `frontend/src/App.tsx` | Splash de inicialização com vídeo local (ou pose estática quando o WebView não decodifica WebM VP9) e wordmark em fade sincronizado, retry de vídeo que não bloqueia a abertura após a segunda falha, barra de progresso responsiva e estado de download do auto-update enquanto a interface fica bloqueada; navegação local, sidebar com links sociais, cabeçalho com busca contextual de anime/mangá, telas, estados vazios com reações e atalhos externos por ícones, cards com ano/episódios e preview de sinopse local-first, CTA “Ver anime” na Home e mascotes no fim do conteúdo rolável, descoberta de mangás com banner/categorias/prateleiras, busca compartilhada, reações contextuais em erros, retomada, capítulos/leitor, contas e Configurações com autosave e feedback via GitHub; `PlayerBar` lê o evento do player de um store próprio, e `Rail` só mede o layout quando muda o número de cards |
 | `frontend/src/api.ts` | Proxy tipado para Wails, métodos Desktop e eventos, incluindo sinal de fim da splash, status do auto-update, descoberta MangaDex, filtro de categoria, AniList ID na prévia e operações de contas sem setters de credenciais MAL |
 | `frontend/src/types.ts` | Tipos dos DTOs compartilhados com Go, incluindo manga/categoria/prateleiras, metadados de ano/formato e ID externo das contas; configurações não contêm Client ID MAL editável |
-| `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback |
-| `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback |
-| `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas) |
+| `frontend/src/store.ts` | Store externo mínimo (`createStore`) para valores que mudam com frequência, lido com `useSyncExternalStore` sem renderizar o App inteiro |
+| `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback; cache das 96 imagens resolvidas mais recentes e requisição compartilhada entre quem mostra a mesma imagem |
+| `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback; regras `:root[data-platform="linux"]` que desligam o desfoque de fundo e o brilho dos skeletons no Linux |
+| `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas); isolamento da barra do player e medição das prateleiras só quando muda o número de cards |
 
 As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atualmente, várias telas ainda vivem no mesmo `App.tsx`.
 
@@ -77,14 +78,16 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | Arquivo | Conteúdo |
 |---|---|
 | `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
-| `updater.go` | Checagem automática na inicialização para Windows/AppImage, progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
-| `updater_test.go` | Cobertura das plataformas elegíveis e do comportamento de seguir com a inicialização se a checagem de release falhar |
-| `images.go` | Busca/cache de imagem e recuperação de capas |
+| `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
+| `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable`; plataforma em `Initial()` |
+| `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
+| `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper) e poda do cache de imagens para 120 MB quando passa de 150 MB |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
-| `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados |
+| `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados; preenchimento do cache de detalhes |
 | `history_cover_test.go` | Aliases legados e persistência de capa recuperada |
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
+| `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
 
@@ -98,17 +101,18 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/otakulogia.go` | Busca GraphQL, detalhes, grupos de temporada, variantes de áudio e verificação de acesso antes de retornar streams |
 | `internal/providers/player_candidates.go` | Escopo ao contêiner de player, seleção conservadora de iframes, filtragem de anúncios conhecidos, política de Referer e detecção de intersticial |
 | `internal/providers/browser_ad_proxy.go` | Proxy HTTP loopback temporário para navegadores de scraping; bloqueia hosts de anúncios/rastreadores conhecidos e encaminha normalmente o restante |
-| `internal/providers/browser.go` | Extração de players após execução de JavaScript; prefere Firefox/GeckoDriver empacotados e usa Chromium como fallback de desenvolvimento |
-| `internal/providers/selenium.go` | Sessão WebDriver local para ler iframes/vídeos/JWPlayer renderizados, encerrar a árvore do GeckoDriver com limite e bloquear pop-ups |
+| `internal/providers/browser.go` | Extração de players após execução de JavaScript; prefere Firefox/GeckoDriver empacotados e usa Chromium como fallback de desenvolvimento; um navegador por vez no app (`acquireBrowser`) |
+| `internal/providers/selenium.go` | Sessão WebDriver local para ler iframes/vídeos/JWPlayer renderizados, encerrar a árvore do GeckoDriver, Firefox incluído, no prazo, no cancelamento e no fim da sessão, e bloquear pop-ups |
 | `internal/netx/advertising.go` | Lista de hosts conhecidos de anúncios/rastreadores e guarda contra redirecionamento HTTP a esses destinos |
 | `internal/media/hls.go`, `gateway.go` | Rejeição de redirects de anúncios em manifesto, validação de mídia e proxy local usado pelo MPV |
 | `internal/media/probe.go` | Inspeção opcional de codecs, faixa de áudio e dimensões com FFprobe; execução sem janela de console no Windows |
+| `internal/providers/selenium_process_test.go`, `process_alive_unix_test.go`, `process_alive_windows_test.go` | Usa o próprio binário de teste como GeckoDriver e Firefox falsos para provar que o prazo da sessão encerra a árvore inteira; testa o limite de um navegador por vez |
 | `internal/providers/selenium_test.go` | Preferências do Firefox, envelope WebDriver e inspeção de players renderizados |
 | `internal/providers/blogger.go` | Parser RPC e renditions Blogger |
 | `internal/providers/catalog.go` | Busca paralela, cache curto de páginas por consulta/provedor, aliases, expansão de temporada/ano com filtro de identidade, metadados visuais aplicados apenas a IDs canônicos exatos, correspondência por sequência de palavras, ranking, deduplicação, variantes e correspondência segura de episódios entre fontes |
 | `internal/catalogsearch/search.go` | Orquestração da pesquisa (candidatos, aliases, identidade canônica e paginação) chamada por `Service.Search`; o host Android da branch `android-mobile` reutiliza o pacote |
 | `internal/providers/search_intent.go` | Reconhece sufixos explícitos de temporada e ano de lançamento, produzindo consulta base sem remover esses qualificadores da correspondência final |
-| `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote |
+| `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote; lê a lista de episódios pelo cache de detalhes do catálogo, pedindo só a fonte verificada |
 | `internal/providers/animefire_test.go` | Contrato, streams offline, cancelamento/recuperação e live opt-in |
 | `internal/providers/animesfhd_test.go` | Fixtures reais, busca sem N+1, versões/paginação, versões ambíguas, partes sobrepostas, concorrência limitada e propagação de erro, IDs, filtro de embeds, redirects MP4/HLS, legenda externa, `Format` no padrão AniList, erros, cancelamento e live opt-in |
 | `internal/providers/testdata/animesfhd/` | Seis amostras JSON públicas sem BOM: busca, populares, série, filme e respectivos episódios |
@@ -147,9 +151,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
 | `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ |
 | `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in |
-| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento e persistência |
+| `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador; progresso publicado uma vez por percentual (`directProgress`, `hlsProgress`) |
 | `internal/downloads/library.go` | Biblioteca local, descoberta e exclusão de arquivo |
-| `internal/downloads/queue_test.go` | Cancelamento/concorrência e interrupção em restart |
+| `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active`; frequência do progresso de downloads diretos e HLS |
 | `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS |
 | `internal/media/hls.go` | Reconhecimento e manipulação HLS |
 | `internal/media/probe.go` | Leitura de codecs, dimensões, bitrate e duração com FFprobe opcional; configuração por `ANIMECAOS_FFPROBE_PATH` |
@@ -157,23 +161,22 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/media/hls_test.go` | Diagnóstico claro de manifesto remoto ausente |
 | `internal/media/archive.go` | Conteúdo compactado offline |
 | `internal/media/gateway_test.go` | Cabeçalhos e resposta Range |
-| `internal/player/player.go` | Processo MPV, JSON IPC, estado, sessão, posição, codecs e dimensões |
+| `internal/player/player.go` | Processo MPV (argumentos em `mpvArgs`, com cache de rede limitado e `--hwdec=auto-safe`), JSON IPC, estado, sessão, posição, codecs e dimensões; `worthPublishing` publica o estado quando outro campo muda ou quando muda o segundo inteiro da posição |
 | `internal/player/ipc_windows.go`, `ipc_unix.go` | IPC por sistema operacional |
-| `internal/player/player_test.go` | EOF natural, sessão, regra de 80% para episódio assistido e integração audiovisual opt-in |
+| `internal/player/player_test.go` | EOF natural, sessão, regra de 80% para episódio assistido e integração audiovisual opt-in; argumentos do MPV; frequência de publicação do estado |
 | `internal/player/offline_test.go` | Reprodução offline |
 | `internal/platform/system.go` | Diretórios, busca de binário, abertura no sistema e segurança de caminhos; encaminha revelação de arquivo para o adaptador nativo |
-| `internal/platform/process_windows.go`, `process_unix.go` | Configuração unificada `HideConsole` para subprocessos sem janela de console; janelas gráficas filhas permanecem visíveis no Windows |
+| `internal/platform/process_windows.go`, `process_unix.go` | `HideConsole` para subprocessos sem janela de console (janelas gráficas filhas continuam visíveis no Windows), espera pelo processo anterior na reinicialização e `IsolateProcessTree`/`KillProcessTree`, que encerram um subprocesso junto com os filhos (grupo de processos fora do Windows, `taskkill /T` no Windows) |
 | `internal/platform/process_windows_test.go` | Confirma que `HideConsole` não passa estado `SW_HIDE` ao processo gráfico |
 | `internal/platform/reveal_windows.go`, `reveal_other.go` | Abre ou reutiliza a pasta no gerenciador nativo; no Windows localiza e ativa a janela do Explorer |
 | `internal/platform/window_position*.go` | Valida posição salva contra as áreas de trabalho dos monitores no Windows; teste da interseção da barra de título |
 | `internal/platform/webview.go`, `webview_windows.go`, `webview_other.go`, `webview_runtime_windows_test.go` | Descoberta do WebView2 junto ao executável, configuração do Wails para usar o runtime empacotado, ACL AppContainer e validação pelo loader Wails no Windows |
 | `internal/platform/tray_windows.go`, `tray_other.go` | Menu de notificação Windows para abrir, minimizar, ocultar na bandeja, reiniciar e sair; implementação sem ação nas demais plataformas |
-| `internal/platform/process_windows.go`, `process_unix.go` | Opções de subprocesso e espera pelo processo anterior durante reinicialização |
 | `internal/platform/publish.go` | Publicação de arquivo temporário |
 | `internal/platform/publish_test.go` | Não sobrescrever arquivo já existente |
-| `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app |
+| `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app; progresso reportado uma vez por percentual e cópia do AppImage por streaming |
 | `internal/update/parent_windows.go`, `parent_unix.go` | Espera do processo pai; no Windows, localização dos processos dentro da instalação e encerramento do WebView2 empacotado |
-| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows |
+| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows; progresso por percentual e troca do AppImage |
 
 ## Legado
 

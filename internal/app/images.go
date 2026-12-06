@@ -33,7 +33,9 @@ func (s *Service) Image(source string) (value string, resultErr error) {
 		dir := filepath.Join(s.db.Dir, "images")
 		file := filepath.Join(dir, hex.EncodeToString(sum[:]))
 		b, e = readCachedImage(file)
-		if e != nil {
+		if e == nil {
+			markImageUsed(file, time.Now())
+		} else {
 			// The legacy cache used MD5 URL names; keep those covers usable offline.
 			legacyHash := md5.Sum([]byte(source))
 			matches, _ := filepath.Glob(filepath.Join(s.db.Dir, "cache", "covers", hex.EncodeToString(legacyHash[:])+".*"))
@@ -140,6 +142,14 @@ func (s *Service) Image(source string) (value string, resultErr error) {
 		return "", fmt.Errorf("imagem inválida")
 	}
 	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(b), nil
+}
+
+// markImageUsed moves the modification time forward, at most once a day, so
+// pruneImageCache removes the images used least recently.
+func markImageUsed(path string, now time.Time) {
+	if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) > imageUseRefresh {
+		_ = os.Chtimes(path, now, now)
+	}
 }
 
 func readCachedImage(path string) ([]byte, error) {

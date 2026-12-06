@@ -10,7 +10,7 @@ As assinaturas exatas de tipos estão em `frontend/src/api.ts`; os DTOs e tags J
 
 | Grupo | Métodos expostos |
 |---|---|
-| Inicialização e operação | `Initial() → {settings, version, accounts}`, `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
+| Inicialização e operação | `Initial() → {settings, version, accounts, restartable, platform}`, `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
 | Catálogo | `Search(operationID, query, page, preferred?) → SearchResult`, `Discover(operationID) → Discovery` (prateleiras e aviso quando usa fallback), `Details(operationID, Anime) → Detail`, `Preview(operationID, title, preferredAniListID) → Anime`, `Image(source) → data URL`, `SaveHistoryCover(key, cover)` |
 | Biblioteca e histórico | `Library() → Anime[]`, `Favorite(Anime, enabled)`, `History() → History[]`, `RemoveHistory(key)`, `Resume(operationID, key)` |
 | Reprodução | `Play(operationID, Anime, Episode[], index, resume)`, `PlayerCommand(command, value)`, `Adjacent(delta)`, `PlayLocal(path)`, `OfflinePages(path) → string[]` |
@@ -19,7 +19,7 @@ As assinaturas exatas de tipos estão em `frontend/src/api.ts`; os DTOs e tags J
 | Contas | `Accounts() → Account[]`, `Login(operationID, provider)` (`anilist`, `mal`, `discord`), `Logout(provider)`, `RefreshAccount(operationID, provider) → Account` |
 
 O DTO `Account` inclui `externalId` opcional para o ID Discord; tokens permanecem no cofre e não são enviados aos bindings. O login Discord abre o navegador e recebe o OAuth no loopback `127.0.0.1:9744`.
-| Atualização | `CheckUpdate(operationID) → Update`, `DownloadUpdate(operationID, Update) → path`, `InstallUpdate(path)` |
+| Atualização | `CheckUpdate(operationID) → Update`, `DownloadUpdate(operationID, Update) → path`, `InstallUpdate(path)`, `StartupUpdateStatus() → {state, percent, version, done}` |
 
 Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou substituir uma operação antiga. O serviço aplica timeouts próprios; consulte `internal/app/service.go` para valores e mudanças de implementação.
 
@@ -32,15 +32,18 @@ Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou 
 | `ChooseDirectory() → string` | Diálogo nativo de seleção de pasta |
 | `ChoosePlayer() → string` | Diálogo nativo de executável do player |
 | `OpenLink(url)` | Abre URL no navegador do sistema |
+| `StartupSplashToken() → number` e `StartupSplashFinished(token)` | Geração da splash e retirada da janela do topo depois do fade |
+| `RestartApp()` | Fecha e reabre o app, como “Reiniciar” na bandeja; a interface só oferece quando `Initial().restartable` |
 
 ## Eventos Wails
 
 | Evento | Payload aproximado |
 |---|---|
-| `player` | `{state, anime, episode}` |
-| `download` | Um registro `Download` atualizado |
+| `player` | `{state, anime, episode}`, emitido quando algo além da posição muda, no fim do arquivo, em erro ou quando o segundo inteiro da posição muda (cerca de uma vez por segundo durante a reprodução) |
+| `download` | Um registro `Download` atualizado, uma vez por percentual inteiro do progresso (a cada 2 s sem tamanho ou duração conhecidos) e a cada mudança de status |
 | `error` | Texto de erro assíncrono |
 | `update` | `{id, percent}` |
+| `startup-update` | `{state, percent, version, done}`, com `state` igual a `checking`, `downloading`, `installing`, `ready`, `failed` ou `pending` |
 | `quit` | Sinal de encerramento |
 
 Os eventos não são persistidos para clientes desconectados. A UI deve carregar o estado inicial através dos métodos de consulta.

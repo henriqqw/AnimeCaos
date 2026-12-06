@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "3.0.6"
+var Version = "3.1.0"
 
 type Info struct {
 	Version     string `json:"version"`
@@ -127,6 +127,9 @@ func (s *Service) Download(ctx context.Context, info Info, dir string, progress 
 	h := sha256.New()
 	buf := make([]byte, 128<<10)
 	var count int64
+	// Each call becomes a frontend event; a network read is often only a few
+	// KiB, so report a percentage once, when it changes.
+	reported := -1
 	for {
 		n, err := r.Body.Read(buf)
 		if n > 0 {
@@ -138,7 +141,10 @@ func (s *Service) Download(ctx context.Context, info Info, dir string, progress 
 				return "", fmt.Errorf("pacote excede 2 GB")
 			}
 			if r.ContentLength > 0 {
-				progress(int(count * 100 / r.ContentLength))
+				if percent := int(count * 100 / r.ContentLength); percent != reported {
+					reported = percent
+					progress(percent)
+				}
 			}
 		}
 		if err == io.EOF {
@@ -274,12 +280,19 @@ func runHelper(packagePath, target string, pid int, launch func(string) error) e
 	var e error
 	backup := target + ".previous-" + time.Now().Format("20060102-150405")
 	if strings.HasSuffix(packagePath, ".AppImage") {
-		b, e := os.ReadFile(packagePath)
+		// Stream the copy: an AppImage has hundreds of MB, and reading it whole
+		// would hold all of it in memory during the update.
+		src, e := os.Open(packagePath)
 		if e != nil {
 			return e
 		}
-		if len(b) < 4 || string(b[:4]) != "\x7fELF" {
+		defer src.Close()
+		header := make([]byte, 4)
+		if _, e = io.ReadFull(src, header); e != nil || string(header) != "\x7fELF" {
 			return fmt.Errorf("AppImage inválido")
+		}
+		if _, e = src.Seek(0, io.SeekStart); e != nil {
+			return e
 		}
 		f, err := os.CreateTemp(filepath.Dir(target), ".animecaos-new-*")
 		if err != nil {
@@ -287,7 +300,7 @@ func runHelper(packagePath, target string, pid int, launch func(string) error) e
 		}
 		tmp := f.Name()
 		defer os.Remove(tmp)
-		if _, e = f.Write(b); e != nil {
+		if _, e = io.Copy(f, src); e != nil {
 			f.Close()
 			return e
 		}

@@ -16,6 +16,20 @@ import (
 
 const renderedPlayerTimeout = 12 * time.Second
 
+// browserSlot allows one rendered-player browser at a time across the app. The
+// search check runs up to six lookups at once, and each browser is a whole
+// Firefox or Chrome; lookups beyond the first wait within their own deadline.
+var browserSlot = make(chan struct{}, 1)
+
+func acquireBrowser(ctx context.Context) (release func(), err error) {
+	select {
+	case browserSlot <- struct{}{}:
+		return func() { <-browserSlot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // renderedPlayerURLs runs only after HTTP scraping cannot find a usable player.
 // It mirrors the legacy Selenium step by reading iframe.src after page scripts
 // have run, while keeping each browser process bounded by the caller context.
@@ -24,6 +38,13 @@ func renderedPlayerURLs(ctx context.Context, pageURL string) ([]playerURLCandida
 	if configured := strings.TrimSpace(os.Getenv("ANIMECAOS_GECKODRIVER_PATH")); configured != "" && seleniumDriver == "" {
 		return nil, fmt.Errorf("GeckoDriver configurado para Selenium não foi encontrado")
 	}
+	// Wait for the browser slot before starting the 12 s budget below, so the
+	// wait spends only the caller's deadline.
+	release, err := acquireBrowser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	proxy, closeProxy, err := startBrowserAdProxy()
 	if err != nil {
 		return nil, fmt.Errorf("não foi possível iniciar o filtro de anúncios do navegador: %w", err)

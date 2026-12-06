@@ -14,6 +14,7 @@ import App from "./App";
 import { api } from "./api";
 import type { Anime, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
+const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn() }));
 vi.mock("./api", () => ({
   api: {
     Initial: vi.fn(),
@@ -46,8 +47,9 @@ vi.mock("./api", () => ({
     Resume: vi.fn(),
     SaveSettings: vi.fn(),
     ClearCache: vi.fn(),
+    StartupUpdateStatus: vi.fn(),
   },
-  desktop: () => ({ OpenLink: vi.fn() }),
+  desktop: () => desktopMock,
   op: () => crypto.randomUUID(),
   on: (name: string, cb: (data: unknown) => void) => {
     events.set(name, cb);
@@ -195,7 +197,7 @@ describe("splash de inicialização", () => {
     expect(container.querySelector(".startup-splash")).toBeTruthy();
     expect(container.querySelector(".startup-splash video")).toBeNull();
     const still = container.querySelector<HTMLImageElement>(".startup-splash-mascot-still");
-    expect(still?.getAttribute("src")).toBe("/mascots/poses/animecaos-pose-startup-v2.png");
+    expect(still?.getAttribute("src")).toBe("/mascots/poses/animecaos-pose-startup-v2.webp");
   });
 
   it("libera a interface quando o WebView não toca o vídeo do mascote", async () => {
@@ -209,6 +211,41 @@ describe("splash de inicialização", () => {
     const { container } = await renderReadyApp({ mascotVideo: "stalled" });
     expect(await screen.findByRole("navigation", { name: "Navegação principal" })).toBeTruthy();
     expect(container.querySelector(".startup-splash")).toBeNull();
+  });
+});
+describe("aviso de atualização", () => {
+  afterEach(() => {
+    delete (window as { go?: unknown }).go;
+  });
+
+  // Reopening with the player open: the backend finds the version but does not restart the app.
+  it("anuncia a versão que não foi instalada e reinicia pelo aviso", async () => {
+    (window as { go?: unknown }).go = { app: { Service: { StartupUpdateStatus: () => undefined } } };
+    vi.mocked(api.StartupUpdateStatus).mockResolvedValue({ state: "pending", percent: 0, version: "3.0.7", done: true });
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.0.6", accounts: [], restartable: true });
+
+    await renderReadyApp();
+    act(() => events.get("player")?.({
+      state: { playing: true, paused: false, position: 0, duration: 1440, eof: false, error: "" },
+      anime: { title: "Frieren", provider: "animefire" },
+      episode: { season: 1, number: 3 },
+    }));
+    const notice = await screen.findByText("Versão 3.0.7 disponível. Reinicie o AnimeCaos para instalar. O episódio aberto será fechado.");
+    expect(notice.closest('[role="status"]')?.classList.contains("update-notice")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reiniciar e atualizar" }));
+    expect(desktopMock.RestartApp).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Fechar aviso de atualização" }));
+    expect(screen.queryByText(/Versão 3\.0\.7 disponível/)).toBeNull();
+  });
+
+  // The tray menu shows the window without reloading it, so the status arrives as an event.
+  it("mostra a versão encontrada ao reabrir pela bandeja sem oferecer reinício onde ele não existe", async () => {
+    await renderReadyApp();
+    act(() => events.get("startup-update")?.({ state: "pending", percent: 0, version: "3.0.7", done: true }));
+
+    expect(await screen.findByText("Versão 3.0.7 disponível. Feche e abra o AnimeCaos para instalar.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reiniciar e atualizar" })).toBeNull();
   });
 });
 async function searchScreen() {
@@ -759,5 +796,94 @@ describe("interface funcional", () => {
     expect(
       screen.queryByRole("region", { name: "Downloads" }),
     ).toBeNull();
+  });
+});
+// Rail measures its layout (scrollWidth) after each render of its parent, so a
+// layout read marks a render of the page that holds the shelves.
+describe("renderização", () => {
+  async function homeWithShelves() {
+    vi.mocked(api.Discover).mockResolvedValue({
+      trending: [{ id: "t1", provider: "anilist", title: "Demon Slayer" } as Anime, { id: "t2", provider: "anilist", title: "Frieren" } as Anime],
+      seasonal: [{ id: "s1", provider: "anilist", title: "Mob Psycho 100" } as Anime],
+      warning: "",
+    });
+    await renderReadyApp();
+    await waitFor(() => expect(screen.getAllByText("Ver anime", { exact: true }).length).toBeGreaterThan(0));
+  }
+
+  it("atualiza só a barra do player quando muda a posição do vídeo", async () => {
+    await homeWithShelves();
+    const playing = { state: { playing: true, paused: false, position: 0, duration: 1440, eof: false, error: "" }, anime: { title: "Frieren", provider: "animefire" }, episode: { season: 1, number: 3 } };
+    act(() => events.get("player")?.(playing));
+    const layoutReads = vi.spyOn(Element.prototype, "scrollWidth", "get");
+    for (let second = 1; second <= 30; second++) {
+      act(() => events.get("player")?.({ ...playing, state: { ...playing.state, position: second } }));
+    }
+    expect(screen.getByText("0:30")).toBeTruthy();
+    expect(layoutReads).not.toHaveBeenCalled();
+    layoutReads.mockRestore();
+  });
+
+  it("não mede de novo as prateleiras a cada tecla na busca do cabeçalho", async () => {
+    await homeWithShelves();
+    const layoutReads = vi.spyOn(Element.prototype, "scrollWidth", "get");
+    const input = screen.getAllByRole("searchbox", { name: "Buscar animes" })[0];
+    for (const value of ["F", "Fr", "Fri", "Frie"]) fireEvent.change(input, { target: { value } });
+    expect(layoutReads).not.toHaveBeenCalled();
+    layoutReads.mockRestore();
+  });
+});
+describe("interface leve", () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.platform;
+  });
+
+  // A skeleton that never leaves keeps its shimmer animation running forever.
+  it("troca o skeleton da Home pelo conteúdo vazio quando os destaques falham", async () => {
+    vi.mocked(api.Discover).mockRejectedValue(new Error("AniList fora do ar"));
+    const { container } = await renderReadyApp();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("AniList fora do ar"));
+    expect(container.querySelector(".skeleton-grid")).toBeNull();
+  });
+
+  it("encerra o carregamento do histórico quando a leitura falha", async () => {
+    vi.mocked(api.History).mockRejectedValue(new Error("banco indisponível"));
+    await renderReadyApp();
+    const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Histórico" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("banco indisponível"));
+    expect(screen.queryByRole("status", { name: "Carregando…" })).toBeNull();
+  });
+
+  it("marca a plataforma para o CSS desligar efeitos caros no Linux", async () => {
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "test", accounts: [], platform: "linux" });
+    await renderReadyApp();
+    await waitFor(() => expect(document.documentElement.dataset.platform).toBe("linux"));
+  });
+
+  // Each api.Image call carries the whole image as base64 over the Wails bridge.
+  it("não pede de novo as mesmas imagens ao voltar para a Home", async () => {
+    const covers = ["https://images.example/cache-1.jpg", "https://images.example/cache-2.jpg"];
+    vi.mocked(api.Discover).mockResolvedValue({
+      trending: [{ id: "c1", provider: "anilist", title: "Demon Slayer", cover: covers[0] } as Anime, { id: "c2", provider: "anilist", title: "Frieren", cover: covers[1] } as Anime],
+      seasonal: [],
+      warning: "",
+    });
+    vi.mocked(api.Image).mockImplementation(async (source: string) => `data:image/png;base64,${btoa(source)}`);
+    globalThis.IntersectionObserver = class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) { this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    await renderReadyApp();
+    await waitFor(() => covers.forEach((cover) => expect(api.Image).toHaveBeenCalledWith(cover)));
+    const navigation = screen.getByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Configurações" }));
+    fireEvent.click(within(navigation).getByRole("button", { name: "Início" }));
+    await screen.findAllByText("Ver anime", { exact: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    for (const cover of covers) {
+      expect(vi.mocked(api.Image).mock.calls.filter(([source]) => source === cover)).toHaveLength(1);
+    }
   });
 });

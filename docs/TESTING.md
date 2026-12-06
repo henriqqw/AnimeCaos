@@ -4,6 +4,108 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Verificação da release v3.1.0 — 06/12/2026
+
+Sobre a branch `release/v3.1.0`: a `dev` com as PRs #16 e #18 a #23 e a versão 3.1.0.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` (Windows) | Todos os pacotes passaram. A troca da versão quebrou `TestDownloadChecksReleaseChecksumBeforePublishing`, que usava a v3.1.0 como "versão mais nova"; o teste passou a usar 99.0.0, que continua mais nova a cada release. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run`, `npm run build` | `tsc` sem diagnósticos; Vitest 47/47; `frontend/dist` com 3,2 MB. |
+| `go vet ./...` e `go test ./...` em `mobile/core` depois de um merge de teste da `dev` na `android-mobile` | Sem conflito e sem arquivo de `mobile/` alterado pelo merge; os quatro pacotes passaram. |
+| Seleção das notas do workflow simulada contra as tags reais | `v3.1.0-rc1` e `v3.1.0` usam `docs/release-notes/v3.1.0.md`, e a lista gerada parte da `v3.0.6`. |
+
+Medições com o método descrito em `docs/specs/performance.md`:
+
+| Medição | `dev` `c653fb28` (código da v3.0.6) | v3.1.0 |
+|---|---:|---:|
+| Executável Linux, com os flags do release | 79,0 MB | 21,0 MB |
+| `frontend/dist` | 62 MB | 3,2 MB |
+| Linux ocioso na Home (WSLg, WebKitGTK 2.52.6 sem GPU, 2 × 60 s) | CPU 1,5% de um núcleo, RSS 478 MB | CPU 1,2%, RSS 469 MB |
+| Estados do player publicados em 10 s de reprodução (teste) | 243 | até 13 |
+| Restos de atualização numa máquina com a v3.0.6 instalada | 2,6 GB, sem limpeza | apagados dois minutos depois de abrir (simulação sobre os arquivos reais) |
+
+O ganho em ocioso é pequeno porque a Home parada não exercita os pontos corrigidos; reprodução, busca, disco e tamanho são onde as mudanças agem.
+
+Não verificado: o tamanho dos pacotes (só o workflow de release os gera), a CPU numa reprodução real, a aparência das regras de CSS do Linux numa janela real e os logins com contas reais.
+
+## Interface leve no Linux, imagens e progresso — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| Vitest "não pede de novo as mesmas imagens ao voltar para a Home" | Passou com um pedido por capa. Contra o código anterior, falhou com quatro pedidos da mesma capa (card e destaque, na ida e na volta). |
+| Vitest "troca o skeleton da Home pelo conteúdo vazio quando os destaques falham" e "encerra o carregamento do histórico quando a leitura falha" | Passaram; contra o código anterior, o skeleton e o indicador continuaram na tela. |
+| Vitest "marca a plataforma para o CSS desligar efeitos caros no Linux" e `TestInitialReportsThePlatform` | Passaram; antes, `data-platform` não existia. |
+| `TestDirectProgressPublishesOncePerPercent` e `TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed` | Passaram: 101 publicações para 1 MiB lido em blocos de 1.000 bytes e no máximo 101 atualizações para os 2.881 blocos do ffmpeg de um episódio de 24 minutos. Exercitam funções novas. |
+| Frontend numa cópia Linux: `npm exec -- tsc --noEmit` e `npm test -- --run` | `tsc` sem diagnósticos; Vitest 47/47. |
+| `go vet ./...` e `go test ./...` (Windows); `go test -race ./...` (WSL Ubuntu, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: a aparência das regras de CSS do Linux numa janela real.
+
+## Eventos do player e renderização — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `TestPlayerPublishesPositionOncePerSecondAndEveryOtherChange` (10 s de `time-pos` a 24 quadros por segundo, pausa, resposta de comando e fim do arquivo) | Passou com no máximo 13 publicações, terminando na pausa e no fim do arquivo. Contra o código anterior, falhou com 243 publicações. |
+| Vitest "atualiza só a barra do player quando muda a posição do vídeo" | Passou sem nenhuma medição de layout em 30 eventos de posição, com a barra mostrando `0:30`. Contra o código anterior, falhou com 60 leituras de `scrollWidth`. |
+| Vitest "não mede de novo as prateleiras a cada tecla na busca do cabeçalho" | Passou; contra o código anterior falhou com 12 leituras de `scrollWidth` em 4 teclas. |
+| Frontend numa cópia Linux: `npm exec -- tsc --noEmit` e `npm test -- --run` | `tsc` sem diagnósticos; Vitest 43/43. |
+| `go vet ./...` e `go test ./...` (Windows); `go test -race ./...` (WSL Ubuntu, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: a CPU de uma reprodução real depois da mudança.
+
+## Navegador headless, MPV e trabalho descartado — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestSeleniumDeadlineStopsTheWholeBrowserTree\|TestBrowserSessionsRunOneAtATime' ./internal/providers/` no Windows e no WSL Ubuntu | Passou nos dois em cerca de 1,7 s. Contra o código anterior, falhou nos dois com `browser process ... survived the session deadline` depois de esperar 5 s pelo filho. |
+| `TestPlayDoesNotResolveTheNextEpisodeInTheBackground` | Passou; contra o código anterior falhou com o episódio seguinte resolvido uma vez depois do Play. |
+| `TestSearchAvailabilityFillsTheDetailsCache` | Passou; contra o código anterior falhou com 1 leitura da lista na checagem e 2 depois de abrir os detalhes. |
+| `TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding` | Passou; exercita a função `mpvArgs`, nova. |
+| `go test ./internal/app/` com a primeira versão da mudança | Falhou com panic em `Catalog.Details`: com `Variants`, ele escolhe a melhor variante e poderia devolver episódios de outra fonte. A checagem passou a pedir só a fonte verificada, e os testes de disponibilidade com variantes passaram. |
+| `go build ./...`, `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+## Restos de atualização e cache de imagens — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestDownloadReportsProgressOncePerPercent\|TestUpdateHelper' ./internal/update/` | Passou. Contra o código anterior, o teste de progresso falhou com 1.280 chamadas para 1 MB entregue em leituras de 1.000 bytes; os dois testes do AppImage passaram antes e depois, como caracterização da troca por streaming. |
+| `go test -run 'TestRemoveUpdateLeftovers\|TestPruneImageCache\|TestImageCacheHitRefreshesUseTime' ./internal/app/` | Passou. Com a manutenção já escrita e sem a marcação de uso, `TestImageCacheHitRefreshesUseTime` falhou com a data do arquivo parada em uma semana atrás. Os testes da varredura e da poda exercitam funções novas. |
+| `go build ./...`, `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| `updateLeftovers` sobre os arquivos reais desta máquina, com a versão 3.0.6 e sem apagar nada (teste temporário, não versionado) | Listou `D:\AnimeCaos.previous-20261206-014122`, o ZIP da 3.0.6 e as seis cópias do helper de outubro. Preservou `D:\AnimeCaos`, `D:\AnimeCaos-3.0.5-windows-setup.exe`, `D:\AnimeCaosDesktop`, `updater-error.log` e a cópia do helper criada havia menos de uma hora. |
+
+## Assets da interface — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'TestFrontendPublicShipsOnlyReferencedLightAssets\|TestVersionDefaultsMatchWailsJSON' .` | Passou. O mesmo teste contra os assets da `dev` anterior falhou com 36 arquivos sem referência, dezenas de arquivos acima do orçamento e 62.257 KiB no total. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run`, `npm run build` | `tsc` sem diagnósticos; Vitest 41/41; `frontend/dist` com 3,2 MB (antes 62 MB). |
+| `go build -trimpath -tags desktop,production,webkit2_41 -ldflags "-s -w"` no WSL | Executável de 21,0 MB (antes 79,0 MB, mesma linha de comando sobre a `dev` `c653fb28`). |
+| App aberto na Home por 30 s e amostrado por 2 × 60 s no WSLg (WebKitGTK 2.52.6, renderização por software) | RSS total 472 MB (antes 478 MB); `WebKitWebProcess` 220 MB (antes 226 MB). |
+| Canal alfa conferido com Pillow nos mestres e derivados | Transparência preservada no lettering e nas reações; o ícone é opaco no mestre e no derivado. |
+| Quadro 240 do vídeo novo comparado ao original, no tamanho exibido | Sem diferença visível de traço, cor ou borda. |
+
+## Atualização ao reabrir o app — 06/12/2026
+
+Com a janela fechada pelo X, o AnimeCaos fica na bandeja do Windows, e abrir pelo atalho só mostra a janela da instância que já roda. Nesta máquina, a v3.0.5 aberta em 04/12 continuava em execução depois da publicação da v3.0.6 e não procurou a versão nova, porque a checagem só acontecia no `OnStartup`.
+
+| Comando | Resultado |
+|---|---|
+| `go build ./...` e `go vet ./...` (Go 1.27.4, Windows) | Sem erros. |
+| `go test ./...` (Windows, `TEMP` em `.task-cache\gotmp`) | Todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`, numa exportação com LF) | Todos os pacotes passaram. |
+| `gofmt -l` sobre os blobs dos arquivos Go alterados | Nenhum arquivo fora do padrão. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run` | `tsc` sem diagnósticos; Vitest 41/41. |
+
+Contra o código anterior, `TestUpdateIsOnlyAnnouncedWhileThePlayerIsOpen` e `TestTrayReopeningOnlyAnnouncesTheUpdate` falharam com `State:failed`: o atualizador antigo tentava baixar o pacote com o player aberto e na reabertura pela bandeja. Os dois testes do aviso no frontend falharam contra o `App.tsx` anterior, que não mostrava aviso. `TestReopenAutoUpdateWaitsAnHourAfterACheckWithoutUpdate`, `TestInitialOffersRestartOnlyOnWindows` e `TestQueueActiveReportsOnlyUnfinishedDownloads` exercitam funções novas e não têm versão anterior para comparar.
+
+Não verificado: a reabertura pelo atalho e pela bandeja num build instalado do Windows, e o botão “Reiniciar e atualizar” reiniciando o app de verdade. O botão usa o mesmo reinício da opção “Reiniciar” da bandeja, que o smoke de instalação do Windows exercita.
+
 ## Verificação da release v3.0.6 — 06/12/2026
 
 Antes da tag, o candidato (a `dev` com a PR #9) passou por três revisões de código paralelas (AnimesFHD; contas, cofre e store; AppImage, splash e pipeline de release) e pela bateria abaixo, repetida depois das correções sobre o commit da branch `release/v3.0.6`.

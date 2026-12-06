@@ -135,13 +135,18 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
   Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
-  `info.productVersion` do `wails.json` (3.0.6); o teste
+  `info.productVersion` do `wails.json` (3.1.0); o teste
   `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
   `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
   O atualizador verifica a release no começo
   da splash, usa um limite de 8 s para a consulta, baixa o pacote com limite de
   30 min, confere `SHA256SUMS` e aplica ZIP Windows/AppImage antes de liberar a
-  interface. O fluxo não vale para `wails dev` ou Flatpak.
+  interface. O fluxo não vale para `wails dev` ou Flatpak. Com a janela
+  fechada pelo X, o app fica na bandeja do Windows; reabrir pelo atalho ou
+  pela bandeja repete a checagem, no máximo uma vez por hora quando a anterior
+  não achou versão nova. Dois minutos depois de abrir, o app apaga a instalação
+  anterior que a troca deixou ao lado da pasta, o pacote baixado e as cópias do
+  helper.
 - A release histórica `v2.0.0` para Windows tem um atualizador Python que
   consulta a mesma API e escolhe o ZIP Windows. Na primeira versão 3.x, ela
   detecta a versão nova e pede confirmação para copiar o ZIP. Depois da

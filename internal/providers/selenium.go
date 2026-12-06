@@ -24,7 +24,6 @@ import (
 // and WebDriver cleanup. The browser context remains the hard upper bound.
 const seleniumWait = 10 * time.Second
 const maxWebdriverResponseSize = 16 << 20
-const webDriverTreeKillTimeout = 2 * time.Second
 
 type webdriverValue struct {
 	SessionID string          `json:"sessionId"`
@@ -70,6 +69,11 @@ func startSeleniumSession(parent context.Context, pageURL, driverPath string, pr
 	_ = listener.Close()
 	cmd := exec.CommandContext(ctx, driverPath, "--host", "127.0.0.1", "--port", strconv.Itoa(port))
 	platform.HideConsole(cmd)
+	platform.IsolateProcessTree(cmd)
+	// At the deadline, end GeckoDriver together with the Firefox it started. The
+	// default cancellation kills only the driver and leaves the browser running.
+	cmd.Cancel = func() error { return platform.KillProcessTree(cmd) }
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("não foi possível iniciar o GeckoDriver: %w", err)
 	}
@@ -123,12 +127,10 @@ func (s *seleniumSession) close() {
 		_, _ = webdriverCall(cleanupCtx, s.client, http.MethodDelete, s.base+"/session/"+s.sessionID, nil)
 		cleanupCancel()
 	}
-	// CommandContext terminates GeckoDriver when cancelled, but on Windows that
-	// can orphan Firefox. Stop this dedicated process tree first.
+	// Stop the driver and its Firefox before the context cancellation would
+	// stop only the driver.
 	if s.process != nil && s.process.Process != nil {
-		if err := stopWebDriverProcessTree(s.process.Process.Pid); err != nil {
-			_ = s.process.Process.Kill()
-		}
+		_ = platform.KillProcessTree(s.process)
 	}
 	if s.cancel != nil {
 		s.cancel()
@@ -235,21 +237,6 @@ func seleniumFirefoxPrefs(proxy *url.URL, cacheDir string) map[string]any {
 		}
 	}
 	return prefs
-}
-
-func stopWebDriverProcessTree(pid int) error {
-	if runtime.GOOS == "windows" {
-		killCtx, cancel := context.WithTimeout(context.Background(), webDriverTreeKillTimeout)
-		defer cancel()
-		stop := exec.CommandContext(killCtx, "taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))
-		platform.HideConsole(stop)
-		stop.Stdout = io.Discard
-		stop.Stderr = io.Discard
-		return stop.Run()
-	}
-	stop := exec.Command("kill", "-KILL", strconv.Itoa(pid))
-	platform.HideConsole(stop)
-	return stop.Run()
 }
 
 func seleniumFirefoxArgs() []string {

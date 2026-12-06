@@ -24,7 +24,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/store"
 )
 
-const MALClientID = "62b4b2a8de68653e14c06d37e3a43fda"
+const MALClientID = "a72b291ec7ea0891967fce63376a6a87"
 const AniListClientID = "39400"
 const DiscordClientID = "1578955469748183052"
 const defaultMALOAuthBase = "https://myanimelist.net/v1/oauth2"
@@ -222,37 +222,6 @@ func (a *Accounts) discordRedirectURI() string {
 	return defaultDiscordRedirectURI
 }
 
-func (a *Accounts) MALClientSecretConfigured() (bool, error) {
-	var secret string
-	err := a.readCredential("mal-client-secret", malClientSecretKey, &secret)
-	if securestore.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return secret != "", nil
-}
-
-func (a *Accounts) SetMALClientSecret(secret string) error {
-	secret = strings.TrimSpace(secret)
-	if len(secret) > 4096 {
-		return fmt.Errorf("Client Secret do MyAnimeList excede o limite permitido")
-	}
-	if secret == "" {
-		return a.deleteCredential("mal-client-secret", malClientSecretKey)
-	}
-	return a.writeCredential("mal-client-secret", malClientSecretKey, secret)
-}
-
-func (a *Accounts) malClientSecret() (string, error) {
-	var secret string
-	err := a.readCredential("mal-client-secret", malClientSecretKey, &secret)
-	if securestore.IsNotFound(err) {
-		return "", nil
-	}
-	return secret, err
-}
 func random() string {
 	var b [48]byte
 	if _, e := rand.Read(b[:]); e != nil {
@@ -290,17 +259,11 @@ func (a *Accounts) Login(ctx context.Context, provider, malID string) (resultErr
 		if malID == "" {
 			return fmt.Errorf("configure o Client ID do MyAnimeList")
 		}
-		// The registered MAL client answers invalid_client to a code exchange
-		// without a Client Secret (MAL-1 in docs/specs/oauth-account-login.md),
-		// so stop before sending the user through an authorization that cannot
-		// finish. A vault failure is reported as is, not treated as "no secret".
-		// Remove this check when MALClientID points to a client without secret.
-		secret, err := a.malClientSecret()
-		if err != nil {
-			return err
-		}
-		if secret == "" {
-			return fmt.Errorf("login do MyAnimeList indisponível: o cadastro OAuth do AnimeCaos no MyAnimeList exige Client Secret, que não é distribuído com o app")
+		// Older versions could keep a Client Secret for the previous, confidential
+		// MAL client. The public client never sends one (MAL-3 in
+		// docs/specs/oauth-account-login.md), so drop the obsolete copies.
+		if err := a.deleteCredential("mal-client-secret", malClientSecretKey); err != nil {
+			return fmt.Errorf("não foi possível remover o Client Secret antigo do MyAnimeList: %w", err)
 		}
 	}
 	listener, e := net.Listen("tcp4", listenAddress)
@@ -576,16 +539,12 @@ func (a *Accounts) exchangeDiscord(ctx context.Context, form url.Values) (Token,
 	return Token{Access: payload.Access, Refresh: payload.Refresh, Expires: time.Now().Unix() + payload.Expires}, nil
 }
 func (a *Accounts) exchange(ctx context.Context, form url.Values) (Token, error) {
-	clientID := form.Get("client_id")
-	if clientID == "" {
+	if form.Get("client_id") == "" {
 		return Token{}, fmt.Errorf("configure o Client ID do MyAnimeList")
 	}
-	secret, err := a.malClientSecret()
-	if err != nil {
-		return Token{}, err
-	}
-	basic := base64.StdEncoding.EncodeToString([]byte(clientID + ":" + secret))
-	r, e := a.Client.Do(ctx, "POST", a.malOAuthBase()+"/token", []byte(form.Encode()), map[string]string{"Authorization": "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded"})
+	// A public client sends client_id in the body and never a client_secret
+	// (MAL-2 in docs/specs/oauth-account-login.md).
+	r, e := a.Client.Do(ctx, "POST", a.malOAuthBase()+"/token", []byte(form.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 	if e != nil {
 		return Token{}, fmt.Errorf("MyAnimeList: troca de token: %w", e)
 	}

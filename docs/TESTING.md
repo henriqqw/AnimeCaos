@@ -4,6 +4,24 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## MyAnimeList com cliente público — 05/12/2026
+
+`MALClientID` passou a apontar para um cliente MAL do tipo `other`, que dispensa Client Secret. Os requisitos MAL-1 a MAL-3 estão na [especificação de login OAuth](specs/oauth-account-login.md). Os testes foram escritos antes do código, no worktree da branch `fix/mal-cliente-publico`, saída da `dev` em `4132ceb`.
+
+**Ambiente:** Windows 10 com Go 1.27.4 (`CGO_ENABLED=0`); WSL Ubuntu com Go 1.26.8 e `CGO_ENABLED=1` para o race detector.
+
+| Comando/observação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run 'TestMAL\|TestLegacyAccount' -count=1 -v`, antes da mudança | Quatro testes falharam pelo motivo esperado: a troca enviava `Authorization: Basic` com o segredo antigo; a renovação enviava `Basic client-id:`; o login era barrado pelo bloqueio provisório; o segredo antigo continuava no cofre. O teste de migração do token passou. |
+| `go test ./internal/integrations/ -run 'TestMAL\|TestLegacyAccount\|TestSync' -count=1 -v`, depois da mudança | Todos passaram. |
+| `gofmt -l` no conteúdo dos dois arquivos Go alterados, normalizado para LF | Sem saída. |
+| `go vet ./...` e `go test ./... -count=1` no worktree, com `TEMP`/`TMP` em `%LOCALAPPDATA%\Temp` e um `frontend/dist/index.html` vazio só para o `go:embed` (removido depois) | Passaram em todos os pacotes. |
+| `go test -race -count=1 ./internal/integrations/` no WSL Ubuntu | Passou. |
+| Cliente MAL novo, sem conta | A autorização redirecionou para o login (HTTP 303). A troca com código falso, sem `client_secret` e sem `Authorization`, devolveu `invalid_request` ("Cannot decrypt the authorization code"). `GET /v2/anime/ranking` com o `X-MAL-CLIENT-ID` do cliente novo respondeu HTTP 200. |
+| API pública do app Discord `1578955469748183052` | `/applications/{id}/rpc` trouxe nome `AnimeCaos`, ícone e descrição; `/oauth2/applications/{id}/assets` devolveu lista vazia, sem a arte `logo`. |
+
+Não executados: TypeScript e Vitest (a interface não mudou), build, empacotamento e login com conta real.
+
 ## Core compartilhado com build Android — 05/12/2026
 
 Validação da separação por plataforma em `internal/store`, `internal/securestore` e `internal/integrations`, feita num worktree limpo da `dev` com `frontend/dist` copiado da build local (o pacote `main` incorpora essa pasta).

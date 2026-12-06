@@ -319,14 +319,14 @@ com outras distribuições ainda não é declarada.
 
 ## Contas
 
-MyAnimeList usa o Client ID interno da aplicação e PKCE, sem pedir credenciais de desenvolvedor ao usuário nem embutir Client Secret no pacote. O cadastro atual é do tipo `web` e exige segredo: a troca de token retorna `invalid_client`, e sem segredo no cofre o app recusa o login antes de abrir o navegador. Antes da publicação, crie um cliente do tipo `other` (público, PKCE `plain`, sem segredo) ou use um serviço intermediário que proteja eventual segredo.
+MyAnimeList usa o Client ID interno da aplicação e PKCE, sem pedir credenciais de desenvolvedor ao usuário nem embutir Client Secret no pacote. Desde 05/12/2026, o cliente usado é do tipo `other` (público, PKCE `plain`, sem segredo). O cliente anterior, do tipo `web`, continua cadastrado porque as versões publicadas usam o ID dele.
 Antes de outra release, resolva a validação do login real. Callback cadastrado:
 `http://localhost:9743/`.
 AniList usa o fluxo implícito para cliente público. A autorização não envia
 `redirect_uri`; o Redirect URL cadastrado no cliente AniList é
 `http://localhost:9742`. O app Discord `1578955469748183052` precisa do Redirect
 `http://127.0.0.1:9744/`, de Public Client habilitado, do nome `AnimeCaos` e da
-arte Rich Presence `logo`. Tokens e segredos ficam no cofre de credenciais do
+arte Rich Presence `logo`. Tokens ficam no cofre de credenciais do
 sistema operacional; as instalações antigas migram os valores do SQLite para
 esse cofre na primeira execução.
 

@@ -265,18 +265,18 @@ Os itens visuais acima descrevem a implementação e a validação registrada. A
 - **Impacto:** se o Developer Portal não tiver o callback local `http://127.0.0.1:9744/`, o cliente público habilitado e a arte `logo`, o vínculo ou a imagem da presença não funcionarão corretamente.
 - **Encaminhamento:** configurar nome/ícone, habilitar cliente público e cadastrar o callback exato; enviar a arte `logo`; testar autorização, reprodução, pausa, seek e parada em um Discord Desktop com compartilhamento de atividade habilitado. Se a troca HTTP for recusada, substituir por `Client::GetToken` via SDK oficial ou por um backend confidencial sem distribuir segredo no app. A conta Discord apenas identifica o perfil; progresso de episódios continua nas integrações AniList/MAL.
 
-### [P2] Login MyAnimeList não conclui sem Client Secret — bloqueado antes do navegador; cadastro pendente
+### [P2] Login MyAnimeList exigia Client Secret — corrigido com cliente público; login real pendente
 
-- **Evidência em 05/12/2026:** a troca com código falso devolveu `invalid_client` com e sem o cabeçalho Basic, então o cadastro atual exige segredo. Antes desta correção, a pessoa passava pelo login e pela aprovação no MAL e só então recebia o erro.
-- **Correção parcial:** sem segredo no cofre, `Login` falha antes de iniciar o retorno local e de abrir o navegador, com mensagem que cita o Client Secret. `TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser` e `TestMALLoginWithLegacyClientSecretOpensAuthorization` cobrem os dois caminhos.
-- **Causa do cadastro:** as configurações do cliente, informadas pelo mantenedor em 05/12/2026, mostram App Type `web`, o único tipo confidencial do MAL. O tipo não pode ser trocado depois de criado.
-- **Encaminhamento:** criar um cliente MAL do tipo `other`, com o Redirect `http://localhost:9743/`, ou um serviço intermediário; trocar `MALClientID`, retirar o bloqueio e deixar de enviar segredo na troca quando o novo cadastro for verificado. Não embutir segredo no app.
+- **Evidência em 05/12/2026:** o cliente anterior tinha App Type `web`, o único tipo confidencial do MAL, e devolvia `invalid_client` à troca sem segredo, com e sem o cabeçalho Basic. O tipo não pode ser trocado depois de criado. A pessoa passava pelo login e pela aprovação no MAL e só então recebia o erro.
+- **Correção:** `MALClientID` aponta para um cliente novo do tipo `other`. Nesse cliente, a troca com código falso e sem segredo devolveu `invalid_request`, ou seja, o cliente passou na autenticação. O login abre a autorização sem exigir segredo; troca e refresh enviam só `client_id` no corpo; o segredo antigo é apagado do cofre e do SQLite no login. O bloqueio provisório, que falhava antes do navegador, saiu.
+- **Cobertura:** `TestMALLoginOpensPublicClientAuthorization`, `TestMALTokenExchangeSendsPublicClientWithoutSecret`, `TestMALRefreshSendsPublicClientAndPreservesRefreshToken` e `TestMALLoginRemovesObsoleteClientSecret`.
+- **Limite:** login com conta real não foi feito. O cliente anterior continua cadastrado porque as versões publicadas usam o ID dele.
 
 ### [P2] Credenciais de contas em instalações antigas no SQLite — mitigado no caminho ativo; revisão de release pendente
 
-- **Evidência atual:** tokens AniList/MAL e Client Secret MAL novos são gravados em `internal/securestore` via Windows Credential Manager ou Linux Secret Service. A migração legacy grava primeiro no cofre e só então apaga a linha antiga com `secure_delete`, checkpoint e `VACUUM`; testes verificam os dois caminhos.
+- **Evidência atual:** tokens AniList/MAL/Discord são gravados em `internal/securestore` via Windows Credential Manager ou Linux Secret Service. A migração legacy grava primeiro no cofre e só então apaga a linha antiga com `secure_delete`, checkpoint e `VACUUM`; testes verificam os dois caminhos. Desde 05/12/2026, o Client Secret MAL legado não é mais usado nem migrado: o login MAL o apaga do cofre e do SQLite.
 - **Limite:** cópias do diretório de dados, snapshots/backup anteriores e o Client Secret MAL que foi compartilhado fora do banco ativo não podem ser limpos pelo app. O cofre Linux precisa estar desbloqueado/disponível. Não foi validada ainda uma conta real em cada sistema operacional.
-- **Ação de publicação:** rotacionar no painel MyAnimeList o segredo exposto durante o suporte; remover a cópia antiga de backups sob controle do usuário; confirmar o cofre Linux em uma sessão gráfica limpa.
+- **Ação de publicação:** rotacionar no painel MyAnimeList o segredo do cliente anterior, exposto durante o suporte; remover a cópia antiga de backups sob controle do usuário; confirmar o cofre Linux em uma sessão gráfica limpa.
 
 ### [P2] Teste da home verifica navegação de busca, mas não o ciclo de resultados reais — parcialmente coberto
 

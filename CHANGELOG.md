@@ -1,5 +1,12 @@
 # Changelog
 
+## Contas: MyAnimeList com cliente público (05/12/2026)
+
+- **Mudança:** `MALClientID` aponta para um cliente MAL novo, do tipo `other`. O cliente anterior era do tipo `web`, o único que exige Client Secret, e por isso a primeira conexão nunca concluía ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)).
+- **Login:** a autorização com PKCE `plain` abre sem exigir segredo. A troca do código e a renovação enviam `client_id` no corpo, sem `client_secret` nem cabeçalho `Authorization`. O bloqueio provisório, que falhava antes do navegador, saiu.
+- **Segredo antigo:** um Client Secret salvo por versões anteriores deixa de ser lido; o login MAL o apaga do cofre e da cópia SQLite. `SetMALClientSecret` e `MALClientSecretConfigured` saíram, porque não tinham uso fora dos testes.
+- **Verificação:** com o cliente novo, a troca com código falso e sem segredo devolveu `invalid_request` (o cliente passou na autenticação) e o catálogo público respondeu HTTP 200. Os testes foram escritos antes do código; `go vet`, `go test` e `go test -race` passaram. Login com conta real não foi feito. O cliente anterior continua cadastrado porque as versões publicadas usam o ID dele.
+
 ## Contas: login AniList e diagnóstico de Discord e MyAnimeList (05/12/2026)
 
 - **Sintoma ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)):** nenhuma conta externa conectava. O Discord mostrava “redirect_uri de OAuth2 inválido” e o AniList respondia `unsupported_grant_type`.

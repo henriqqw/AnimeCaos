@@ -1,5 +1,16 @@
 # Testes e evidências Android
 
+## Contrato AniList compartilhado (issue #4) — 05/12/2026
+
+A correção do login AniList em `internal/integrations/accounts.go` mudou o contrato usado pelo Engine: a URL não leva `redirect_uri` nem `state`, e a página do retorno local fornece o `state` da tentativa. `TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures` foi ajustado para esse contrato.
+
+| Comando/observação | Resultado |
+|---|---|
+| `go test ./... -count=1` e `go vet ./...` em `mobile/core/` (Windows, Go 1.27.4) | Passaram nos quatro pacotes. |
+| `go test -race -count=1 ./...` em `mobile/core/` no WSL Ubuntu (Go 1.26.8, CGO ativo) | Passou. |
+
+Gradle, AAR, APK e login real não foram executados. Detalhes em [`docs/TESTING.md`](../../docs/TESTING.md) e na [especificação de login OAuth](../../docs/specs/oauth-account-login.md).
+
 ## Primeiro commit da área na branch `android-mobile` — 05/12/2026
 
 Validação feita num worktree limpo da `android-mobile` (a `dev` mais `mobile/`), para confirmar que o que foi versionado compila contra o core da `dev`. Nenhum código mobile mudou nesta etapa.

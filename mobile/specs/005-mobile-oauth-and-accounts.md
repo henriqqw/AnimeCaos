@@ -1,6 +1,6 @@
 # SPEC-005 — OAuth e contas no Android
 
-**Estado:** composição Go e bridge ligados ao cofre/host; implementação validada com fixtures e build AAR. Login real e validação física adiados pelo usuário. Revised 24/10/2026.
+**Estado:** composição Go e bridge ligados ao cofre/host; implementação validada com fixtures e build AAR. Login real e validação física adiados pelo usuário. Revisado em 24/10/2026; contrato AniList atualizado em 05/12/2026.
 
 ## Requisitos observáveis
 
@@ -30,6 +30,7 @@ O evento privado host→Android é `system.browser.open` com `{id,url}`. O host 
 - Testes Go cobrem allowlist de origem, porta, HTTP, subdomínios, correlação, falha e conclusão atrasada.
 - `accounts_test.go` mantém fixtures dos grants e verifica o retorno deep link fixo no callback Discord após perfil aceito; não houve tráfego OAuth real.
 - Testes do Engine verificam métodos do bridge, status sem tokens e bloqueio de configuração MAL.
+- Desde 05/12/2026, a autorização AniList leva só `client_id` e `response_type=token` (`docs/specs/oauth-account-login.md`). O teste do Engine falha se a URL trouxer `redirect_uri` ou `state` e lê o `state` da página do retorno local, como o navegador faria.
 - Vitest verifica o fluxo UI fixture e o estado gated de MAL.
 - Gradle compila AAR/Kotlin, executa lint e testes instrumentados existentes no AVD API 36.
 - Login AniList/Discord com contas reais, retorno em aparelho físico e registro/configuração MAL seguem pendentes. Presença Discord Social SDK Android não está implementada por esta especificação.

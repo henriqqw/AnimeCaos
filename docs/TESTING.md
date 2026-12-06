@@ -1,8 +1,44 @@
 # Testes e validação
 
-## Projeto Android — estado separado
+## Projeto Android
 
-A baseline, os comandos, o hash do APK debug e as evidências do emulador API 36 estão em [`mobile/docs/TESTING.md`](../mobile/docs/TESTING.md). Em 25/10/2026, o APK debug (92.844.477 bytes, SHA-256 `6985E9A2CE73FCEB580086203771C7C4FA07B2DD9A995042177BEC521A87AD93`) instalou no AVD e a correção de área segura passou quatro testes instrumentados, lint, assemble e smoke visual; Vitest 22/22, Go test/vet do core e `go test ./...` desktop passaram. Isso valida apenas as fatias implementadas, não paridade nem execução no Moto g06 físico. Nesta etapa não foi repetido race. O próximo gate é o build nativo libmpv/FFmpeg; o inventário inicial detectou configuração upstream com GPL ativa, ainda não há mídia no APK.
+O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
+
+## Core compartilhado com build Android — 05/12/2026
+
+Validação da separação por plataforma em `internal/store`, `internal/securestore` e `internal/integrations`, feita num worktree limpo da `dev` com `frontend/dist` copiado da build local (o pacote `main` incorpora essa pasta).
+
+| Comando | Resultado |
+|---|---|
+| `go test ./...` (Go 1.27.4, Windows amd64, `TEMP=C:\Windows\TEMP`) | Todos os pacotes passaram, exceto `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`), com `Access is denied` na linha 88. O mesmo teste falha igual na `main`, sem estas mudanças. |
+| `go test ./...` com `TEMP` e `TMP` em `.task-cache\gotmp` | Passou em todos os pacotes, inclusive `internal/app`. A falha anterior vem do diretório temporário do Windows neste ambiente, não do código. |
+| `go vet ./...` | Sem diagnósticos. |
+| `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet` e `go build` em `./internal/store/ ./internal/securestore/ ./internal/integrations/` | Passaram e compilam os arquivos `*_android.go`. Sem CGO, `mattn/go-sqlite3` usa o stub que não contém SQLite: isso confere tipos e build tags, não o driver nativo. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, GCC 15.2, `CGO_ENABLED=1`) | Passou em todos os pacotes. |
+
+A interface não mudou nesta etapa, então `tsc` e Vitest não foram executados. O build Android real (AAR com NDK) e o app ficam na branch `android-mobile`.
+
+## Login de contas externas (issue #4) — 05/12/2026
+
+Correção do login AniList e bloqueio do MAL sem Client Secret, conforme a [especificação de login OAuth](specs/oauth-account-login.md). Os testes foram escritos antes do código.
+
+**Ambiente:** Windows 10 com Go 1.27.4 (`CGO_ENABLED=0`, binário em `%USERPROFILE%\go\bin`); WSL Ubuntu com Go 1.26.8 e `CGO_ENABLED=1` para o race detector. A fase vermelha rodou no checkout antigo, cujos `accounts.go` e `accounts_test.go` eram idênticos aos da `dev` em `c9429fd`; a validação final rodou no worktree da branch `fix/oauth-issue-4`, saída da `dev`.
+
+| Comando/observação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin' -count=1 -v`, antes da correção | Três testes falharam pelo motivo esperado: a URL tinha `redirect_uri` e `state`; a página de retorno não tinha `frame-ancestors` nem `state`; o login MAL abriu o navegador sem segredo. `TestMALLoginWithLegacyClientSecretOpensAuthorization` já passava e protege o caminho com segredo legado. |
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin\|TestDiscordLogin\|TestOAuthReturnToApp' -count=1 -v`, no worktree | Os sete testes passaram. O teste MAL sem segredo caiu de 0,51 s (timeout do contexto) para 0,01 s. |
+| `gofmt -l` no conteúdo dos dois arquivos Go alterados, normalizado para LF | Sem saída. No worktree, `gofmt -l` direto acusa também arquivos não alterados, porque `core.autocrlf=true` grava CRLF no checkout. |
+| `go vet ./...` no worktree | Passou. O `main.go` embute `frontend/dist`, que o CI gera com `npm run build`; como build não foi executado, um `frontend/dist/index.html` vazio foi criado só para essa checagem e para o teste abaixo, e depois removido. |
+| `go test ./... -count=1` no worktree, com `TEMP`/`TMP` em `%LOCALAPPDATA%\Temp` | Todos os pacotes passaram. Com o `TEMP` padrão desta sessão (`C:\Windows\TEMP`), `TestHistoryMergesDownloadedPlaybackAndResumesOffline` falha no checkout antigo porque `filepath.EvalSymlinks` responde "Access is denied"; o teste não usa contas. |
+| `go test -race -count=1 ./internal/integrations/` no worktree, pelo WSL Ubuntu | Passou. |
+| Sondagem HTTP dos provedores | `POST` vazio em `https://anilist.co/api/v2/oauth/token` devolveu o JSON do print da issue; o MAL devolveu o mesmo erro com a dica "Check the `grant_type` parameter". A troca MAL com código falso devolveu `invalid_client` com e sem cabeçalho Basic. Nenhuma conta foi usada. |
+| `DiscordClientID` trocado para o app novo `1578955469748183052` | Os testes usam a constante e passaram sem alteração. |
+| Configurações dos provedores informadas pelo mantenedor | Cliente AniList `39400`: Redirect URL `http://localhost:9742`, igual ao exigido. Cliente MAL: App Type `web` e Redirect `http://localhost:9743/`. Nenhum segredo foi copiado para o repositório. |
+
+O teste do core Android que segue o novo contrato (`TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures`) não existe na `dev`; ele entra na `android-mobile` junto com a sincronização desta mudança, e passou no checkout antigo (`go test`, `go vet` e `-race` em `mobile/core/`).
+
+Não executados: TypeScript e Vitest (a interface não mudou), build, empacotamento e login com conta real. A configuração do app Discord novo ainda não foi verificada.
 
 ## Tela preta do AppImage Linux — 05/12/2026
 
@@ -56,6 +92,26 @@ O AppImage publicado foi baixado com `gh release download` e conferido contra o 
 Em 06/12/2026, a pedido do mantenedor, a `v3.0.6-rc4` deixou de ser pré-release e passou a ser a release mais recente (`gh release edit v3.0.6-rc4 --prerelease=false --latest`), com uma seção nas notas sobre as correções da 3.0.6. `GET /repos/henriqqw/AnimeCaos/releases/latest`, o endpoint consultado pelo atualizador, retorna `v3.0.6-rc4`. `update.Newer` ignora o sufixo ao comparar com a 3.0.5 (`3.0.6 > 3.0.5`) e considera `3.0.6-rc4` anterior a uma futura `3.0.6`, que também será oferecida a quem estiver no rc4.
 
 Pendências: teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Esta correção não alterou código Go.
+
+## Provider AnimesFHD (PR #3) — 05/12/2026
+
+Revisão e ajustes da contribuição externa no branch `feat/animesfhd`, que contém o commit do PR, os ajustes e o merge da `dev` (`c9429fd`). Ambiente: Windows 10, Go 1.27.4, `CGO_ENABLED=0`. Os testes Go abaixo rodaram antes e depois do merge da `dev`, com o mesmo resultado.
+
+| Comando | Resultado |
+|---|---|
+| `gofmt -l` (conteúdo normalizado para LF) em `internal/providers/animesfhd.go` e `animesfhd_test.go` | Sem diferenças |
+| `go vet ./internal/providers/` (após o merge, também `./internal/app/`) | Passou |
+| `go test ./internal/providers/ -run AnimesFHD -count=1 -v` | 16 testes passaram; `TestLiveAnimesFHD` pulado sem `ANIMECAOS_LIVE` |
+| `$env:ANIMECAOS_LIVE='1'; go test ./internal/providers/ -run '^TestLiveAnimesFHD$' -count=1 -v` | Passou em 5,49 s: busca `frieren`, 38 episódios e 2 fontes nativas |
+| `$env:TEMP='D:\dev\AnimeCaos\.task-cache\gotmp'; $env:TMP=$env:TEMP; go test ./internal/... -count=1` | Todos os pacotes passaram. Com `TEMP=C:\Windows\TEMP`, `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`) falha com `Access is denied` neste ambiente, também num worktree limpo de `origin/main` (`ff5fbc3`); não é efeito desta mudança |
+| `wsl -d Ubuntu -- bash -lc 'cd <worktree>; CGO_ENABLED=1 go test -race -count=1 ./internal/providers/'` (Go 1.26.8 no WSL) | Passou, sem corrida detectada na busca concorrente de versões |
+
+Checagens na API pública com `curl`, também em 05/12/2026:
+
+- `GET /api/series?pagination=1&page=1&per_page=2&q=frieren` respondeu 200 com resultados usando o User-Agent `Mozilla/5.0 AnimeCaos/3.0`, com e sem `Referer`.
+- Na fonte `s4` legendada do filme das fixtures (`/api/episodes/1049086484300956`), o HLS é uma playlist de mídia sem faixa de legenda (`#EXT-X-MEDIA`) e o `subtitle_url` respondeu 404 com "Legenda indisponível para esta fonte.".
+
+Não validado localmente: reprodução no MPV (`TestLiveProviderPlayerMPVE2E` com `ANIMECAOS_LIVE_PROVIDER=animesfhd`), `go test -race` dos demais pacotes e `go test ./...` na raiz, que exige `frontend/dist` (o CI do PR executa os dois), e testes de interface, porque o frontend não mudou.
 
 ## Correção da troca da instalação no Windows — v3.0.5
 
@@ -1192,24 +1248,3 @@ As artes v3 registram a personagem com cabelo vermelho longo, liso e repartido a
 |---|---|
 | Inspeção PowerShell com `System.Drawing.Bitmap` (`Width`, `Height`, alpha de `(0,0)` e pixel central) | Normal e mini v3: 1254×1254, alpha 0 no canto e 253 no centro. Miniatura: 256×256, alpha 0 no canto e 252 no centro. As sete poses e dez reações também têm alpha 0 no canto e conteúdo visível no centro. |
 | Testes TypeScript e DOM | Não executados: esta rodada altera apenas PNGs e documentação, sem componentes ou comportamento. |
-# Regressão Android de contas — 24/10/2026
-
-O construtor compartilhado de `integrations.Accounts` passou a aceitar uma função de abertura do navegador e os testes fixture verificam retorno deep link fixo, sem alterar os grants desktop.
-
-| Comando | Resultado |
-|---|---|
-| `go test ./...` no Windows amd64 | Passou em todos os pacotes Go após a alteração compartilhada. |
-| `wsl.exe -d Ubuntu-24.04 -- bash -c "export PATH=/usr/local/go/bin:/usr/bin:/bin; export CGO_ENABLED=1; export CC=gcc; cd /mnt/d/dev/AnimeCaos; /usr/local/go/bin/go test -race ./..."` | Passou em todos os pacotes na raiz com Go 1.26.0/GCC 13.3. |
-| `go test ./internal/integrations` e `go test ./...` em `mobile/core/` | Passaram. Fixture Discord verifica PKCE, callback, perfil e retorno ao Android; os testes do bridge cobrem os métodos de conta e o handoff nativo. |
-| `mobile/core`: `go test -race ./...` via WSL | Passou após corrigir uma corrida na sincronização do teste do broker. |
-| Testes da UI e Android | Vitest 10/10, TypeScript sem diagnósticos, testes unitários Gradle e instrumentados 3/3, lint e assemble passaram. Evidência detalhada, APK e limitações em `mobile/docs/TESTING.md`. |
-
-Não foi realizado login live ou alteração de conta externa. A validação no aparelho foi no AVD API 36; o Moto g06 físico segue pendente.
-
-## Busca Android e layout da Home — 24/10/2026
-
-- `go test ./...` e `go vet ./...` na raiz passaram após extrair `internal/catalogsearch`; `go test -race ./...` via WSL Ubuntu 24.04 passou em todos os pacotes.
-- `mobile/core`: `go test ./...`, `go vet ./...` e `go test -race ./...` via WSL passaram. `mobile/frontend`: `npm exec -- tsc --noEmit` e Vitest 15/15 passaram.
-- `mobile/scripts/build-debug.ps1`: passou com AAR, Vite, `testDebugUnitTest`, Android Lint e `assembleDebug`; APK debug final validado com `aapt`, `apksigner verify` e `zipalign -c -P 16 -v 4`, instalado no AVD API 36.
-- A consulta live Naruto mostrou 20 itens na primeira página e avançou para a página 2 no app; isso confirma consulta de catálogo, não disponibilidade de episódio. A captura e as medidas após a correção CSS estão em `mobile/docs/TESTING.md`.
-- `catalog.details` live abriu Naruto com 220 episódios em quatro temporadas; tocar em episódio mostrou que playback não está integrado. `connectedDebugAndroidTest lintDebug --no-daemon` passou 3/3 na API 36 após a instalação do APK.

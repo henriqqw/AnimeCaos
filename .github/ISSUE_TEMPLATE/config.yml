@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Dúvida de uso
+    url: https://github.com/henriqqw/AnimeCaos/discussions/categories/q-a
+    about: Perguntas sobre instalação e uso vão para o Q&A do Discussions.
+  - name: Documentação do projeto
+    url: https://github.com/henriqqw/AnimeCaos/tree/main/docs
+    about: Arquitetura, testes, distribuição e problemas conhecidos.

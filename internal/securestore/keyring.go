@@ -1,3 +1,5 @@
+//go:build !android
+
 package securestore
 
 import (
@@ -8,29 +10,24 @@ import (
 
 const serviceName = "AnimeCaos"
 
-var ErrNotFound = keyring.ErrNotFound
-
-// Store is the small credential-vault contract used by account integrations.
-// The production implementation delegates encryption and access control to
-// Windows Credential Manager or Linux Secret Service.
-type Store interface {
-	Get(key string) (string, error)
-	Set(key, value string) error
-	Delete(key string) error
-}
-
 type System struct{}
 
 func (System) Get(key string) (string, error) {
-	return keyring.Get(serviceName, key)
+	value, err := keyring.Get(serviceName, key)
+	return value, normalizeKeyringError(err)
 }
 
 func (System) Set(key, value string) error {
-	return keyring.Set(serviceName, key, value)
+	return normalizeKeyringError(keyring.Set(serviceName, key, value))
 }
 
 func (System) Delete(key string) error {
-	return keyring.Delete(serviceName, key)
+	return normalizeKeyringError(keyring.Delete(serviceName, key))
 }
 
-func IsNotFound(err error) bool { return errors.Is(err, keyring.ErrNotFound) }
+func normalizeKeyringError(err error) error {
+	if errors.Is(err, keyring.ErrNotFound) || IsNotFound(err) {
+		return ErrNotFound
+	}
+	return err
+}

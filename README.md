@@ -137,7 +137,7 @@ flowchart TD
   H --> S[Sincronização externa, quando conectada e elegível]
 ```
 
-A busca consulta AnimeFire, AnimesOnlineCC, SushiAnimes e Otakulogia, normaliza os resultados e só exibe candidatos cujo episódio de amostra passou pelo preflight. O backend seleciona e valida a fonte de mídia; URLs temporárias de stream não são tratadas como dados duráveis.
+A busca consulta AnimeFire, AnimesOnlineCC, SushiAnimes, Otakulogia e AnimesFHD, normaliza os resultados e só exibe candidatos cujo episódio de amostra passou pelo preflight. O backend seleciona e valida a fonte de mídia; URLs temporárias de stream não são tratadas como dados duráveis.
 
 ## Stack
 
@@ -160,7 +160,7 @@ O app **não expõe uma API HTTP/REST pública**. A UI usa métodos Go locais ge
 
 | Serviço | Uso |
 |---|---|
-| AnimeFire, AnimesOnlineCC, SushiAnimes, Otakulogia | Catálogo, temporadas, episódios e fontes de mídia |
+| AnimeFire, AnimesOnlineCC, SushiAnimes, Otakulogia, AnimesFHD | Catálogo, temporadas, episódios e fontes de mídia |
 | AniList | Descoberta, metadados e sincronização de progresso |
 | MyAnimeList | Perfil e sincronização; primeira conexão real pendente de validação |
 | MangaDex | Descoberta, busca, capas, capítulos e páginas de mangá |
@@ -240,6 +240,10 @@ Abra o AnimeCaos pela janela Wails. A URL do Vite, isolada no navegador, não po
 
 Para comandos da CLI, testes e empacotamento, consulte [Desenvolvimento e operação](docs/OPERATIONS.md), [Testes](docs/TESTING.md) e [Distribuição](docs/DISTRIBUTION.md). Não é necessário compilar o app para instalar a release publicada.
 
+### Contribuindo
+
+O desenvolvimento acontece na branch `dev`; a `main` guarda a versão estável e recebe a `dev` por pull request a cada release. O app Android fica na branch `android-mobile`, na pasta `mobile/`. Antes de abrir uma PR ou uma issue, leia [Como contribuir](CONTRIBUTING.md).
+
 ## Documentação
 
 | Documento | Conteúdo |
@@ -253,5 +257,6 @@ Para comandos da CLI, testes e empacotamento, consulte [Desenvolvimento e opera�
 | [Testes](docs/TESTING.md) | Comandos e resultados registrados |
 | [Distribuição](docs/DISTRIBUTION.md) | Pacotes, assinaturas e processo de release |
 | [Changelog](CHANGELOG.md) | Alterações do projeto e histórico da versão |
+| [Como contribuir](CONTRIBUTING.md) | Branches, commits, PRs, issues e releases |
 
 <p align="center"><a href="https://www.animecaos.xyz/">🌐 animecaos.xyz</a> · <a href="https://github.com/henriqqw/AnimeCaos/releases">Todas as releases</a></p>

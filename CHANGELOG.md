@@ -1,5 +1,35 @@
 # Changelog
 
+## Contas: login AniList e diagnóstico de Discord e MyAnimeList (05/12/2026)
+
+- **Sintoma ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)):** nenhuma conta externa conectava. O Discord mostrava “redirect_uri de OAuth2 inválido” e o AniList respondia `unsupported_grant_type`.
+- **Causa no AniList:** a URL de autorização do fluxo implícito enviava `redirect_uri` e `state`. Nesse fluxo o AniList aceita só `client_id` e `response_type=token` e devolve o token ao Redirect URL cadastrado. A origem do JSON foi confirmada comparando a resposta do servidor OAuth do AniList com a do MyAnimeList; relatos de outros clientes descrevem o mesmo comportamento.
+- **Correção no AniList:** a URL leva só os dois parâmetros documentados, e o campo `AniListRedirectURI` saiu de `integrations.Accounts`. A página do retorno local embute o `state` da tentativa no `POST /token`, que recusa requisições sem esse valor, e não pode ser carregada em iframe. O Redirect URL do cliente AniList é `http://localhost:9742`, conferido nas configurações do cliente.
+- **Discord:** o AnimeCaos passou a usar um app Discord novo, `1578955469748183052`, no login e no Rich Presence. O Developer Portal desse app precisa do Redirect `http://127.0.0.1:9744/`, com a barra final, de Public Client habilitado para a renovação do token, do nome `AnimeCaos` e da arte Rich Presence `logo`.
+- **MyAnimeList:** o cadastro atual é do tipo `web`, o único que exige Client Secret. Sem segredo no cofre, o login agora falha antes de abrir o navegador, com uma mensagem que explica o motivo; instalações com segredo legado seguem o fluxo anterior. A solução definitiva é um cliente do tipo `other` ou um serviço intermediário.
+- **Validação:** os testes Go foram escritos antes da correção, falharam pelo motivo esperado e passaram depois. Comandos e resultados em [Testes](docs/TESTING.md). Nenhum login com conta real foi feito. Requisitos na [especificação de login OAuth](docs/specs/oauth-account-login.md). O teste do core Android que acompanha este contrato entra na `android-mobile` na sincronização com a `dev`.
+
+## Catálogo: AnimesFHD (05/12/2026)
+
+- Contribuição externa (PR #3): adaptador da API pública do AnimesFHD (`animesfhd` no catálogo), sem chave nem cookie. A busca faz uma requisição por página; `Details` segue só as versões declaradas na ficha, com temporada e áudio explícitos, e junta legendado e dublado do mesmo episódio numa linha; `Resolve` aceita só fontes nativas MP4/HLS.
+- Ajustes da revisão: `Format` segue a convenção do AniList (`MOVIE`, `TV`); o adaptador não atribui `MALID`, que continua a cargo do catálogo; as versões são buscadas com até três requisições simultâneas, para caber no preflight de 12 s; uma versão ambígua ou com partes de numeração sobreposta é descartada sem esconder as demais; as requisições usam o User-Agent padrão do app, que a API aceitou em 05/12/2026.
+- Fontes legendadas cujo `subtitle_url` entrega arquivo de legenda (WebVTT, ASS ou SRT) são descartadas, porque `domain.Stream` ainda não leva legenda externa ao player. Em 05/12/2026, o `subtitle_url` do filme das fixtures respondeu 404 e o HLS não tinha faixa de legenda; essa fonte continua oferecida.
+- Testes offline com seis fixtures reais e casos sintéticos; o teste live opt-in passou em 05/12/2026 (Frieren: 38 episódios, 2 fontes nativas). A reprodução no MPV ainda não foi validada para esta fonte.
+
+## Core: separação por plataforma para o build Android (05/12/2026)
+
+- `internal/store` escolhe o driver SQLite por build tag (`modernc.org/sqlite` no desktop, `github.com/mattn/go-sqlite3` no Android) e ganhou `OpenMobile`, que não importa arquivos do desktop. O `go.mod` passa a declarar `mattn/go-sqlite3`, compilado só no build Android.
+- `internal/securestore` separa o contrato (`Store`, `ErrNotFound`, `ErrUnavailable`) do keyring do desktop; no Android, o host injeta o cofre.
+- `integrations.Accounts` aceita a função de abertura do navegador (`NewAccountsWithCredentialsAndOpen`), endereço e redirect do AniList configuráveis e um retorno opcional ao app (`animecaos://oauth/complete`), que recusa qualquer outra URL. No desktop, a página de conclusão do OAuth passou a ser HTML com a mesma mensagem.
+- Essas mudanças existiam só no working tree da antiga `codex/android-mobile`. Entram na `dev` para que a `android-mobile` receba o core por merge, sem editar `internal/` na branch mobile. Comandos e resultados em `docs/TESTING.md`.
+
+## Repositório: branches `main`, `dev` e `android-mobile` (05/12/2026)
+
+- O repositório passa a ter três branches de longa duração: `main` (desktop estável e releases), `dev` (desktop e core Go compartilhado) e `android-mobile` (`dev` + app Android em `mobile/`). Nomes de branch, commits, PRs, issues e releases estão em `CONTRIBUTING.md`.
+- **Motivo:** várias sessões de agente trabalhavam no mesmo checkout, que estava na `codex/android-mobile` desde 23/10/2026. Os commits desktop da 3.0.6 (`b2f1d6a`, `13f612e`, `317471b`, `338569f` e `ff5fbc3`) foram feitos nessa branch, e o código do app Android nunca tinha sido commitado. O `b2f1d6a` importava `internal/catalogsearch` antes de o pacote existir, por isso a tag `v3.0.6-rc1` não compila.
+- Os commits da 3.0.6 ficaram na `main`, e a `codex/android-mobile` foi removida. As seções Android que o `b2f1d6a` trouxe para este changelog, para `docs/CODE_REVIEW.md` e para `docs/TESTING.md` foram movidas sem alteração para `mobile/CHANGELOG.md` e `mobile/docs/`, na branch `android-mobile`.
+- `AGENTS.md` e o novo `CLAUDE.md` exigem worktree por tarefa e conferência da branch e dos arquivos antes de cada commit. O repositório ganhou templates de PR e de issue (bug no desktop, bug no Android, sugestão), e o CI passou a rodar em push para as três branches, além das PRs.
+
 ## Linux: tela preta do AppImage (05/12/2026)
 
 - **Sintoma:** no Linux Mint, o AppImage abria uma janela vazia (preta com tema escuro). O backend Go iniciava e criava `state.db`, por isso o smoke test do CI passava.
@@ -7,89 +37,6 @@
 - **Segundo defeito:** o patch do diretório dos auxiliares WebKit rodava antes de o `linuxdeploy` copiar `libwebkit2gtk` e nunca foi aplicado. O app usava `WebKitWebProcess` e `WebKitNetworkProcess` do sistema e encerrava na abertura (`SIGTRAP`) quando o sistema não tinha `libwebkit2gtk-4.1-0`.
 - **Correções:** a splash só cria o `<video>` quando o WebView informa suporte a WebM VP9; caso contrário, mostra a pose estática da mascote. Depois de duas falhas de carga, o vídeo deixa de segurar a splash. O build aplica o patch depois do `linuxdeploy`, troca apenas o prefixo `/usr` e falha se o tamanho da biblioteca mudar. O smoke test do AppImage passa a exigir um `WebKitWebProcess` ativo, executado de dentro do AppImage.
 - **Revisão do rc3:** as causas atribuídas no rc3 não se confirmaram. `GDK_BACKEND=x11` já era definida pelo hook do linuxdeploy-plugin-gtk e `WEBKIT_DISABLE_COMPOSITING_MODE=1` não tinha evidência; as duas saíram do hook. O `cd "$APPDIR/usr"` permanece porque o caminho corrigido é relativo.
-
-## Android: toolchain e diagnósticos do build de mídia (26/10/2026)
-
-- Meson 1.11.0 agora é fixado como wheel por SHA-256 porque Fontconfig 2.18.3 o exige. A normalização do staging cobre CRLF de metadados FFmpeg/libass, tabelas Unicode e arquivos Autotools; libunibreak gera `configure` no checkout Git.
-- O runner preserva detalhes `config.log` em falhas. Um build real chegou ao libass e identificou `RELEASEVERSION` com CRLF; teste red/green adicionado, novo build ainda pendente.
-- A suíte de ferramentas nativas passou 24 testes; nenhuma biblioteca final ou reprodução Android foi validada.
-- Evidências em `mobile/docs/TESTING.md`, estado em `mobile/docs/EXECUTION_STATE.md` e especificação em `mobile/specs/011-android-native-media-build.md`.
-
-## Android: inicialização sem quadro vazio (26/10/2026)
-
-- O SplashScreen AndroidX fica visível até a primeira pintura React; a WebView recebe uma cobertura durante o primeiro quadro e oferece retry se a página local falhar. O teste instrumentado também cobre navegação para documento local inexistente e recuperação.
-- Build debug, lint, testes unitários e seis testes instrumentados passaram no AVD API 36. Capturas frias mostram a marca nos primeiros dois segundos e a interface iniciando no terceiro. APK debug, não release: SHA-256 `31CD453E24F5B8A01396D088BA4B3A8124CA96476B1A3F414B740830B0A21B57`.
-- `mobile/specs/012-android-startup-rendering.md` e `mobile/CHANGELOG.md` registram os requisitos e evidências.
-
-## Android: licença explícita da receita de mídia (26/10/2026)
-
-- A fonte FFmpeg fixada inclui mbedTLS na lista `EXTERNAL_LIBRARY_VERSION3_LIST`; sem `--enable-version3`, o configure aborta. A receita agora registra LGPL-3.0-or-later, mantém `--disable-gpl`/`--disable-nonfree` e valida licença/flags em conjunto.
-- `mobile/native/media.lock.json` e SPEC-011 documentam o motivo. A compilação real ainda não produziu as bibliotecas finais; o gate continua aberto.
-
-## Android: especificação inicial do build de mídia (25/10/2026)
-
-- `mobile/specs/011-android-native-media-build.md` registra requisitos de pins, licenças, FFmpeg/libmpv para ARM64/x86_64 e validação real de playback.
-- Docker no host foi habilitado e testado com container. A auditoria do build upstream mpv-android encontrou GPL/version3 ativos no FFmpeg e dependências em branches móveis, por isso essa configuração não foi copiada.
-- `mobile/native/media.lock.json` registra commits candidatos, container/pacotes e toolchain Android; seu status continua `candidate-not-built`. Os 13 commits e submódulos foram buscados/verificados; libxml2 teve um HTTP 503 transitório e passou na tentativa seguinte. O NDK Linux r29 baixado correspondeu ao tamanho e SHA-1 do manifesto oficial.
-- O container Docker foi construído. Validador, fetcher, patcher, verificador ELF e normalizador passaram 19 testes Python com fixtures. No terceiro ensaio, mbedTLS e dav1d compilaram; FFmpeg configure parou ao ler nomes C com CRLF. A normalização foi ampliada via TDD e ainda precisa ser validada no próximo build. Ver estado e evidências em `mobile/docs/TESTING.md` e `mobile/docs/EXECUTION_STATE.md`.
-
-## Android: conteúdo respeita as barras do sistema (25/10/2026)
-
-- A WebView agora recebe o padding calculado dos insets de status bar, navigation bar e recortes de tela; o conteúdo deixa de ficar por baixo da barra superior em target SDK 36.
-- `SystemBarInsetsTest` reproduziu o defeito antes da correção e passou depois. Quatro testes instrumentados e Android lint passaram no AVD API 36; o APK debug foi instalado e a captura mostra a marca e as abas abaixo da status bar.
-- APK de desenvolvimento, não release: SHA-256 `E4122BDEA7DFC66CB7BD7531057A689C75F85B6609E113B590E0AF5A105A958D`. Ver limitações e captura em `mobile/docs/TESTING.md`.
-- Especificação: `mobile/specs/010-android-system-bar-layout.md`.
-
-## Android: Minha Lista e histórico sem progresso simulado (25/10/2026)
-
-- A bridge Go agora lê e atualiza Minha Lista no SQLite mobile com chave canônica `provider:id`; disponibilidade temporária não é persistida. A alteração sobrevive à reabertura do Engine.
-- A interface ganhou navegação por toque entre descoberta, Minha Lista e histórico. Favoritos podem ser adicionados/removidos nos detalhes; o histórico mostra somente posição já persistida e permite remover um item.
-- Enquanto player Android não registra progresso, histórico vazio é explícito e não há ação de retomar; o ponto salvo usa rótulo que não declara tempo assistido. Go core e frontend passaram fixtures (22 testes Vitest). O APK debug instalou no AVD API 36; um favorito live foi adicionado, conferido na Minha Lista e removido. A captura confirma a seção visível abaixo das abas fixas; build e smoke passaram, mas não incluem reprodução nem validação física.
-- APK debug local: SHA-256 `946B642636BA1E65A879EAC332ABF20EFFF12AEB63DD3861175242C16CAC0F3F`, assinatura debug. Evidências em `mobile/docs/TESTING.md`.
-- Especificação: `mobile/specs/009-mobile-library-and-history.md`.
-
-## Android: Minha Lista e histórico sem progresso simulado (24/10/2026)
-
-- Primeira implementação dos handlers SQLite e navegação por toque descrita acima. Nesta data apenas os testes de fixture estavam registrados; a validação do APK foi concluída em 25/10.
-- Especificação: `mobile/specs/009-mobile-library-and-history.md`.
-
-## Android: primeira navegação de detalhes e episódios (24/10/2026)
-
-- Cards da descoberta e da busca agora abrem detalhes pelo método Go `catalog.details`, reutilizando `providers.Catalog.Details` e seu cache/seleção de variantes. Temporadas mantêm o número informado; a temporada não classificada aparece sem número.
-- A tela tem loading, erro/retry, estado vazio, botão de retorno e seleção de episódio sem iniciar ou simular reprodução. Cancelamento de detalhe substituído e descarte de resposta antiga têm teste. Outro ajuste empilha as linhas de contas para eliminar overflow horizontal em telas estreitas.
-- Contrato em `mobile/specs/008-android-catalog-details.md`. APK instalado no AVD API 36 abriu Naruto live com 220 episódios em quatro temporadas; viewport e documento permaneceram em 320 px. Não houve teste de reprodução.
-
-## Android: pesquisa inicial e correção de overflow visual (24/10/2026)
-
-- A pesquisa mobile agora chama a mesma orquestração Go de catálogo usada no desktop, com os quatro provedores, paginação, cancelamento, descarte de respostas antigas, mensagens de erro/retry e aviso de que reprodução não foi validada.
-- A captura enviada pelo usuário confirmou cards cortados. A inspeção WebView identificou uma coluna principal de 2.644 px causada pela contribuição intrínseca das prateleiras, além de overflow residual pela largura mínima fixa. Grid, root e contêineres foram corrigidos; teste responsivo passou e o APK final no AVD API 36 confirmou `scrollWidth=clientWidth=320` e `scrollX=0`.
-- A busca live “Naruto” no APK final retornou 20 cards na primeira página; a página 2 também foi carregada. O aviso de preflight aparece uma vez. Não é uma validação de episódio ou reprodução.
-- Contratos em `mobile/specs/007-android-catalog-search.md`; consulta live Android, E1/preflight e outros fluxos de paridade seguem pendentes.
-
-## Android: descoberta inicial conectada ao catálogo Go (24/10/2026)
-
-- A Home Android agora chama `integrations.Metadata.Discover`, preservando as regras compartilhadas de AniList, fallback do catálogo público MAL e cache. A interface exibe prateleiras de descoberta, estados vazios, erro com retry e aviso de fallback.
-- Testes Go usam resposta GraphQL fixture e verificam o mapeamento; TypeScript e 11 testes Vitest passaram. O APK debug foi instalado no AVD API 36 e o DOM exibiu dados atuais da AniList; a captura de framebuffer depois do carregamento ficou preta. Busca, detalhes, histórico e ação dos cards continuam ausentes.
-- Contrato e limites registrados em `mobile/specs/006-android-discovery.md`.
-
-## Android: primeiras ações de contas e OAuth (24/10/2026)
-
-- O core Android agora compõe `integrations.Accounts` com o broker Keystore e expõe perfil, conexão e desconexão pelo bridge tipado. React mostra estado de AniList, MyAnimeList e Discord; AniList/Discord iniciam a autorização em Custom Tabs.
-- O host aceita apenas origens HTTPS exatas dos provedores, correlaciona o resultado nativo e consome o evento antes da WebView. O callback loopback existente retorna ao app por `animecaos://oauth/complete` sem colocar código ou token no deep link.
-- MyAnimeList continua indisponível para novo login até o usuário configurar o cliente OAuth; nenhum Client Secret é embutido. Testes usam fixtures e não autenticam contas reais. Rich Presence Android, login real e validação no Moto g06 continuam pendentes.
-- Spec, matriz de paridade e evidências estão em `mobile/specs/005-mobile-oauth-and-accounts.md` e `mobile/docs/`.
-
-## Início da área do projeto Android (23/10/2026)
-
-- Definida a arquitetura Kotlin + AAR Go (`gomobile bind`) + React/TypeScript e registrado o plano completo, as especificações iniciais e a matriz de paridade em `mobile/`.
-- Criado o core Go mobile com bridge JSON versionado, allowlist de método, limite de payload, resposta correlacionada, cancelamento e testes.
-- Separada a abertura `store.OpenMobile`, que não importa arquivos legados; driver Android selecionado por build tag com `mattn/go-sqlite3`, mantendo `modernc.org/sqlite` no desktop. O AAR abriu o banco privado no emulador API 36.
-- Criado o host Android inicial com Gradle 8.13, SDK/target 36, minSdk 26, WebViewAssetLoader, CSP e WebMessageListener restrito ao frame/origem local.
-- O APK debug foi compilado/assinado, instalado no emulador API 36 e mostrou a resposta real do core Go e o evento assíncrono `system.health.checked` do Go até React. Essa fatia vertical não representa paridade; aparelho físico, cancelamento pela UI e integrações de produto seguem pendentes.
-- O core Android abre a persistência SQLite privada sem importar dados legados e implementa `settings.get/save` com validação. A tela inicial de diagnóstico já grava o tema; o emulador preservou `dark` após o processo ser encerrado e iniciado novamente. As demais configurações e fluxos seguem pendentes.
-- A tela Android agora expõe tema, escala, áudio preferido, quantidade de downloads simultâneos e autoplay. Autosave é serializado, erros oferecem retry e o tema `system` observa a preferência de cor do WebView. A própria tela avisa que áudio/autoplay/concorrência ainda não são consumidos porque player e fila mobile não foram integrados. Vitest 9/9 passou; APK debug novo foi instalado no emulador API 36, e a preferência “Dublado” sobreviveu a encerramento e reabertura do processo. Catálogo e demais fluxos continuam pendentes.
-- Foi adicionado o broker Go de credenciais e o cofre Android AES-GCM com chave Android Keystore em armazenamento privado sem backup. O keyring desktop agora é excluído do build `android`; requests nativos são consumidos pelo host e filtrados antes dos listeners da WebView. Testes Go/race e instrumentação no AVD API 36 (3/3) passaram. O cofre ainda não foi integrado aos fluxos OAuth AniList/MAL/Discord.
-- Resultados, hash, assinatura debug, ambiente e limitações estão em `mobile/docs/TESTING.md` e `mobile/docs/EXECUTION_STATE.md`.
 
 ## Release Go/Wails v3.0.5
 

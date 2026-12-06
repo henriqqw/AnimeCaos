@@ -1,6 +1,6 @@
 # Documentação do AnimeCaos
 
-Este diretório descreve o aplicativo Go/Wails que está na raiz do repositório. Os documentos se apoiam no código existente e nos testes; itens sem comprovação ficam identificados como pendentes.
+Este diretório descreve o aplicativo Go/Wails desktop que está na raiz do repositório. A versão estável fica na branch `main` e o desenvolvimento, na `dev`. O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`, que tem documentação própria. Os documentos se apoiam no código existente e nos testes; itens sem comprovação ficam identificados como pendentes.
 
 ## Por onde começar
 
@@ -16,10 +16,13 @@ Este diretório descreve o aplicativo Go/Wails que está na raiz do repositório
 | Como ampliar o catálogo e integrar novas fontes | [Expansão do catálogo](architecture/CATALOG_EXPANSION.md) |
 | SQLite, cache e migração de instalações antigas | [Dados e migrações](architecture/DATA_AND_MIGRATIONS.md) |
 | AniList, MyAnimeList, MangaDex, Discord e atualizador | [Integrações externas](architecture/INTEGRATIONS.md) |
+| Requisitos e evidência do login OAuth das contas | [Especificação de login OAuth](specs/oauth-account-login.md) |
 | Testar uma alteração ou entender o que ainda falta | [Testes](TESTING.md) e [matriz de migração](GO_MIGRATION_MATRIX.md) |
 | Executar ou distribuir localmente | [Desenvolvimento e operação](OPERATIONS.md) e [distribuição](DISTRIBUTION.md) |
 | Identidade visual, componentes e comportamento responsivo | [System design](SYSTEM_DESIGN.md) |
 | Problemas conhecidos e revisão técnica | [Code review](CODE_REVIEW.md) |
+| Branches, commits, PRs, issues e releases | [Como contribuir](../CONTRIBUTING.md) |
+| App Android | Branch `android-mobile`: `mobile/README.md` e `mobile/docs/README.md` |
 
 ## Estado descrito
 

@@ -6,6 +6,8 @@
 
 As fontes remotas mudam sem aviso. Os parsers têm fixtures locais para formatos conhecidos; os testes ao vivo são opcionais e podem falhar por bloqueio, rate limit, indisponibilidade regional ou mudança do site.
 
+A montagem dos candidatos de pesquisa fica em `internal/catalogsearch` e é chamada por `internal/app.Service.Search`. O host Android, na branch `android-mobile`, reutiliza o mesmo pacote; assim a seleção de provedores, os aliases, a identidade canônica e a paginação seguem um único fluxo.
+
 `internal/media.Validate` e o gateway preservam um `User-Agent` definido pelo provedor e aplicam `Mozilla/5.0 AnimeCaos/3.0` somente quando a stream não define um. Isso é necessário para URLs assinadas que o player do site entrega ao navegador: trocar o User-Agent entre a extração e a requisição da mídia pode fazer a origem responder 403, embora a mesma URL responda 206 no navegador.
 
 ## AnimeFire
@@ -19,6 +21,21 @@ As fontes remotas mudam sem aviso. Os parsers têm fixtures locais para formatos
 | Streams do episódio | `GET /episode/{id}?v=3` |
 
 A API envia títulos indexados por idioma, poster, backdrop, sinopse, áudio/estado/score; detalhes incluem IDs de episódios e metadados de temporada. A aplicação usa os IDs da API como identidade, paginação da resposta e títulos disponíveis para comparação. A resolução filtra streams sinalizados offline e preserva qualidade/áudio. O URL de mídia pode terminar em `.jpg` sem ser imagem: o backend detecta HLS pelo conteúdo e utiliza cabeçalhos `Origin`/`Referer` de AnimeFire.
+
+## AnimesFHD
+
+Adaptador JSON público em `https://animesfhd.net` (`animesfhd` no catálogo), sem chave nem cookie.
+
+| Operação | Requisição |
+|---|---|
+| Pesquisa | `GET /api/series?pagination=1&page={n}&per_page=24&q={termo}` |
+| Lista sem termo | Mesmo endpoint com `sort=popular` |
+| Obra e episódios | `GET /api/series/{id}?page={n}&per_page=200` |
+| Fontes | `GET /api/episodes/{id}` |
+
+`Search` faz uma chamada por página e usa `has_more`. `Details` segue só as versões declaradas na primeira página da ficha (`versions[]`), nunca títulos relacionados, e busca essas versões com até três requisições simultâneas (`fhdVersionWorkers`) para caber no preflight de 12 s da busca; a falha de uma versão cancela as demais e é o erro devolvido. Cada versão define temporada, parte e áudio. Legendado e dublado com a mesma temporada, parte e número viram uma linha, e o `Resolve` obtém o outro áudio pelo `episode_id` da API. Uma versão declarada com temporada, parte ou áudio conflitantes é descartada; se for a própria obra escolhida, ela usa a temporada do `seo` e o áudio da categoria. Uma versão cujos números colidem com outra parte da mesma temporada também é descartada inteira, porque `domain.Episode` não representa partes. `Format` sai em maiúsculas (`MOVIE`, `TV`), como no AniList, e o adaptador não preenche `MALID`.
+
+`Resolve` aceita apenas fontes nativas (MP4/HLS, sem `embed`) e detecta HLS pelo conteúdo quando a URL não diz. Quando uma fonte não dublada traz `subtitle_url`, o adaptador lê os primeiros 128 bytes desse endereço e descarta a fonte se ele entregar WebVTT, ASS/SSA ou SRT, porque `domain.Stream` não leva legenda externa ao player. Em 05/12/2026, o `subtitle_url` do filme das fixtures respondeu 404 ("Legenda indisponível para esta fonte.") e o HLS não declarava faixa de legenda; essa fonte continua oferecida. As chamadas enviam `Referer: https://animesfhd.net/` e o User-Agent padrão do `netx` (`Mozilla/5.0 AnimeCaos/3.0`), que a API aceitou na mesma data.
 
 ## AnimesOnlineCC
 

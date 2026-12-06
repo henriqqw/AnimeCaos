@@ -1,6 +1,6 @@
 # Mapa do código
 
-Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go.
+Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go. Este mapa cobre as branches `main` e `dev`; a pasta `mobile/` só existe na `android-mobile` e tem mapa próprio em `mobile/docs/CODE_MAP.md`.
 
 ## Raiz e empacotamento
 
@@ -22,7 +22,7 @@ Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, 
 | `deploy/go/verify-appimage.sh` | Testa os MPV/FFmpeg/FFprobe/Firefox/GeckoDriver extraídos do AppImage, iframe JS, abertura com `WebKitWebProcess` ativo de dentro do AppImage, aplicação do update e preservação de `state.db` |
 | `deploy/go/bootstrap-appimage-tools.sh` | Obtém ferramentas AppImage com versões e SHA-256 fixados |
 | `scripts/write-release-manifest.ps1` | Gera inventário SHA-256 e tamanho dos arquivos do stage após assinatura |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma, builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode |
 | `THIRD-PARTY-NOTICES.md`, `licenses/` | Avisos, textos de licença e fontes/metadados de dependências distribuídas |
 | `build/appicon.png`, `build/windows/icon.ico` | Recursos-fonte de ícone do Wails |
 | `build/windows/info.json` | Metadados de identidade usados pela integração Windows do Wails |
@@ -36,10 +36,15 @@ Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, 
 | `public/icon.png`, `public/icon.ico` | Ícones copiados para pacotes |
 | `assets/screenshots/` | Capturas usadas como material visual do projeto; não são telas do runtime |
 | `README.md`, `CHANGELOG.md` | Apresentação do app, galeria de telas, instalação, uso, arquitetura e histórico da aplicação Go |
-| `AGENTS.md` | Regras de trabalho e atualização da documentação para futuras sessões |
+| `AGENTS.md` | Regras de trabalho, branches, commits e atualização da documentação para sessões de agentes |
+| `CLAUDE.md` | Entrada do Claude Code: importa `AGENTS.md` e repete as regras de branch e commit |
+| `CONTRIBUTING.md` | Branches `main`/`dev`/`android-mobile`, worktree por tarefa, nomes de branch, commits, PRs, sincronização do core, releases e issues |
+| `.github/PULL_REQUEST_TEMPLATE.md` | Template de PR com conferência da base, testes executados e documentação atualizada |
+| `.github/ISSUE_TEMPLATE/` | Formulários de bug no desktop, bug no Android e sugestão; `config.yml` encaminha dúvidas ao Q&A do Discussions |
+| `docs/specs/oauth-account-login.md` | Requisitos do login OAuth de AniList, MAL e Discord, evidência da issue #4, mapa requisito → teste e pendências de configuração nos provedores |
 | `docs/architecture/SEARCH_PIPELINE_PLAN.md` | Arquitetura, comportamento implementado e próximos alvos para busca em lote, latência, identidade e preflight |
 | `docs/architecture/CATALOG_EXPANSION.md` | Contrato, registro, fluxo e critérios para integrar novos provedores de anime |
-| `.gitignore` | Exclusões do repositório; os ícones-fonte Wails têm exceções explícitas |
+| `.gitignore` | Exclusões do repositório; os ícones-fonte Wails têm exceções explícitas. Inclui `.task-cache/` e os artefatos locais de `mobile/`, para que não apareçam no `git status` da `main` e da `dev` |
 
 ## Frontend
 
@@ -85,6 +90,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 |---|---|
 | `internal/domain/models.go` | Modelos de anime, metadados canônicos de ano/formato/episódios, agrupamento provisório interno por consulta sazonal, títulos principais internos do AniList, episódio, stream, histórico, configurações sem credencial OAuth MAL editável, mangá/categoria/descoberta, capítulo com crédito do grupo de tradução, downloads e `AnimeProvider` |
 | `internal/providers/animefire.go` | Busca, detalhes e streams AnimeFire |
+| `internal/providers/animesfhd.go` | API pública AnimesFHD: busca paginada, versões explícitas buscadas com até três requisições simultâneas, descarte de versões ambíguas ou com partes sobrepostas, identidade de episódios, resolução nativa MP4/HLS e descarte de fontes legendadas que dependem de legenda externa |
 | `internal/providers/onlinecc.go` | Busca HTML, episódios, temporadas, opções de áudio, resolução de páginas estáticas/dinâmicas e fallback do RPC Blogger para mídia renderizada |
 | `internal/providers/sushi.go` | Busca HTML, episódios, temporadas e players AJAX; aceita `data-embed`/`data-id` e usa o extrator filtrado de player embutido como fallback |
 | `internal/providers/otakulogia.go` | Busca GraphQL, detalhes, grupos de temporada, variantes de áudio e verificação de acesso antes de retornar streams |
@@ -98,14 +104,17 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/selenium_test.go` | Preferências do Firefox, envelope WebDriver e inspeção de players renderizados |
 | `internal/providers/blogger.go` | Parser RPC e renditions Blogger |
 | `internal/providers/catalog.go` | Busca paralela, cache curto de páginas por consulta/provedor, aliases, expansão de temporada/ano com filtro de identidade, metadados visuais aplicados apenas a IDs canônicos exatos, correspondência por sequência de palavras, ranking, deduplicação, variantes e correspondência segura de episódios entre fontes |
+| `internal/catalogsearch/search.go` | Orquestração da pesquisa (candidatos, aliases, identidade canônica e paginação) chamada por `Service.Search`; o host Android da branch `android-mobile` reutiliza o pacote |
 | `internal/providers/search_intent.go` | Reconhece sufixos explícitos de temporada e ano de lançamento, produzindo consulta base sem remover esses qualificadores da correspondência final |
 | `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote |
 | `internal/providers/animefire_test.go` | Contrato, streams offline, cancelamento/recuperação e live opt-in |
+| `internal/providers/animesfhd_test.go` | Fixtures reais, busca sem N+1, versões/paginação, versões ambíguas, partes sobrepostas, concorrência limitada e propagação de erro, IDs, filtro de embeds, redirects MP4/HLS, legenda externa, `Format` no padrão AniList, erros, cancelamento e live opt-in |
+| `internal/providers/testdata/animesfhd/` | Seis amostras JSON públicas sem BOM: busca, populares, série, filme e respectivos episódios |
 | `internal/providers/onlinecc_test.go` | Números/temporadas explícitos, markup alternativo, áudio e política `no-referrer` |
 | `internal/providers/player_candidates_test.go` | Isolamento do player, filtragem de wrappers/trackers e seleção conservadora sem raiz de vídeo |
 | `internal/providers/browser_ad_proxy_test.go` | Bloqueio de hosts de anúncio em HTTP/CONNECT e passagem de requisições normais |
 | `internal/netx/advertising_test.go`, `internal/media/hls_test.go`, `gateway_test.go` | Redirecionamento normal preservado; redirects conhecidos de anúncio param antes da validação e do MPV |
-| `internal/providers/live_ad_audit_test.go` | Auditoria live opt-in da busca, player e validação de mídia nas quatro fontes registradas |
+| `internal/providers/live_ad_audit_test.go` | Auditoria live opt-in da busca, player e validação de mídia em AnimeFire, AnimesOnlineCC, SushiAnimes e Otakulogia |
 | `internal/providers/live_player_test.go` | Teste live opt-in específico por fonte: busca, detalhes, resolução, gateway local, codecs/dimensões, avanço e seek real no MPV |
 | `internal/providers/browser_test.go` | Fixtures locais que injetam iframe por JavaScript, isolam tracker externo, rejeitam protector e simulam mídia HTML5 disponível após reprodução silenciada |
 | `internal/providers/blogger_test.go` | Parser Blogger e testes live opt-in |
@@ -115,8 +124,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/live_catalog_test.go` | Busca, detalhes, grupos de episódios e validação live opt-in de manifesto HLS/arquivo em amostras do início, meio e fim |
 | `internal/integrations/anilist.go` | GraphQL, descoberta, aliases, consultas de título em lote/cache AniList (incluindo ano, formato e episódios), coalescência e tradução |
 | `internal/integrations/mal_catalog.go` | Descoberta pública MyAnimeList para ranking e temporada, conversão de metadados, cache e rate gate |
-| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL; Discord usa PKCE e cofre seguro |
-| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList, OAuth/renovação MAL, OAuth Discord/PKCE, recusa/cancelamento e atualização de progresso |
+| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL sem Client Secret falha antes de abrir o navegador; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete` |
+| `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
+| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList (URL de autorização, página de retorno e `POST /token`), OAuth/renovação MAL e bloqueio sem Client Secret, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
 | `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat |
 | `internal/integrations/discord_windows.go`, `discord_unix.go` | IPC Discord por sistema operacional |
 | `internal/integrations/anilist_test.go` | Cache/coalescência, consulta de títulos em lote, parcialidade e aliases |
@@ -126,8 +136,10 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 
 | Caminho | Conteúdo |
 |---|---|
-| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup |
-| `internal/securestore/keyring.go` | Credenciais via cofre do SO: Windows Credential Manager e Linux Secret Service |
+| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada) |
+| `internal/store/driver_desktop.go`, `driver_android.go` | Driver SQLite por build tag: `modernc.org/sqlite` no desktop e `github.com/mattn/go-sqlite3` (CGO/NDK) no Android |
+| `internal/store/mobile_open_test.go` | Garante que `OpenMobile` não importe `config.json` legado nem altere o arquivo de origem |
+| `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore |
 | `internal/store/migrate.go` | Importação de JSON/cache da instalação antiga |
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |

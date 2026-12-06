@@ -107,11 +107,15 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
 
 ## CI, assinatura e publicação
 
-- `.github/workflows/ci.yml` roda `go test ./...`, `go test -race ./...` no
-  Linux, TypeScript e Vitest em runners Windows e Ubuntu 24.04.
+- `.github/workflows/ci.yml` roda em toda PR e em push para `main`, `dev` e
+  `android-mobile`: `go test ./...`, `go test -race ./...` no Linux,
+  TypeScript e Vitest em runners Windows e Ubuntu 24.04.
 - `.github/workflows/release.yml` só inicia em uma tag `v*`, repete as
   validações, gera portátil/instalador Windows e AppImage, executa os smoke
   tests de instalação/update e publica checksums assinados com Sigstore.
+  As tags saem da `main`, depois do merge da PR `dev → main`
+  ([CONTRIBUTING](../CONTRIBUTING.md#releases-do-desktop)). Tags com `-rc`,
+  `-beta` ou `-alpha` viram pré-release no GitHub.
 - Com os secrets `WINDOWS_CERTIFICATE_PFX_BASE64` e
   `WINDOWS_CERTIFICATE_PASSWORD`, o workflow assina EXE e instalador com
   Authenticode e verifica as assinaturas. Sem os dois secrets, publica os
@@ -120,7 +124,7 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   ela não substitui o certificado Authenticode nem elimina o aviso de editor
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
-  A versão padrão atual é `3.0.5`. O atualizador verifica a release no começo
+  A versão padrão atual é `3.0.6`. O atualizador verifica a release no começo
   da splash, usa um limite de 8 s para a consulta, baixa o pacote com limite de
   30 min, confere `SHA256SUMS` e aplica ZIP Windows/AppImage antes de liberar a
   interface. O fluxo não vale para `wails dev` ou Flatpak.
@@ -315,11 +319,14 @@ com outras distribuições ainda não é declarada.
 
 ## Contas
 
-MyAnimeList usa o Client ID interno da aplicação e PKCE, sem pedir credenciais de desenvolvedor ao usuário nem embutir Client Secret no pacote. O fluxo real ainda não foi confirmado sem segredo: a troca de token retornou `invalid_client`. Antes da publicação, use um cadastro público compatível com desktop ou um serviço intermediário que proteja eventual segredo.
+MyAnimeList usa o Client ID interno da aplicação e PKCE, sem pedir credenciais de desenvolvedor ao usuário nem embutir Client Secret no pacote. O cadastro atual é do tipo `web` e exige segredo: a troca de token retorna `invalid_client`, e sem segredo no cofre o app recusa o login antes de abrir o navegador. Antes da publicação, crie um cliente do tipo `other` (público, PKCE `plain`, sem segredo) ou use um serviço intermediário que proteja eventual segredo.
 Antes de outra release, resolva a validação do login real. Callback cadastrado:
 `http://localhost:9743/`.
-AniList usa o fluxo implícito para cliente público, callback
-`http://localhost:9742`. Tokens e segredos ficam no cofre de credenciais do
+AniList usa o fluxo implícito para cliente público. A autorização não envia
+`redirect_uri`; o Redirect URL cadastrado no cliente AniList é
+`http://localhost:9742`. O app Discord `1578955469748183052` precisa do Redirect
+`http://127.0.0.1:9744/`, de Public Client habilitado, do nome `AnimeCaos` e da
+arte Rich Presence `logo`. Tokens e segredos ficam no cofre de credenciais do
 sistema operacional; as instalações antigas migram os valores do SQLite para
 esse cofre na primeira execução.
 

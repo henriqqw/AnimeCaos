@@ -84,6 +84,7 @@ cache/
 # -------------------------------
 .claude/
 .playwright-mcp/
+.task-cache/
 
 # -------------------------------
 # Landing (Next.js)
@@ -119,6 +120,9 @@ Thumbs.db
 # -------------------------------
 # Android mobile
 # -------------------------------
+# mobile/ só é versionado na branch android-mobile. Estas regras ficam em todas
+# as branches para que os artefatos locais não apareçam no git status da dev/main
+# depois de trocar de branch.
 mobile/android/.gradle/
 mobile/android/.gradle-user/
 mobile/android/.idea/
@@ -127,6 +131,15 @@ mobile/android/app/build/
 mobile/android/.kotlin/
 mobile/android/local.properties
 mobile/.idea/
+mobile/frontend/node_modules/
+mobile/android/app/libs/*.aar
+mobile/android/app/libs/*-sources.jar
+mobile/artifacts/*
+!mobile/artifacts/.gitkeep
+mobile/native/downloads/
+mobile/native/sources/
+mobile/native/work/
+mobile/native/build/
 
 # Wails source icons are inputs, not generated build artifacts.
 !/build/

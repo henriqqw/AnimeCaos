@@ -8,7 +8,7 @@ As fontes remotas mudam sem aviso. Os parsers têm fixtures locais para formatos
 
 A montagem dos candidatos de pesquisa fica em `internal/catalogsearch` e é chamada por `internal/app.Service.Search`. O host Android, na branch `android-mobile`, reutiliza o mesmo pacote; assim a seleção de provedores, os aliases, a identidade canônica e a paginação seguem um único fluxo.
 
-`internal/media.Validate` e o gateway preservam um `User-Agent` definido pelo provedor e aplicam `Mozilla/5.0 AnimeCaos/3.0` somente quando a stream não define um. Isso é necessário para URLs assinadas que o player do site entrega ao navegador: trocar o User-Agent entre a extração e a requisição da mídia pode fazer a origem responder 403, embora a mesma URL responda 206 no navegador.
+`internal/media.Validate` e o gateway preservam um `User-Agent` definido pelo provedor, ou pelo serviço de mangá nas páginas do leitor, e aplicam `Mozilla/5.0 AnimeCaos/3.0` somente quando a stream não define um. Isso é necessário para URLs assinadas que o player do site entrega ao navegador: trocar o User-Agent entre a extração e a requisição da mídia pode fazer a origem responder 403, embora a mesma URL responda 206 no navegador.
 
 ## AnimeFire
 
@@ -70,6 +70,8 @@ Para páginas JavaScript do player, Selenium WebDriver usa GeckoDriver/Firefox q
 ## Catálogo MangaDex
 
 O cliente `internal/manga.Service` usa `https://api.mangadex.org`. A descoberta faz três consultas limitadas a 20 obras em paralelo: `order[followedCount]=desc` para o ranking, `order[latestUploadedChapter]=desc` para atividade recente e `status[]=ongoing` junto ao ranking para séries em publicação. Outra chamada lê `/manga/tag` e seleciona gêneros; a tela aplica a tag pelo `includedTags[]` usando o ID que a API retornou. Conteúdo erotica/pornographic fica fora da consulta.
+
+Todos os pedidos do serviço ao MangaDex enviam `User-Agent: AnimeCaos (+https://github.com/henriqqw/AnimeCaos)` no lugar do padrão do `netx`. Em 06/12/2026, a borda do MangaDex redirecionava para um desafio anti-bot (`https://mangadex.org/edge/challenge`) os pedidos com User-Agent de navegador, inclusive `Mozilla/5.0 AnimeCaos/3.0`, e recusava com 400 os pedidos sem User-Agent. O Go seguia o redirecionamento e recebia HTML no lugar do JSON, e a descoberta, a busca, os capítulos e o leitor falhavam. O host das capas (`uploads.mangadex.org`) aplica a mesma regra; os nós MangaDex@Home (`*.mangadex.network`), que servem as páginas, aceitaram todos os User-Agents testados. As páginas levam o cabeçalho em `Page.Headers` até o gateway do leitor e até o download em CBZ, para que ele valha também quando o `at-home` devolver outro host. As capas passam por `Service.Image`, que usa o cliente padrão do Go e não se apresenta como navegador. A API só negocia TLS 1.3: o Go atende, mas o `curl` do Git Bash, que usa o Schannel do Windows 10, falha no handshake.
 
 O gate mantém 250 ms entre requisições. O serviço de aplicação cacheia descoberta e filtros por 15 minutos, com dados antigos disponíveis por até seis horas se a fonte falhar. Se uma consulta de prateleira falhar, as demais podem aparecer com aviso; a falha de todas retorna erro recuperável. As capas das prateleiras usam `.256.jpg` e o banner usa `.512.jpg`; imagens permanecem sob demanda.
 

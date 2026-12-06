@@ -2,34 +2,42 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
-### [P2] Interface repetia trabalho e mantinha animações sem fim — corrigido na `dev`
+### [P1] MangaDex bloqueava o User-Agent com cara de navegador — corrigido na v3.1.0
+
+- **Evidência:** em 06/12/2026, a tela de Mangás da v3.0.6 mostrava "Não foi possível carregar o catálogo de descoberta". Com `Mozilla/5.0 AnimeCaos/3.0`, o padrão do `netx`, a API do MangaDex e o host das capas respondiam 302 para `https://mangadex.org/edge/challenge`; o Go seguia o redirecionamento e recebia HTML no lugar do JSON (`invalid character '<'`). Sem User-Agent, a API responde 400.
+- **Impacto:** na v3.0.6, descoberta, busca, categorias, capítulos, leitor e download de mangás paravam de funcionar.
+- **Correção:** o serviço de mangá envia `AnimeCaos (+https://github.com/henriqqw/AnimeCaos)` na API, e as páginas levam o mesmo cabeçalho até o gateway do leitor e o CBZ. O padrão do `netx` continua igual para as fontes de anime, que raspam sites onde se espera um navegador.
+- **Validação:** três testes com uma borda que imita a do MangaDex falham antes da correção e passam depois; `TestLiveMangaDex` passou contra o MangaDex real (PR #27).
+- **Limite:** se outro host adotar a mesma regra, o sintoma é o mesmo: HTML no lugar de JSON, com a mensagem "formato inesperado da fonte".
+
+### [P2] Interface repetia trabalho e mantinha animações sem fim — corrigido na v3.1.0
 
 - **Evidência:** a auditoria do frontend de 06/12/2026 encontrou imagens pedidas de novo a cada montagem (`Image.tsx` sem cache; num teste, quatro pedidos da mesma capa ao voltar à Home), skeleton e indicador de carregamento eternos quando a Home ou o Histórico falhavam e `main.go` sem opções Linux, o que faz o Wails 2.16 forçar o WebKitGTK sem GPU (`HARDWARE_ACCELERATION_POLICY_NEVER`) com `backdrop-filter` no cabeçalho fixo e brilho animado em áreas grandes. O progresso de downloads era publicado a cada 300 ms e duas vezes por bloco do ffmpeg.
 - **Correção:** cache de 96 imagens com requisição compartilhada, estado vazio nas falhas, `data-platform` com regras de CSS só para o Linux e progresso publicado por percentual inteiro.
 - **Limite:** a GPU no Linux continua desligada (DES-20 da especificação de desempenho); as regras de CSS não são exercitadas pelo jsdom e não houve conferência visual no Linux.
 
-### [P1] Cada quadro do MPV renderizava a interface inteira — corrigido na `dev`
+### [P1] Cada quadro do MPV renderizava a interface inteira — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, com um episódio tocando e a interface sem uso, o renderer do WebView2 usou 4,7% de um núcleo e o processo Go 1,6% numa amostra de 60 s. `Controller.read` publicava o estado a cada linha do IPC, e o MPV informa `time-pos` a cada quadro. O `App` guardava cada evento no estado raiz, sem `memo`; num teste, 30 eventos de posição causaram 60 medições de layout das prateleiras.
 - **Impacto:** CPU constante durante toda a reprodução, também com a janela escondida, e maior no WebKitGTK sem GPU.
 - **Correção:** `worthPublishing` publica o estado quando outro campo muda ou quando muda o segundo inteiro da posição; a `PlayerBar` lê o evento de um store próprio; `Rail` só mede o layout quando muda o número de cards.
 - **Limite:** a redução de CPU não foi medida numa reprodução real depois da mudança; os testes contam publicações, renderizações e medições de layout.
 
-### [P1] Firefox headless ficava rodando depois do prazo da consulta — corrigido na `dev`
+### [P1] Firefox headless ficava rodando depois do prazo da consulta — corrigido na v3.1.0
 
 - **Evidência:** `TestSeleniumDeadlineStopsTheWholeBrowserTree` usa o binário de teste como GeckoDriver falso, que inicia um processo filho no papel do Firefox e nunca responde. Com o código anterior, o filho sobreviveu ao prazo da sessão no Windows e no Linux (WSL). `exec.CommandContext` matava só o GeckoDriver; `close` tentava `kill -KILL` ou `taskkill /T` no PID que já tinha morrido, e no Unix não havia grupo de processos.
 - **Impacto:** cada consulta que passava do prazo deixava um Firefox inteiro rodando. A checagem da busca rodava até seis consultas ao mesmo tempo, e AnimesOnlineCC e SushiAnimes recorrem ao navegador quando o HTML não traz o player; a memória se esgotava em poucas buscas.
 - **Correção:** `platform.IsolateProcessTree` e `platform.KillProcessTree` (grupo de processos fora do Windows, `taskkill /T` no Windows), chamados pelo `cmd.Cancel` do GeckoDriver e por `close`. Um semáforo limita o app a um navegador por vez, e o Play deixou de resolver o próximo episódio em segundo plano.
 - **Limite:** o teste usa um GeckoDriver falso; o Firefox real não foi exercitado nesta verificação. O caminho com Chromium (sem Firefox empacotado) já encerrava o navegador junto com o contexto.
 
-### [P1] Atualizações deixavam 2,2 GB por versão no disco — corrigido na `dev`
+### [P1] Atualizações deixavam 2,2 GB por versão no disco — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, `D:\AnimeCaos.previous-20261206-014122` (1.474 MB), `%APPDATA%\AnimeCaos\updates` com o ZIP da 3.0.6 (639 MB) e sete cópias de 80 MB do helper, a mais antiga de outubro. `runHelper` renomeava a instalação para `.previous-<data>` e retornava sem apagá-la; nem o pacote nem a cópia do helper eram removidos.
 - **Impacto:** cada atualização somava o tamanho da instalação mais o do pacote no disco do usuário, e o cache de imagens crescia sem limite.
 - **Correção:** `StartMaintenance` roda dois minutos depois de abrir, depois da janela de rollback do helper, e apaga só o que reconhece como resto: nomes exatos do helper, pasta com `AnimeCaos.exe` ou arquivo ELF, arquivos parados há mais de uma hora em `updates/` e pacotes não mais novos que a versão atual. Uma simulação sobre os arquivos reais desta máquina listou exatamente os 2,6 GB de restos e preservou a instalação, um setup baixado pelo usuário e o log do helper.
 - **Limite:** a v3.0.6 e as anteriores não têm a limpeza; os restos atuais somem na primeira inicialização da versão que a contém.
 
-### [P2] Pacote embutia 59 MB de arte sem uso ou superdimensionada — corrigido na `dev`
+### [P2] Pacote embutia 59 MB de arte sem uso ou superdimensionada — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, o `frontend/dist` tinha 62 MB e o executável Linux 79,0 MB. Só 7 dos 43 PNGs da mascote eram referenciados (um deles só pela prévia local em Three.js); os outros 36 somavam 39 MB. As artes usadas tinham entre 1254 e 1446 px no maior lado, para exibição entre 42 e 180 px, e o vídeo da splash tinha 1200 × 1558 px para exibição de até 520 px de altura.
 - **Impacto:** download, instalação e cada atualização maiores nos três pacotes, e memória de decodificação de cerca de 6 MB por arte exibida.
@@ -44,6 +52,12 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Limite:** o AniList não devolve `state`, então uma página que navegue a janela principal para `http://localhost:9742/#access_token=...` durante os dois minutos do login consegue entregar outro token. O nome da conta conectada aparece na tela Contas. O Redirect URL do cliente AniList (`http://localhost:9742`) foi conferido pelo mantenedor em 05/12/2026; o login com conta real não foi verificado.
 
 Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
+
+### [P2] Smoke do Firefox empacotado estoura o prazo de 12 s no runner Windows — risco conhecido
+
+- **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s. O código do navegador, os scripts de empacotamento e o workflow não mudaram entre esses ensaios.
+- **Impacto:** a release falha sem defeito no código e só sai com `gh run rerun <id> --failed`. No app, o mesmo prazo (`renderedPlayerTimeout`, 12 s) vale para a primeira consulta com o Firefox, e numa máquina lenta essa consulta pode estourar o prazo. Isso não foi medido em máquina de usuário.
+- **Tratamento atual:** só a repetição do job. Aumentar o prazo alonga a espera quando a fonte está mesmo fora do ar, e aquecer o Firefox antes do teste esconderia a partida a frio que ele mede. Qualquer mudança no workflow exige um novo ensaio `-rcN`.
 
 ### [P2] Windows sem Authenticode quando não há certificado configurado — risco conhecido
 
@@ -85,19 +99,19 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 
 ## Achados corrigidos nesta etapa
 
-### [P2] App na bandeja não recebia atualização — corrigido na `dev`
+### [P2] App na bandeja não recebia atualização — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, o processo `D:\AnimeCaos\AnimeCaos.exe` da v3.0.5 rodava desde 04/12, depois da publicação da v3.0.6. `OnBeforeClose` esconde a janela quando há bandeja, `OnSecondInstanceLaunch` só recarrega a interface com a splash e `StartStartupAutoUpdate` rodava apenas no `OnStartup`.
 - **Impacto:** quem fecha pelo X e reabre pelo atalho ou pela bandeja continuava na versão antiga até sair pela bandeja ou reiniciar o Windows, e a splash repetida parecia uma inicialização.
 - **Correção:** `StartReopenAutoUpdate` repete a checagem ao reabrir, com uma execução por vez e intervalo de uma hora depois de uma checagem sem versão nova. Pelo atalho, a splash instala como na inicialização. Pela bandeja, ou com player aberto ou download em andamento, a interface só anuncia a versão e, no Windows, oferece “Reiniciar e atualizar”.
 - **Limite:** a v3.0.6 e as anteriores não têm a correção. Quem estiver numa delas com o app na bandeja só recebe a próxima versão depois de usar “Reiniciar” na bandeja ou sair e abrir de novo. O botão de reinício só aparece no Windows, porque o helper relança `os.Executable()`, que no AppImage aponta para dentro de uma montagem que termina com o processo.
 
-### [P2] Release dependia da cota anônima da API do GitHub — corrigido na `dev`
+### [P2] Release dependia da cota anônima da API do GitHub — corrigido na v3.1.0
 
 - **Evidência:** na primeira tentativa do [workflow `47605523915`](https://github.com/henriqqw/AnimeCaos/actions/runs/47605523915) (tag `v3.0.6`), o job Linux parou às 03:57 UTC em `download-browser-runtime-linux.sh` com `curl: (22) The requested URL returned error: 403`. O script consulta `api.github.com` para conferir o digest fixado do GeckoDriver, e a consulta era anônima. A cota anônima é de 60 pedidos por hora por IP, e os runners hospedados dividem IPs. A `v3.0.6-rc5`, no mesmo commit, tinha passado. O `download-browser-runtime.ps1` do Windows faz a mesma consulta.
 - **Impacto:** a release podia falhar sem defeito no código. Como a tag não pode ser reaproveitada, a saída é repetir os jobs que falharam.
 - **Correção:** os dois scripts enviam o `GITHUB_TOKEN` do job quando ele existe, e o `release.yml` o passa aos dois passos; com ele, vale a cota do repositório. Fora do CI a consulta continua anônima. O `curl` do Linux ganhou `--retry 3`, como os demais downloads do script.
-- **Validação:** sem token, a consulta dos dois scripts devolve o digest fixado; com um token inválido, a API responde 401, o que mostra que o cabeçalho é enviado. O caminho com o token do job só roda no workflow de release; a próxima tag passa pelo ensaio com `-rcN` previsto no `CONTRIBUTING.md`.
+- **Validação:** sem token, a consulta dos dois scripts devolve o digest fixado; com um token inválido, a API responde 401, o que mostra que o cabeçalho é enviado. No workflow de release, a consulta com o token do job passou nos jobs Windows e Linux dos ensaios `v3.1.0-rc1` e `v3.1.0-rc2` e da publicação da `v3.1.0`.
 - **v3.0.6:** publicada pela segunda tentativa do mesmo workflow (`gh run rerun --failed`), que repetiu só o job Linux e a publicação, no commit da tag.
 
 ### [P2] Revisão pré-release da v3.0.6 — corrigido antes da tag

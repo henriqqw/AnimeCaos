@@ -87,8 +87,8 @@ func (g *Gateway) add(u string, h map[string]string, session, ext string) string
 	return g.base + "/media/" + key
 }
 
-func (g *Gateway) RegisterImage(primary string, alternatives []string) (string, func()) {
-	u, release := g.Register(domain.Stream{URL: primary})
+func (g *Gateway) RegisterImage(primary string, alternatives []string, headers map[string]string) (string, func()) {
+	u, release := g.Register(domain.Stream{URL: primary, Headers: headers})
 	key := strings.TrimPrefix(u, g.base+"/media/")
 	g.mu.Lock()
 	t := g.targets[key]

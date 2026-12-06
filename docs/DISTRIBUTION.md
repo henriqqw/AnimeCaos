@@ -347,6 +347,35 @@ pacotes Windows continuam sem Authenticode, como registra
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
 
+## Release v3.1.0 publicada — 06/12/2026
+
+A [v3.1.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.1.0) foi publicada em 06/12/2026 às 04:38
+(horário de Brasília) pela segunda tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271).
+A tag aponta para `7f81694`, o merge da PR #28 na `main`, o mesmo commit
+que a `v3.1.0-rc2` ensaiou. A `v3.1.0-rc1`, no commit anterior (`e73e6bb`),
+também tinha passado; a correção do catálogo de mangás (PR #27) entrou
+depois dela e pediu o segundo ensaio. Foi a primeira publicação com a
+consulta do digest do GeckoDriver autenticada pelo `GITHUB_TOKEN` do job
+(PR #13). O endpoint `/releases/latest` aponta para `v3.1.0`. No segundo
+ensaio e na publicação, o job Windows só passou na repetição: na primeira
+tentativa de cada um, o Firefox empacotado estourou o prazo de 12 s do smoke
+test ([Testes](TESTING.md), [Revisão técnica](CODE_REVIEW.md)).
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.1.0-windows-amd64.zip` | 612.445.748 bytes | `59267d2adffc1d9b470d02a5763295781154927d7e0a2950d7291570530999db` |
+| `AnimeCaos-3.1.0-windows-setup.exe` | 435.964.615 bytes | `52aea79dfcb18aeac2b3906c3f32dc5379cdca0856144f5e544e05ae64c43eb5` |
+| `AnimeCaos-3.1.0-x86_64.AppImage` | 286.210.552 bytes | `05b3b3dce848e0ecadb0409e8161359d016c4c6a2900bd5e8a8b1490ca268efb` |
+
+Os hashes de `SHA256SUMS` conferem com os digests SHA-256 dos três pacotes
+informados pela API do GitHub, e o manifesto tem assinatura Sigstore. Os
+pacotes Windows continuam sem Authenticode, como registra
+`WINDOWS-AUTHENTICODE-STATUS.txt`. Cada pacote ficou 51 a 55 MB menor que
+o da v3.0.6, perto dos 58 MB que o executável perdeu com os assets (PR #18).
+O resto do tamanho é WebView2 fixo, Firefox, MPV e ffmpeg, os itens da fase 2
+em `docs/specs/performance.md`. Instalações v3.0.5 e v3.0.6 recebem a versão
+pelo atualizador.
+
 ## Validação manual ainda exigida
 
 O script Windows testa execução do portátil, confirmação de que o processo

@@ -72,6 +72,26 @@ A primeira versão do patch usava `././lib` (um byte a menos por ocorrência) e 
 
 Pendências: AppImage gerado pelo CI com estas correções; teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Não houve alteração em código Go nesta correção; `go test ./...` não foi executado localmente.
 
+## Provider AnimesFHD (PR #3) — 05/12/2026
+
+Revisão e ajustes da contribuição externa no branch `feat/animesfhd`, que contém o commit do PR, os ajustes e o merge da `dev` (`c9429fd`). Ambiente: Windows 10, Go 1.27.4, `CGO_ENABLED=0`. Os testes Go abaixo rodaram antes e depois do merge da `dev`, com o mesmo resultado.
+
+| Comando | Resultado |
+|---|---|
+| `gofmt -l` (conteúdo normalizado para LF) em `internal/providers/animesfhd.go` e `animesfhd_test.go` | Sem diferenças |
+| `go vet ./internal/providers/` (após o merge, também `./internal/app/`) | Passou |
+| `go test ./internal/providers/ -run AnimesFHD -count=1 -v` | 16 testes passaram; `TestLiveAnimesFHD` pulado sem `ANIMECAOS_LIVE` |
+| `$env:ANIMECAOS_LIVE='1'; go test ./internal/providers/ -run '^TestLiveAnimesFHD$' -count=1 -v` | Passou em 5,49 s: busca `frieren`, 38 episódios e 2 fontes nativas |
+| `$env:TEMP='D:\dev\AnimeCaos\.task-cache\gotmp'; $env:TMP=$env:TEMP; go test ./internal/... -count=1` | Todos os pacotes passaram. Com `TEMP=C:\Windows\TEMP`, `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`) falha com `Access is denied` neste ambiente, também num worktree limpo de `origin/main` (`ff5fbc3`); não é efeito desta mudança |
+| `wsl -d Ubuntu -- bash -lc 'cd <worktree>; CGO_ENABLED=1 go test -race -count=1 ./internal/providers/'` (Go 1.26.8 no WSL) | Passou, sem corrida detectada na busca concorrente de versões |
+
+Checagens na API pública com `curl`, também em 05/12/2026:
+
+- `GET /api/series?pagination=1&page=1&per_page=2&q=frieren` respondeu 200 com resultados usando o User-Agent `Mozilla/5.0 AnimeCaos/3.0`, com e sem `Referer`.
+- Na fonte `s4` legendada do filme das fixtures (`/api/episodes/1049086484300956`), o HLS é uma playlist de mídia sem faixa de legenda (`#EXT-X-MEDIA`) e o `subtitle_url` respondeu 404 com "Legenda indisponível para esta fonte.".
+
+Não validado localmente: reprodução no MPV (`TestLiveProviderPlayerMPVE2E` com `ANIMECAOS_LIVE_PROVIDER=animesfhd`), `go test -race` dos demais pacotes e `go test ./...` na raiz, que exige `frontend/dist` (o CI do PR executa os dois), e testes de interface, porque o frontend não mudou.
+
 ## Correção da troca da instalação no Windows — v3.0.5
 
 Evidência da tentativa real em 21/10/2026 às 21:09:28: o log do helper registrou

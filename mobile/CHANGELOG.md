@@ -1,5 +1,12 @@
 # Changelog Android
 
+## 05/12/2026 — contrato AniList compartilhado
+
+- O login AniList do core compartilhado deixou de enviar `redirect_uri` e `state`, que o AniList recusa com `unsupported_grant_type` (issue #4 do desktop). A página do retorno local fornece o `state` da tentativa.
+- O core compartilhado passou a usar o app Discord `1578955469748183052`; o login Discord Android depende da mesma configuração do Developer Portal. Login real no Android não foi testado.
+- O teste do Engine segue o novo contrato; `go test`, `go vet` e `go test -race` do `mobile/core` passaram. Gradle, AAR e APK não foram regenerados.
+- Detalhes em [`docs/TESTING.md`](docs/TESTING.md).
+
 ## 05/12/2026 — branch `android-mobile` e primeiro commit da área
 
 - O código desta pasta, que até então só existia no working tree da `codex/android-mobile`, foi commitado na branch `android-mobile` (`dev` + `mobile/`). As adaptações do core Go para Android (`internal/store`, `internal/securestore`, `internal/integrations`) entraram na `dev`, de onde chegam aqui por merge.

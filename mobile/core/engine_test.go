@@ -183,7 +183,6 @@ func TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures(t *te
 	defer e.Close()
 	_ = nextEvent(t, e, time.Second)
 	e.accounts.AniListListenAddr = listenAddress
-	e.accounts.AniListRedirectURI = redirect
 	e.metadata.URL = profileServer.URL
 	e.metadata.Client.HTTP = profileServer.Client()
 
@@ -216,28 +215,15 @@ func TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures(t *te
 					return
 				}
 				authorize, parseErr := url.Parse(request.URL)
-				if parseErr != nil || authorize.Query().Get("client_id") == "" {
-					callbackResult <- errors.New("invalid authorization URL")
+				if parseErr != nil || authorize.Query().Get("client_id") == "" || authorize.Query().Has("redirect_uri") || authorize.Query().Has("state") {
+					callbackResult <- fmt.Errorf("URL de autorização AniList fora do contrato: %s", request.URL)
 					return
 				}
 				if !e.CompleteExternalOpen(request.ID, "") {
 					callbackResult <- errors.New("external open completion rejected")
 					return
 				}
-				go func(state string) {
-					response, requestErr := http.PostForm(redirect+"/token", url.Values{"state": {state}, "access_token": {"fixture-access-token"}})
-					if requestErr != nil {
-						callbackResult <- requestErr
-						return
-					}
-					io.Copy(io.Discard, response.Body)
-					response.Body.Close()
-					if response.StatusCode != http.StatusNoContent {
-						callbackResult <- fmt.Errorf("AniList callback HTTP status %d", response.StatusCode)
-						return
-					}
-					callbackResult <- nil
-				}(authorize.Query().Get("state"))
+				go func() { callbackResult <- completeAniListCallbackFixture(redirect) }()
 				continue
 			}
 			if event.Name != "credentials.request" {
@@ -290,6 +276,37 @@ func TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures(t *te
 	if storedCredentials["oauth:anilist"] == "" {
 		t.Fatal("token não foi persistido pelo broker nativo de fixture")
 	}
+}
+
+// completeAniListCallbackFixture reproduz o navegador que volta do AniList: lê
+// a página do retorno local, que embute o state desta tentativa, e envia o
+// POST /token que o script da página faria.
+func completeAniListCallbackFixture(callback string) error {
+	page, err := http.Get(callback + "/")
+	if err != nil {
+		return err
+	}
+	body, err := io.ReadAll(page.Body)
+	page.Body.Close()
+	if err != nil {
+		return err
+	}
+	_, script, found := strings.Cut(string(body), "const s=")
+	encoded, _, terminated := strings.Cut(script, ";")
+	var state string
+	if !found || !terminated || json.Unmarshal([]byte(encoded), &state) != nil || state == "" {
+		return errors.New("página de retorno AniList sem o state da tentativa")
+	}
+	response, err := http.PostForm(callback+"/token", url.Values{"state": {state}, "access_token": {"fixture-access-token"}})
+	if err != nil {
+		return err
+	}
+	io.Copy(io.Discard, response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("AniList callback HTTP status %d", response.StatusCode)
+	}
+	return nil
 }
 
 func TestCatalogDiscoverUsesSharedMetadataAndReturnsMappedAnime(t *testing.T) {

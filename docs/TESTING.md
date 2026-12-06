@@ -4,6 +4,21 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Prazo do teste de fumaça do Firefox empacotado — 06/12/2026
+
+Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows parou em `TestBundledFirefoxDynamicPlayerFixture` com `context deadline exceeded` (seção "Ensaios `v3.1.0-rc1` e `v3.1.0-rc2` e publicação"). A sessão Selenium aplicava 12 s por conta própria, e os 18 s que o teste dava nunca chegavam a valer. Correção na PR #33.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/providers/ -run TestSeleniumSessionKeepsTheCallerDeadline` antes da correção | Falhou: prazo da sessão em 12 s, contra 1 h dado por quem chamou. |
+| O mesmo teste depois da correção | Passou. |
+| `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget`, com o prazo do app reduzido a 500 ms | Passou em 0,7 s. Com o prazo retirado de `renderedPlayerURLs` de propósito, falhou: o navegador ficou 10,2 s, até o prazo de quem chamou. |
+| `ANIMECAOS_BROWSER_TEST=1`, com o Firefox 157.0.1 e o GeckoDriver 0.37.1 de `D:\AnimeCaos\bin`: `go test ./internal/providers -run '^TestBundledFirefoxDynamicPlayerFixture$' -count=1 -v` (Windows) | Passou duas vezes, em 3,9 s e 3,5 s; o log mostra o tempo ao lado dos 12 s do app. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: o teste de fumaça no runner Windows com a correção. Ele só roda no workflow de release, e o próximo ensaio `-rc` é a primeira chance.
+
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 
 Relato: na v3.0.6 instalada, a tela de Mangás mostrava "Não foi possível carregar o catálogo de descoberta". Correção na PR #27.

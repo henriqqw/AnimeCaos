@@ -19,6 +19,7 @@ Este diretório descreve o aplicativo Go/Wails desktop que está na raiz do repo
 | Requisitos e evidência do login OAuth das contas | [Especificação de login OAuth](specs/oauth-account-login.md) |
 | Testar uma alteração ou entender o que ainda falta | [Testes](TESTING.md) e [matriz de migração](GO_MIGRATION_MATRIX.md) |
 | Executar ou distribuir localmente | [Desenvolvimento e operação](OPERATIONS.md) e [distribuição](DISTRIBUTION.md) |
+| O que cada versão publicada mudou | [Notas de release](release-notes/) e [changelog](../CHANGELOG.md) |
 | Identidade visual, componentes e comportamento responsivo | [System design](SYSTEM_DESIGN.md) |
 | Problemas conhecidos e revisão técnica | [Code review](CODE_REVIEW.md) |
 | Branches, commits, PRs, issues e releases | [Como contribuir](../CONTRIBUTING.md) |
@@ -53,5 +54,7 @@ Na refatoração de Configurações de 20/10/2026, os cartões foram substituíd
 Na rodada por provedor mais recente, o MPV confirmou SushiAnimes (Hunter x Hunter 1999 E1), AnimesOnlineCC (Naruto Shippuden E1 e Hunter x Hunter 2011 E2) e Otakulogia (Hunter x Hunter 2011 E1), com H.264/AAC, dimensões, avanço e seek. A página AnimesOnlineCC de Hunter E1 ainda não fornece rendition; a busca agregada aprovou E1 pela Otakulogia. Uma consulta literal `Hunter x Hunter 2011` passou a usar expansão segura do ano e retornou a edição certa sem misturar a de 1999. AnimeFire segue fora da validação positiva desta rodada por instabilidade/404 do servidor remoto.
 
 A [v3.0.4](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.4) foi publicada em 21/10/2026 pelo workflow `39693016202`, depois de testes e smokes Windows/AppImage. Ela oculta os consoles de subprocessos como `ffprobe.exe` e aplica o visual com chibi ao aviso de fallback da Home. A investigação posterior confirmou que o ZIP v3.0.4 era baixado e validado, mas o Windows recusava renomear a pasta instalada por estar em uso. O log não identificou o PID; o WebView2 empacotado é o candidato mais provável, pois o smoke Windows o encerra antes da troca. A [v3.0.5](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.5) aguarda os processos da instalação e encerra somente o WebView2 empacotado. Instalações até a v3.0.4 precisam executar o [setup v3.0.5](https://github.com/henriqqw/AnimeCaos/releases/download/v3.0.5/AnimeCaos-3.0.5-windows-setup.exe) manualmente uma vez. Os pacotes e hashes estão em [Distribuição](DISTRIBUTION.md).
+
+A [v3.0.6](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.6) foi publicada em 06/12/2026 pelo workflow `47605523915`. Ela corrige a janela vazia do AppImage, limita a 4 s a tradução dos destaques da Home, conserta os logins de AniList, MyAnimeList e Discord e acrescenta a fonte AnimesFHD. As notas estão em [release-notes/v3.0.6.md](release-notes/v3.0.6.md), e os pacotes e hashes, em [Distribuição](DISTRIBUTION.md).
 
 Quando uma alteração mudar o comportamento, atualize o capítulo correspondente e o [mapa do código](CODE_MAP.md) no mesmo conjunto de mudanças. Leia as [instruções do projeto](../AGENTS.md) antes de começar.

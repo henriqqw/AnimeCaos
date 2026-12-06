@@ -51,6 +51,14 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 
 ## Achados corrigidos nesta etapa
 
+### [P2] Release dependia da cota anônima da API do GitHub — corrigido na `dev`
+
+- **Evidência:** na primeira tentativa do [workflow `47605523915`](https://github.com/henriqqw/AnimeCaos/actions/runs/47605523915) (tag `v3.0.6`), o job Linux parou às 03:57 UTC em `download-browser-runtime-linux.sh` com `curl: (22) The requested URL returned error: 403`. O script consulta `api.github.com` para conferir o digest fixado do GeckoDriver, e a consulta era anônima. A cota anônima é de 60 pedidos por hora por IP, e os runners hospedados dividem IPs. A `v3.0.6-rc5`, no mesmo commit, tinha passado. O `download-browser-runtime.ps1` do Windows faz a mesma consulta.
+- **Impacto:** a release podia falhar sem defeito no código. Como a tag não pode ser reaproveitada, a saída é repetir os jobs que falharam.
+- **Correção:** os dois scripts enviam o `GITHUB_TOKEN` do job quando ele existe, e o `release.yml` o passa aos dois passos; com ele, vale a cota do repositório. Fora do CI a consulta continua anônima. O `curl` do Linux ganhou `--retry 3`, como os demais downloads do script.
+- **Validação:** sem token, a consulta dos dois scripts devolve o digest fixado; com um token inválido, a API responde 401, o que mostra que o cabeçalho é enviado. O caminho com o token do job só roda no workflow de release; a próxima tag passa pelo ensaio com `-rcN` previsto no `CONTRIBUTING.md`.
+- **v3.0.6:** publicada pela segunda tentativa do mesmo workflow (`gh run rerun --failed`), que repetiu só o job Linux e a publicação, no commit da tag.
+
 ### [P2] Revisão pré-release da v3.0.6 — corrigido antes da tag
 
 - **Escopo:** o código que muda desde a v3.0.5 (AnimesFHD, contas, core por plataforma, AppImage, splash e pipeline de release), revisado em três frentes paralelas, além de `go vet`, `go test`, race e testes de frontend em toda a base.

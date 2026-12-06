@@ -2,6 +2,13 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] Firefox headless ficava rodando depois do prazo da consulta — corrigido na `dev`
+
+- **Evidência:** `TestSeleniumDeadlineStopsTheWholeBrowserTree` usa o binário de teste como GeckoDriver falso, que inicia um processo filho no papel do Firefox e nunca responde. Com o código anterior, o filho sobreviveu ao prazo da sessão no Windows e no Linux (WSL). `exec.CommandContext` matava só o GeckoDriver; `close` tentava `kill -KILL` ou `taskkill /T` no PID que já tinha morrido, e no Unix não havia grupo de processos.
+- **Impacto:** cada consulta que passava do prazo deixava um Firefox inteiro rodando. A checagem da busca rodava até seis consultas ao mesmo tempo, e AnimesOnlineCC e SushiAnimes recorrem ao navegador quando o HTML não traz o player; a memória se esgotava em poucas buscas.
+- **Correção:** `platform.IsolateProcessTree` e `platform.KillProcessTree` (grupo de processos fora do Windows, `taskkill /T` no Windows), chamados pelo `cmd.Cancel` do GeckoDriver e por `close`. Um semáforo limita o app a um navegador por vez, e o Play deixou de resolver o próximo episódio em segundo plano.
+- **Limite:** o teste usa um GeckoDriver falso; o Firefox real não foi exercitado nesta verificação. O caminho com Chromium (sem Firefox empacotado) já encerrava o navegador junto com o contexto.
+
 ### [P1] Atualizações deixavam 2,2 GB por versão no disco — corrigido na `dev`
 
 - **Evidência:** em 06/12/2026, `D:\AnimeCaos.previous-20261206-014122` (1.474 MB), `%APPDATA%\AnimeCaos\updates` com o ZIP da 3.0.6 (639 MB) e sete cópias de 80 MB do helper, a mais antiga de outubro. `runHelper` renomeava a instalação para `.previous-<data>` e retornava sem apagá-la; nem o pacote nem a cópia do helper eram removidos.

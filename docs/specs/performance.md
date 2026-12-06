@@ -44,7 +44,7 @@ Três auditorias, de frontend, backend e empacotamento, leram o código com refe
 - **DES-5 — Navegador headless.** No máximo uma sessão de GeckoDriver e Firefox por vez no app. Prazo, cancelamento e fim da sessão encerram a árvore inteira, Firefox incluído.
 - **DES-6 — Sem trabalho descartado.** O Play não resolve o próximo episódio em segundo plano.
 - **DES-7 — MPV.** Cache limitado a 64 MiB adiante e 16 MiB atrás, com `--hwdec=auto-safe`, que volta para software quando a decodificação por hardware não serve.
-- **DES-8 — Checagem de disponibilidade.** Reaproveita o `Details` em cache do catálogo, e o FFprobe lê no máximo o necessário para identificar áudio e vídeo.
+- **DES-8 — Checagem de disponibilidade.** A checagem lê a lista de episódios pelo cache do catálogo (30 minutos), pedindo só a fonte verificada, e abrir o título depois reaproveita essa leitura. O FFprobe mantém os limites padrão de leitura: um limite menor poderia esconder episódios cuja trilha de áudio aparece tarde no arquivo.
 
 ### CPU e responsividade
 
@@ -82,5 +82,9 @@ Cada requisito tem um teste automatizado que falha antes da correção, exceto o
 | DES-2 | `TestRemoveUpdateLeftoversDeletesOnlyOwnBackupsAndOldPackages`, `TestRemoveUpdateLeftoversHandlesAppImageBackups` | Implementado (PR #20) |
 | DES-3 | `TestDownloadReportsProgressOncePerPercent`, `TestUpdateHelperReplacesAppImage`, `TestUpdateHelperRejectsPackageThatIsNotAnAppImage` | Implementado (PR #20) |
 | DES-4 | `TestPruneImageCacheRemovesLeastRecentlyUsedFirst`, `TestImageCacheHitRefreshesUseTime` | Implementado (PR #20) |
-| DES-5 a DES-15 | Definidos nas PRs de implementação | Pendente |
+| DES-5 | `TestSeleniumDeadlineStopsTheWholeBrowserTree`, `TestBrowserSessionsRunOneAtATime` | Implementado (PR #21) |
+| DES-6 | `TestPlayDoesNotResolveTheNextEpisodeInTheBackground` | Implementado (PR #21) |
+| DES-7 | `TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding` | Implementado (PR #21) |
+| DES-8 | `TestSearchAvailabilityFillsTheDetailsCache` | Implementado (PR #21) |
+| DES-9 a DES-15 | Definidos nas PRs de implementação | Pendente |
 | DES-16 a DES-20 | Ensaio com tag | Fase 2 |

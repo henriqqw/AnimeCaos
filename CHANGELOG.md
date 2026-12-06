@@ -1,5 +1,12 @@
 # Changelog
 
+## Desempenho: navegador headless, MPV e trabalho descartado (06/12/2026)
+
+- **Firefox órfão:** quando uma consulta do player renderizado passava do prazo, `exec.CommandContext` encerrava só o GeckoDriver e o Firefox continuava rodando, sem pai. Buscas seguidas empilhavam navegadores inteiros na memória, o caso mais provável do relato de máquina travando no Linux. O GeckoDriver agora roda num grupo de processos próprio fora do Windows, e prazo, cancelamento e fim da sessão encerram a árvore inteira enquanto o driver ainda está vivo. Só um navegador roda por vez no app; a checagem da busca abria até seis.
+- **Trabalho descartado:** o Play resolvia o próximo episódio em segundo plano e jogava o resultado fora, porque nada guardava cache dele. Saiu; o autoplay resolve o episódio seguinte quando ele começa.
+- **MPV:** cache de rede limitado a 64 MiB adiante e 16 MiB atrás (os padrões do mpv são 150 e 50 MiB) e `--hwdec=auto-safe`, que usa decodificação por hardware só por métodos seguros. Durante um episódio o MPV usava 392 MB nesta máquina.
+- **Checagem da busca:** a lista de episódios passa pelo cache de detalhes do catálogo, então abrir o título depois da busca reaproveita a leitura.
+
 ## Desempenho: restos de atualização e cache de imagens (06/12/2026)
 
 - **Sintoma:** cada atualização deixava a instalação anterior renomeada para `<pasta>.previous-<data>`, o pacote baixado e uma cópia de 80 MB do helper, e nada apagava esses arquivos. Na máquina usada nos testes eram 2,6 GB: `D:\AnimeCaos.previous-20261206-014122` com 1.474 MB, o ZIP da 3.0.6 com 639 MB e seis cópias do helper de outubro. O cache de imagens estava em 205 MB, sem limite.

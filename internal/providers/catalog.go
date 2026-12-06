@@ -762,11 +762,13 @@ func (c *Catalog) Details(ctx context.Context, a domain.Anime) (domain.Detail, e
 	}
 	var d domain.Detail
 	key := "detail:" + a.Key()
-	if ok, stale := c.Store.CacheGet(key, &d); ok && !stale {
-		return annotate(d, original), nil
+	if c.Store != nil {
+		if ok, stale := c.Store.CacheGet(key, &d); ok && !stale {
+			return annotate(d, original), nil
+		}
 	}
 	d, e = p.Details(ctx, a)
-	if e == nil {
+	if e == nil && c.Store != nil {
 		c.Store.CachePut(key, d, 30*time.Minute, 24*time.Hour)
 	}
 	return annotate(d, original), e

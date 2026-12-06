@@ -27,6 +27,7 @@ Esta página lista integrações chamadas pelo backend. O app não mantém proxy
 ## MangaDex
 
 - API base `https://api.mangadex.org`; arquivos de capa em `https://uploads.mangadex.org/covers`.
+- Os pedidos à API, às páginas e ao download enviam `User-Agent: AnimeCaos (+https://github.com/henriqqw/AnimeCaos)`. A borda do MangaDex manda User-Agent de navegador para um desafio anti-bot e recusa pedido sem User-Agent; o histórico está em [Rede e provedores](NETWORK_AND_PROVIDERS.md).
 - A política oficial exige crédito à plataforma e aos grupos de tradução, atendimento a pedidos de remoção de grupos e proíbe anúncios ou serviços pagos no aplicativo que consome a API.
 - Pesquisa de título consulta inicialmente tradução `pt-br`; em seguida tenta busca sem filtro de idioma se não encontrou itens.
 - A página de descoberta combina o ranking `followedCount`, a ordenação `latestUploadedChapter`, o status `ongoing` e as tags do grupo `genre`. Os nomes das categorias são apresentados em português quando há tradução local e os filtros enviam o ID oficial da tag.

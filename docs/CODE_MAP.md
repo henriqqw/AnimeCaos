@@ -87,6 +87,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `history_cover_test.go` | Aliases legados e persistência de capa recuperada |
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
+| `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
 | `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
@@ -149,12 +150,12 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/store/migrate.go` | Importação de JSON/cache da instalação antiga |
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
-| `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ |
-| `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in |
+| `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ; User-Agent próprio em todos os pedidos, levado pelas páginas (`Page.Headers`) ao gateway e ao CBZ |
+| `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in; descoberta e download atrás de uma borda que imita o desafio anti-bot do MangaDex |
 | `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador; progresso publicado uma vez por percentual (`directProgress`, `hlsProgress`) |
 | `internal/downloads/library.go` | Biblioteca local, descoberta e exclusão de arquivo |
 | `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active`; frequência do progresso de downloads diretos e HLS |
-| `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS |
+| `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS; `RegisterImage` recebe os cabeçalhos da origem das páginas de mangá |
 | `internal/media/hls.go` | Reconhecimento e manipulação HLS |
 | `internal/media/probe.go` | Leitura de codecs, dimensões, bitrate e duração com FFprobe opcional; configuração por `ANIMECAOS_FFPROBE_PATH` |
 | `internal/media/probe_test.go` | Parser de saída do FFprobe e rejeição de mídia sem faixas de áudio/vídeo válidas |

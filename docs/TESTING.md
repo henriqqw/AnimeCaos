@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Eventos do player e renderização — 06/12/2026
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `TestPlayerPublishesPositionOncePerSecondAndEveryOtherChange` (10 s de `time-pos` a 24 quadros por segundo, pausa, resposta de comando e fim do arquivo) | Passou com no máximo 13 publicações, terminando na pausa e no fim do arquivo. Contra o código anterior, falhou com 243 publicações. |
+| Vitest "atualiza só a barra do player quando muda a posição do vídeo" | Passou sem nenhuma medição de layout em 30 eventos de posição, com a barra mostrando `0:30`. Contra o código anterior, falhou com 60 leituras de `scrollWidth`. |
+| Vitest "não mede de novo as prateleiras a cada tecla na busca do cabeçalho" | Passou; contra o código anterior falhou com 12 leituras de `scrollWidth` em 4 teclas. |
+| Frontend numa cópia Linux: `npm exec -- tsc --noEmit` e `npm test -- --run` | `tsc` sem diagnósticos; Vitest 43/43. |
+| `go vet ./...` e `go test ./...` (Windows); `go test -race ./...` (WSL Ubuntu, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: a CPU de uma reprodução real depois da mudança.
+
 ## Navegador headless, MPV e trabalho descartado — 06/12/2026
 
 | Comando ou verificação | Resultado |

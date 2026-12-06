@@ -1,6 +1,7 @@
 import Image from "./Image";
 import { createPortal } from "react-dom";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Children, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createStore, type Store } from "./store";
 import { api, desktop, on, op, type StartupUpdateStatus } from "./api";
 import {
   key,
@@ -284,7 +285,6 @@ export default function App() {
     [error, setError] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [library, setLibrary] = useState<Anime[]>([]),
-    [player, setPlayer] = useState<PlayerEvent>(),
     [queue, setQueue] = useState<Download[]>([]),
     [queueLoaded, setQueueLoaded] = useState(false),
     [panel, setPanel] = useState(false);
@@ -296,6 +296,10 @@ export default function App() {
     ? { state: "checking", percent: 0, version: "", done: false }
     : { state: "ready", percent: 100, version: "", done: true });
   const [restartable, setRestartable] = useState(false);
+  // Player events arrive about once per second during playback. Only PlayerBar
+  // reads the whole event; the App re-renders only when playback starts or stops.
+  const [playerStore] = useState(() => createStore<PlayerEvent | undefined>(undefined));
+  const playerPlaying = useSyncExternalStore(playerStore.subscribe, () => playerStore.get()?.state.playing ?? false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
   const [startupAssets, setStartupAssets] = useState<StartupAssets>({ mascot: false, wordmark: false });
   const [startupSplashArtEntranceComplete, setStartupSplashArtEntranceComplete] = useState(false);
@@ -374,7 +378,7 @@ export default function App() {
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
     queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
-    player?.state.playing && "O episódio aberto será fechado.",
+    playerPlaying && "O episódio aberto será fechado.",
   ].filter(Boolean).join(" ");
   const restartForUpdate = () => {
     Promise.resolve(desktop().RestartApp()).catch(report);
@@ -485,7 +489,7 @@ export default function App() {
     api.Downloads().then((items) => { setQueue(items); setQueueLoaded(true); }).catch((e) => { report(e); setQueueLoaded(true); });
     const off = [
       on<PlayerEvent | null>("player", (e) => {
-        setPlayer(e || undefined);
+        playerStore.set(e || undefined);
         if (e?.state.error) report(e.state.error);
       }),
       on<string>("error", report),
@@ -780,72 +784,7 @@ export default function App() {
           <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} />
         </section>
       )}
-      {player && (
-        <footer className="player">
-          <div>
-            <strong>{player.anime.title}</strong>
-            <small>
-              Temporada {player.episode.season} · Episódio{" "}
-              {player.episode.number}
-            </small>
-          </div>
-          <button
-            disabled={player.anime.provider === "local"}
-            onClick={() => run(() => api.Adjacent(-1))}
-            aria-label="Episódio anterior"
-          >
-            ⏮
-          </button>
-          <button disabled={!player.state.playing} onClick={() => run(() => api.PlayerCommand("pause", 0))}>
-            {player.state.playing
-              ? player.state.paused ? "Retomar" : "Pausar"
-              : player.state.eof ? "Concluído" : "Encerrado"}
-          </button>
-          <button
-            disabled={player.anime.provider === "local"}
-            onClick={() => run(() => api.Adjacent(1))}
-            aria-label="Próximo episódio"
-          >
-            ⏭
-          </button>
-          <span>{time(player.state.position)}</span>
-          <input
-            aria-label="Posição do vídeo"
-            type="range"
-            min="0"
-            max={player.state.duration || 1}
-            value={player.state.position}
-            onChange={(e) =>
-              run(() => api.PlayerCommand("seek", +e.target.value))
-            }
-          />
-          <span>{time(player.state.duration)}</span>
-          <label>
-            Volume
-            <input
-              aria-label="Volume"
-              type="range"
-              min="0"
-              max="100"
-              defaultValue="100"
-              onChange={(e) =>
-                run(() => api.PlayerCommand("volume", +e.target.value))
-              }
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={settings.autoplay}
-              onChange={(e) => updateSettings({ autoplay: e.target.checked })}
-            />{" "}
-            Autoplay
-          </label>
-          <button onClick={() => run(() => api.PlayerCommand("stop", 0))}>
-            Fechar vídeo
-          </button>
-        </footer>
-      )}
+      <PlayerBar store={playerStore} run={run} autoplay={settings.autoplay} onAutoplayChange={(autoplay) => updateSettings({ autoplay })} />
       </div>
       {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
     </>
@@ -899,9 +838,85 @@ function Cards({ items, open, layout = "grid", label = "Animes", showAvailabilit
     </div>
   );
 }
+function PlayerBar({ store, run, autoplay, onAutoplayChange }: {
+  store: Store<PlayerEvent | undefined>;
+  run: (action: () => Promise<unknown>) => unknown;
+  autoplay: boolean;
+  onAutoplayChange: (autoplay: boolean) => void;
+}) {
+  const player = useSyncExternalStore(store.subscribe, store.get);
+  if (!player) return null;
+  return (
+    <footer className="player">
+      <div>
+        <strong>{player.anime.title}</strong>
+        <small>
+          Temporada {player.episode.season} · Episódio{" "}
+          {player.episode.number}
+        </small>
+      </div>
+      <button
+        disabled={player.anime.provider === "local"}
+        onClick={() => run(() => api.Adjacent(-1))}
+        aria-label="Episódio anterior"
+      >
+        ⏮
+      </button>
+      <button disabled={!player.state.playing} onClick={() => run(() => api.PlayerCommand("pause", 0))}>
+        {player.state.playing
+          ? player.state.paused ? "Retomar" : "Pausar"
+          : player.state.eof ? "Concluído" : "Encerrado"}
+      </button>
+      <button
+        disabled={player.anime.provider === "local"}
+        onClick={() => run(() => api.Adjacent(1))}
+        aria-label="Próximo episódio"
+      >
+        ⏭
+      </button>
+      <span>{time(player.state.position)}</span>
+      <input
+        aria-label="Posição do vídeo"
+        type="range"
+        min="0"
+        max={player.state.duration || 1}
+        value={player.state.position}
+        onChange={(e) =>
+          run(() => api.PlayerCommand("seek", +e.target.value))
+        }
+      />
+      <span>{time(player.state.duration)}</span>
+      <label>
+        Volume
+        <input
+          aria-label="Volume"
+          type="range"
+          min="0"
+          max="100"
+          defaultValue="100"
+          onChange={(e) =>
+            run(() => api.PlayerCommand("volume", +e.target.value))
+          }
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={autoplay}
+          onChange={(e) => onAutoplayChange(e.target.checked)}
+        />{" "}
+        Autoplay
+      </label>
+      <button onClick={() => run(() => api.PlayerCommand("stop", 0))}>
+        Fechar vídeo
+      </button>
+    </footer>
+  );
+}
 function Rail({ children, label }: { children: ReactNode; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const cardCount = Children.count(children);
   const sync = () => {
     const node = ref.current;
     if (!node) return;
@@ -919,7 +934,10 @@ function Rail({ children, label }: { children: ReactNode; label: string }) {
     const observer = new ResizeObserver(sync);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [children]);
+    // Card widths are fixed in CSS, so only the number of cards changes the
+    // scroll width; `children` is a new array on every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardCount]);
   const move = (direction: -1 | 1) => ref.current?.scrollBy({ left: direction * Math.max(260, ref.current.clientWidth * .8), behavior: "smooth" });
   return (
     <div className="carousel" role="region" aria-label={label}>

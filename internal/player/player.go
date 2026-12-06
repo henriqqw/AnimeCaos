@@ -228,9 +228,25 @@ func (c *Controller) start(parent context.Context, url, mode, path string, start
 	}()
 	return nil
 }
+
+// worthPublishing reports whether next differs from the last published state
+// in something the interface shows. mpv reports time-pos about once per frame,
+// and the interface shows whole seconds, so a position change counts only when
+// the whole second changes; any other field counts on every change.
+func worthPublishing(last, next State, published bool) bool {
+	if !published {
+		return true
+	}
+	lastSecond, nextSecond := math.Floor(last.Position), math.Floor(next.Position)
+	last.Position, next.Position = 0, 0
+	return last != next || lastSecond != nextSecond
+}
+
 func (c *Controller) read(conn net.Conn, session string, started time.Time) {
 	defer conn.Close()
 	scanner := bufio.NewScanner(conn)
+	var last State
+	published := false
 	for scanner.Scan() {
 		var ev struct {
 			Event  string          `json:"event"`
@@ -272,6 +288,9 @@ func (c *Controller) read(conn net.Conn, session string, started time.Time) {
 		}
 		s := c.state
 		c.mu.Unlock()
-		c.emit(s)
+		if worthPublishing(last, s, published) {
+			last, published = s, true
+			c.emit(s)
+		}
 	}
 }

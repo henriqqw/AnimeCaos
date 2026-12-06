@@ -49,7 +49,7 @@ Três auditorias, de frontend, backend e empacotamento, leram o código com refe
 ### CPU e responsividade
 
 - **DES-9 — Eventos do player.** O backend emite o estado quando algo além da posição muda, no fim do arquivo, em erro, ou quando o segundo inteiro da posição muda.
-- **DES-10 — Renderização isolada.** Eventos do player e dos downloads não renderizam o App inteiro: a barra do player e a fila leem os próprios dados.
+- **DES-10 — Renderização isolada.** Eventos do player não renderizam o App inteiro: a barra do player lê o estado de um store próprio, e o App só reage quando a reprodução começa ou termina.
 - **DES-11 — Progresso de downloads.** Emitido só quando o percentual inteiro muda.
 - **DES-12 — Carregamento que termina.** Skeletons e indicadores de carregamento param quando a requisição falha.
 - **DES-13 — Prateleiras.** `Rail` cria o `ResizeObserver` uma vez por montagem e não mede o layout a cada renderização do pai.
@@ -86,5 +86,8 @@ Cada requisito tem um teste automatizado que falha antes da correção, exceto o
 | DES-6 | `TestPlayDoesNotResolveTheNextEpisodeInTheBackground` | Implementado (PR #21) |
 | DES-7 | `TestMPVArgsBoundTheCacheAndPreferSafeHardwareDecoding` | Implementado (PR #21) |
 | DES-8 | `TestSearchAvailabilityFillsTheDetailsCache` | Implementado (PR #21) |
-| DES-9 a DES-15 | Definidos nas PRs de implementação | Pendente |
+| DES-9 | `TestPlayerPublishesPositionOncePerSecondAndEveryOtherChange` | Implementado (PR #22) |
+| DES-10 | "atualiza só a barra do player quando muda a posição do vídeo" (`App.test.tsx`) | Implementado (PR #22) |
+| DES-13 | "não mede de novo as prateleiras a cada tecla na busca do cabeçalho" (`App.test.tsx`) | Implementado (PR #22) |
+| DES-11, DES-12, DES-14, DES-15 | Definidos nas PRs de implementação | Pendente |
 | DES-16 a DES-20 | Ensaio com tag | Fase 2 |

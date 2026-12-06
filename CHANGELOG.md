@@ -1,5 +1,11 @@
 # Changelog
 
+## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
+
+- Downloads de episódios em HLS paravam em 99% e falhavam com `FFmpeg: … Error during demuxing: I/O error`. O FFmpeg já tinha gravado o episódio inteiro, mas terminava com erro, e a fila apagava o arquivo.
+- O gateway entregava a playlist ao FFmpeg sem `Content-Length`, em blocos. O FFmpeg 9.0.2 empacotado no Windows trata o fechamento da conexão depois do último bloco como erro de E/S e só o informa no fim do download. O gateway agora declara o tamanho da playlist. O AppImage usa o FFmpeg 6.1.1, que não tem esse comportamento.
+- Um teste de ponta a ponta baixa um episódio HLS gerado pela fila e pelo gateway; o workflow de release passa a rodá-lo com o FFmpeg empacotado no Windows e no Linux (PR #34). Comandos e resultados em `docs/TESTING.md`.
+
 ## CI: prazo do teste de fumaça do Firefox empacotado (06/12/2026)
 
 - Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows do release falhou em `TestBundledFirefoxDynamicPlayerFixture`. A sessão Selenium aplicava 12 s por conta própria e cortava a partida a frio do Firefox no runner, embora o teste desse 18 s.

@@ -49,7 +49,7 @@ Na Home, os pôsteres de “Continuar assistindo”, “Em alta” e “Temporad
 
 Preferências são aplicadas imediatamente à interface e persistidas por uma fila única no nível de `App`, com debounce de 350 ms. Chamadas `SaveSettings` são serializadas; alterações feitas durante uma gravação substituem o snapshot pendente pela versão mais recente. Falhas não revertem a seleção: o estado permanece no app e a pessoa pode tentar novamente. Ações de manutenção não usam essa fila e informam seu resultado localmente. Não há barra global nem botão de salvar.
 
-As credenciais de cadastro OAuth do AnimeCaos não aparecem como campos para o usuário. O Client ID MAL é definido pela aplicação; Client ID e Client Secret não são configurações da conta pessoal. O app pode continuar usando um segredo anteriormente salvo no cofre do sistema, mas não expõe seu valor nem oferece edição na interface.
+As credenciais de cadastro OAuth do AnimeCaos não aparecem como campos para o usuário. O Client ID MAL é definido pela aplicação; Client ID e Client Secret não são configurações da conta pessoal. O cliente MAL atual é público e dispensa Client Secret; um segredo salvo por versões anteriores é apagado no login MAL, sem passar pela interface.
 
 ## Catálogo, capítulos e leitura de mangá
 

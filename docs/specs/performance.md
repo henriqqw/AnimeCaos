@@ -1,6 +1,6 @@
 # Especificação — Release de desempenho
 
-**Estado:** DES-1 a DES-15 implementados na `dev` em 06/12/2026, pelas PRs #18 a #23, e preparados para a v3.1.0. A fase 2 (DES-16 a DES-20) mexe só no empacotamento, que o CI não exercita, e depende de um ensaio com tag `-rc`.
+**Estado:** DES-1 a DES-15 implementados na `dev` em 06/12/2026, pelas PRs #18 a #23, e preparados para a v3.1.0. A fase 2 (DES-16 a DES-20) mexe só no empacotamento, que o CI não exercita, e depende de um ensaio com tag `-rc`. DES-16 foi implementado na `dev` em 06/12/2026 (PR #?) e ainda não passou pelo ensaio nem por uma VM sem WebView2; DES-17 a DES-20 continuam pendentes.
 
 O objetivo é reduzir CPU, memória, disco e tamanho dos pacotes sem mudar o comportamento visível. Cada correção entra com um teste que falha antes dela. Os relatos que motivam esta release são três: um usuário Linux com a máquina inteira travando, o app pesado no Windows e o espaço em disco ocupado.
 
@@ -66,6 +66,21 @@ Três auditorias, de frontend, backend e empacotamento, leram o código com refe
 | **DES-19 — Compressão** do AppImage (zstd 19, blocos de 1 MiB) e do Inno (`ultra64`) | 1% a 8% por pacote | Ensaio `-rc` |
 | **DES-20 — GPU no Linux** | menos CPU em máquinas com driver estável | Só com evidência de hardware real: o Wails 2.16 troca `OnDemand` e `Always` entre o Go e o C, e a GPU traz de volta janelas vazias em drivers NVIDIA com DMA-BUF |
 
+#### DES-16 como implementado
+
+O pacote Windows deixa de levar `bin/webview2`. O app não define mais `WebviewBrowserPath` e usa o WebView2 Evergreen do sistema; uma pasta `bin/webview2` que tenha sobrado ao lado do executável é ignorada. Os pré-requisitos da tabela foram tratados assim:
+
+| Ponto | Como ficou |
+|---|---|
+| Máquina sem o runtime, pelo instalador | O setup consulta o valor `pv` das chaves que a Microsoft documenta (por máquina, na visão de 32 bits; e por usuário). Sem versão válida, extrai o bootstrapper Evergreen embutido no instalador e roda `MicrosoftEdgeWebview2Setup.exe /silent /install`. O setup roda sem elevação, então o runtime é instalado para o usuário. Se continuar ausente, avisa e termina a instalação mesmo assim. |
+| Máquina sem o runtime, pelo ZIP portátil ou se o setup falhou | O Wails, com a estratégia `-webview2 download` explícita no `cmd/package`, pergunta antes de abrir a janela, baixa o bootstrapper atual da Microsoft e o executa. As mensagens desse diálogo estão em português. Não se usa a estratégia `embed` porque o bootstrapper que o Wails 2.16 embute é a versão 1.3.143.57, assinada com um certificado que venceu em dezembro de 2021. |
+| Perfil criado pela 155 fixa aberto por um Evergreen mais antigo | Antes de abrir a janela, o app compara a versão em `EBWebView/Last Version` com a do runtime instalado. Se o perfil vier de uma versão mais nova, ele é renomeado e apagado, e o WebView2 cria outro. O perfil guarda só preferências da interface (barra lateral, cópia do tema, modo do leitor de mangá) e caches; os dados do app estão em `state.db`. A Microsoft não documenta abrir um perfil com um runtime mais antigo. |
+| Atualização a partir da 3.x | O helper é uma cópia da versão substituída, então a troca para esta versão roda o helper da 3.1.x, que já espera e encerra o WebView2 empacotado. O código continua no helper atual e, sem `bin/webview2`, não espera nada. |
+| `bin/webview2` de uma instalação antiga | O setup apaga a pasta (`[InstallDelete]`), porque o Inno não remove arquivos que saíram do pacote. A manutenção de dois minutos (DES-2) apaga a que sobrar, por exemplo depois de extrair o ZIP portátil sobre uma pasta antiga. |
+| Internet | Máquinas sem o runtime precisam de conexão uma vez. O Windows 11 traz o runtime, e a Microsoft diz que a grande maioria das máquinas com Windows 10 também já o tem. |
+
+Só o ensaio com tag `-rc` exercita o download do bootstrapper no workflow, a compilação do `windows.iss` e o smoke do instalador com o WebView2 do sistema. Uma VM Windows sem o runtime é o único lugar em que o bootstrapper do setup e o diálogo do Wails rodam de fato, porque os runners do GitHub podem já ter o runtime.
+
 ## Fora do escopo
 
 - Dividir `App.tsx` em vários arquivos. A release isola só os pontos quentes; uma reorganização ampla não tem teste que a proteja e não muda o consumo por si.
@@ -93,4 +108,5 @@ Cada requisito tem um teste automatizado que falha antes da correção, exceto o
 | DES-12 | "troca o skeleton da Home pelo conteúdo vazio quando os destaques falham" e "encerra o carregamento do histórico quando a leitura falha" (`App.test.tsx`) | Implementado (PR #23) |
 | DES-14 | `TestInitialReportsThePlatform` e "marca a plataforma para o CSS desligar efeitos caros no Linux" (`App.test.tsx`); as regras de CSS não são exercitadas pelo jsdom | Implementado (PR #23) |
 | DES-15 | "não pede de novo as mesmas imagens ao voltar para a Home" (`App.test.tsx`) | Implementado (PR #23) |
-| DES-16 a DES-20 | Ensaio com tag | Fase 2 |
+| DES-16 | `TestWebViewOptionsIgnoreAFixedRuntimeNextToTheExecutable`, `TestDiscardsWebViewProfileLastOpenedByANewerRuntime`, `TestKeepsWebViewProfileForTheSameOrANewerRuntime`, `TestKeepsWebViewProfileWhileAFileInItIsOpen`, `TestWebViewMessagesTranslateEveryWailsDialog`, `TestRemoveUpdateLeftoversDeletesTheWebView2RuntimeOfOlderPackages`, `TestDistributionRejectsTheWebView2FixedVersion`, `TestWailsBuildKeepsTheEvergreenDownloadStrategy`, `TestPrepareInstallDirectoryWithoutBundledWebView`; o smoke Windows do workflow de release e a VM sem WebView2 ainda não rodaram | Implementado (PR #?); ensaio `-rc` e VM pendentes |
+| DES-17 a DES-20 | Ensaio com tag | Fase 2 |

@@ -41,10 +41,16 @@ type installProcess struct {
 	path string
 }
 
-// prepareInstallDirectory waits for the packaged WebView2 process group to
-// release its files. A WebView2 process can outlive the Wails host briefly;
+// prepareInstallDirectory waits for the processes running from the install to
+// release its files. Packages up to v3.1.x carried the WebView2 runtime in
+// bin/webview2, and a WebView2 process can outlive the Wails host briefly;
 // after a short grace period, only the runtime shipped inside this install is
 // stopped. Other app processes are allowed to exit naturally.
+//
+// The helper is a copy of the version being replaced, so an update from v3.1.x
+// runs v3.1.x's copy of this code. Current packages use the system's Evergreen
+// Runtime, which runs from outside the install, and the bin/webview2 step finds
+// nothing to wait for.
 func prepareInstallDirectory(target string) error {
 	runtimeDir := filepath.Join(target, "bin", "webview2")
 	if err := waitForProcessesInDirectory(runtimeDir, 3*time.Second); err != nil {

@@ -92,6 +92,42 @@ func TestRemoveUpdateLeftoversDeletesOnlyOwnBackupsAndOldPackages(t *testing.T) 
 	}
 }
 
+func TestRemoveUpdateLeftoversDeletesTheWebView2RuntimeOfOlderPackages(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	old := now.Add(-48 * time.Hour)
+	root := t.TempDir()
+	// A setup over v3.1.x, or the portable ZIP extracted over it, keeps the
+	// Fixed Version runtime that the package no longer carries.
+	target := filepath.Join(root, "AnimeCaos")
+	writeFile(t, filepath.Join(target, "AnimeCaos.exe"), "current", old)
+	writeFile(t, filepath.Join(target, "bin", "mpv.exe"), "player", old)
+	writeFile(t, filepath.Join(target, "bin", "webview2", "msedgewebview2.exe"), "fixed runtime", old)
+	writeFile(t, filepath.Join(target, "bin", "webview2", "msedge.dll"), "fixed runtime", old)
+
+	removeUpdateLeftovers(target, filepath.Join(root, "updates"), "3.2.0", now)
+
+	if exists(filepath.Join(target, "bin", "webview2")) {
+		t.Error("the WebView2 runtime of the older package was kept")
+	}
+	for _, path := range []string{filepath.Join(target, "AnimeCaos.exe"), filepath.Join(target, "bin", "mpv.exe")} {
+		if !exists(path) {
+			t.Errorf("%s was removed", path)
+		}
+	}
+
+	// Without the runtime's executable, bin/webview2 is not the folder the
+	// older packages shipped.
+	other := filepath.Join(root, "Outra")
+	writeFile(t, filepath.Join(other, "AnimeCaos.exe"), "current", old)
+	writeFile(t, filepath.Join(other, "bin", "webview2", "notes.txt"), "user file", old)
+
+	removeUpdateLeftovers(other, filepath.Join(root, "updates"), "3.2.0", now)
+
+	if !exists(filepath.Join(other, "bin", "webview2", "notes.txt")) {
+		t.Error("a bin/webview2 folder without the runtime was removed")
+	}
+}
+
 func TestRemoveUpdateLeftoversHandlesAppImageBackups(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-48 * time.Hour)

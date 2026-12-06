@@ -1,5 +1,14 @@
 # Changelog
 
+## WebView2 Evergreen no Windows (06/12/2026)
+
+- **Ainda não lançado:** entra na versão seguinte à v3.1.0, depois de um ensaio com tag `-rc`. É o DES-16 de `docs/specs/performance.md`.
+- **Sintoma:** o pacote Windows levava o WebView2 Fixed Version 155.0.4283.62 em `bin\webview2`: 672,5 MB dos 1.441 MB instalados e cerca de 308 MB do ZIP, baixados de novo a cada atualização. A cópia fixa só recebia correções de segurança quando saía uma versão nova do AnimeCaos.
+- **Mudança:** o pacote não leva mais o runtime, e o app usa o WebView2 Evergreen do sistema, que vem no Windows 11 e está na grande maioria das máquinas com Windows 10. Quando ele falta, o instalador roda o bootstrapper da Microsoft em modo silencioso, para o usuário atual. O ZIP portátil pergunta antes de abrir a janela e baixa o mesmo bootstrapper, com o diálogo em português. Máquinas sem o runtime precisam de internet uma vez.
+- **Instalações antigas:** o setup apaga o `bin\webview2` de instalações até a v3.1.x, e a manutenção de dois minutos apaga o que sobrar, como depois de extrair o ZIP portátil sobre uma pasta antiga. O perfil do WebView2 continua em `%APPDATA%\AnimeCaos.exe`. Se ele foi aberto por um runtime mais novo que o instalado, o app o descarta e o WebView2 cria outro; perdem-se só preferências da interface (barra lateral e modo do leitor de mangá).
+- **Smoke Windows:** a detecção do runtime usa as chaves que a Microsoft documenta (a consulta antiga não olhava `WOW6432Node`). O instalador roda antes do portátil, sobre uma pasta com um `bin\webview2` antigo que ele precisa apagar; cada abertura exige o processo WebView2 do sistema; e o helper troca a pasta com esse processo ainda fechando.
+- Comandos e resultados em `docs/TESTING.md`. O que falta validar, o ensaio `-rc` e uma VM sem WebView2, está em `docs/CODE_REVIEW.md`.
+
 ## Release Go/Wails v3.1.0
 
 - Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23), a checagem de atualização ao reabrir o app (PR #16) e a correção do catálogo de mangás (PR #27). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.

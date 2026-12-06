@@ -13,7 +13,7 @@ dos autores. As licenças e relatórios incluídos no pacote ficam em
 | GeckoDriver | Mozilla geckodriver 0.37.1 x64 | MPL-2.0 | `licenses/media/geckodriver/MPL-2.0.txt`; fonte e hashes em `licenses/SOURCE-OFFERS.md` |
 | mpv | Projeto mpv; versão e hash do binário registrados por release | GPL-2.0-or-later por padrão, salvo prova de build LGPL | `licenses/mpv-Copyright-v0.41.0.txt`, `licenses/mpv-LICENSE.GPL-v0.41.0.txt`, `licenses/mpv-LICENSE.LGPL-v0.41.0.txt` |
 | FFmpeg / FFprobe | FFmpeg 9.0.2 essentials no Windows; build e configuração registrados por release | GPL-3.0-or-later para o build Windows com `--enable-gpl --enable-version3` | `licenses/ffmpeg-COPYING.GPLv3-n9.0.2.txt`, `licenses/ffmpeg-COPYING.LGPLv2.1-n9.0.2.txt` |
-| WebView2 | Microsoft Edge WebView2 Fixed Version 155.0.4283.62 x64, arquivos completos junto ao app Windows | Termos de distribuição Microsoft | O app carrega `bin/webview2`; versão, origem oficial, assinatura e ciclo de atualização em `licenses/SOURCE-OFFERS.md` |
+| WebView2 | Bootstrapper Evergreen do Microsoft Edge WebView2, só dentro do instalador Windows; o app usa o runtime Evergreen do sistema | Termos de distribuição Microsoft | O setup executa o bootstrapper apenas quando o runtime falta e não o copia para a instalação; origem e verificação em `licenses/SOURCE-OFFERS.md` |
 
 O app, suas dependências Go e as dependências npm de produção têm avisos
 adicionais gerados no pipeline de release em `licenses/dependency-reports/`.

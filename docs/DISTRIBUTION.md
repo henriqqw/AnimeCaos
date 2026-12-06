@@ -7,14 +7,19 @@ O build não inclui o código Python legado, yt-dlp ou ambientes Python.
 
 ## Execução
 
-- Windows: o instalador e o ZIP portátil levam MPV, FFmpeg/FFprobe,
-  Firefox/GeckoDriver e o runtime WebView2 fixo em `bin/`. O app aponta o Wails
-  para essa cópia; não exige Firefox, MPV, Edge ou WebView2 previamente
-  instalados nem conexão com a internet para baixar esses componentes. No
-  primeiro uso, o app concede leitura ao AppContainer do Windows para que o
-  WebView2 fixo funcione também em instalações portáteis e no Windows 10.
-  Como essa cópia não se atualiza sozinha, a pipeline precisa incorporar um
-  runtime WebView2 corrigido em cada ciclo de release.
+- Windows: o instalador e o ZIP portátil levam MPV, FFmpeg/FFprobe e
+  Firefox/GeckoDriver em `bin/`; não exigem Firefox, MPV ou o navegador Edge
+  instalados. A interface usa o Microsoft Edge WebView2 Runtime do sistema
+  (Evergreen), que vem no Windows 11, está na grande maioria das máquinas com
+  Windows 10 e é atualizado pela Microsoft. Quando ele falta, o instalador roda
+  o bootstrapper da Microsoft em modo silencioso e, como o setup não pede
+  elevação, o runtime é instalado para o usuário atual. O ZIP portátil, ou o app
+  depois de um setup que não conseguiu instalar o runtime, pergunta antes de
+  abrir a janela e baixa o mesmo bootstrapper. Nos dois casos é preciso internet
+  uma vez. Até a v3.1.x o pacote levava o WebView2 Fixed Version 155.0.4283.62
+  em `bin/webview2` (672 MB instalados, cerca de 308 MB no ZIP). O setup apaga
+  essa pasta de instalações antigas, a manutenção do app apaga a que sobrar, e o
+  app não a usa mais.
 - Linux x86_64: o alvo definido para release é AppImage criado em Ubuntu 24.04
   LTS. O pacote inclui Firefox, GeckoDriver, MPV e FFmpeg/FFprobe e suas
   bibliotecas de execução; GTK/WebKitGTK e bibliotecas selecionadas também são
@@ -43,17 +48,26 @@ e substitui o ZIP/instalador ou AppImage de mesmo nome e versão. Entradas
 anteriores desses nomes são removidas do manifesto SHA-256. Arquivos de outras
 versões continuam preservados.
 
-Antes do build, o pipeline baixa Firefox 157.0.1, GeckoDriver 0.37.1 e WebView2
-Fixed Version 155.0.4283.62 dos fornecedores oficiais, valida hashes ou
-assinaturas digitais e instala os runtimes em `bin/`. MPV, FFmpeg e FFprobe
-também são obtidos nas versões fixadas da pipeline. O empacotador falha se
-qualquer runtime estiver ausente; não usa PATH para preencher pacotes
-incompletos. `release-manifest.json` registra o hash de cada arquivo
-distribuído. No WebView2, o executável principal precisa ter assinatura
-Microsoft válida; todos os EXEs/DLLs do CAB oficial precisam ter uma assinatura
-Authenticode válida do fornecedor correspondente. O pacote inclui
-`widevinecdm.dll`, assinado pelo Google, por isso a verificação não exige que
-esse componente de terceiros use o certificado Microsoft.
+Antes do build, o pipeline baixa Firefox 157.0.1 e GeckoDriver 0.37.1 dos
+fornecedores oficiais, valida hashes ou assinaturas digitais e instala os
+runtimes em `bin/`. MPV, FFmpeg e FFprobe também são obtidos nas versões
+fixadas da pipeline. O empacotador falha se qualquer runtime estiver ausente;
+não usa PATH para preencher pacotes incompletos. `release-manifest.json`
+registra o hash de cada arquivo distribuído. O stage não leva runtime WebView2:
+`cmd/package` recusa qualquer `msedgewebview2.exe` ou arquivo em `bin/webview2/`,
+e compila o executável Windows com `-webview2 download`, a estratégia do Wails
+que baixa o bootstrapper quando o runtime falta.
+
+Só o instalador leva o bootstrapper Evergreen do WebView2.
+`download-webview2-bootstrapper.ps1` o baixa do link permanente da Microsoft
+(`https://go.microsoft.com/fwlink/p/?LinkId=2124703`, o mesmo que o Wails usa)
+para `bin/MicrosoftEdgeWebview2Setup.exe`. A Microsoft troca o arquivo por trás
+do link, então não há hash a fixar: o script exige assinatura Authenticode
+válida de `CN=Microsoft Corporation` e produto "Microsoft Edge…", e registra
+versão e SHA-256 no log e no resumo do job. O `windows.iss` não compila sem o
+arquivo, o embute sem instalá-lo e o extrai para a pasta temporária do setup só
+quando o valor `pv` do runtime falta nas chaves por máquina e por usuário que a
+Microsoft documenta.
 
 No AppImage, o Firefox e o GeckoDriver são copiados com os bytes originais. O
 `linuxdeploy` altera RPATH de executáveis durante a coleta; por isso o script
@@ -93,9 +107,11 @@ MPV e a splash usa a pose estática da mascote. `verify-appimage.sh` exige um
   nos testes veio de https://www.gyan.dev/ffmpeg/builds/, indicado pelo projeto
   FFmpeg. FFmpeg/FFprobe 9.0.2 essentials; SHA-256 do ZIP original:
   `60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba`.
-- Microsoft Edge WebView2 Fixed Version 155.0.4283.62 x64: o runtime completo
-  está no pacote Windows; versão, URL oficial, validação de assinatura e aviso
-  de atualização ficam em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
+- Microsoft Edge WebView2: o app usa o runtime Evergreen do sistema. O
+  instalador Windows leva o bootstrapper Evergreen da Microsoft e só o executa
+  quando o runtime falta; origem e verificação ficam em
+  [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md). Até a v3.1.x o
+  pacote levava o Fixed Version 155.0.4283.62 x64.
 - Firefox 157.0.1 e GeckoDriver 0.37.1, com hashes e termos MPL em
   [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
 
@@ -349,13 +365,20 @@ setup uma vez, como dizem as notas da release.
 
 ## Validação manual ainda exigida
 
-O script Windows testa execução do portátil, confirmação de que o processo
-WebView2 veio de dentro do pacote, GeckoDriver/Firefox empacotados, MPV, banco
-de dados, update, reinício, desinstalação e preservação de dados. A validação
-em VM limpa do instalador Windows ainda é necessária para confirmar a jornada
-offline numa instalação sem WebView2 prévio. Em uma futura versão, validar
-atualização de N para N+1, recuperação depois de download corrompido e dados
-antigos reais em cópia descartável.
+O script Windows instala o setup sobre uma pasta com `bin/webview2` de versão
+antiga, que precisa sumir, e confere que o WebView2 Runtime existe depois do
+setup. Em cada abertura, exige que o processo WebView2 filho do app venha do
+runtime do sistema, fora do pacote. Também testa a troca da pasta pelo helper
+com o WebView2 do sistema ainda fechando, o reinício, a desinstalação (que
+preserva dados e runtime), o portátil sem runtime WebView2, GeckoDriver/Firefox
+empacotados, MPV e banco de dados. Se o runner já tiver o runtime, o
+bootstrapper do setup não roda; o log do job diz qual dos casos aconteceu.
+
+Uma VM limpa sem WebView2 ainda é necessária para ver o bootstrapper do setup e
+o diálogo do Wails instalando o runtime de fato, e o comportamento sem internet
+nesses dois caminhos. Em uma futura versão, validar atualização de N para N+1,
+recuperação depois de download corrompido e dados antigos reais em cópia
+descartável.
 
 O alvo Linux da release é Ubuntu 24.04 LTS x86_64. O AppImage passou no runner
 24.04; deve ser repetido numa instalação limpa de Ubuntu 24.04. Compatibilidade

@@ -4,6 +4,24 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## WebView2 Evergreen no Windows (DES-16) — 06/12/2026
+
+Sobre a branch `build/webview2-evergreen`, feita a partir da `dev` `70ad9986` e rebaseada sobre a `cb889cd5`. `go vet`, `go test ./...` e `go test -race ./...` foram repetidos depois do rebase; no WSL, os pacotes sem mudança vieram do cache de testes. Os comandos Go do Windows rodaram com `GOCACHE`, `GOTMPDIR`, `TEMP` e `TMP` no D:, porque o C: estava sem espaço, e com um `frontend/dist` provisório (só `index.html`), já que o Node não está instalado no Windows.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'WebView\|OlderRuntime\|ProfileRemoval' ./internal/platform/` (Windows) | Passou. `TestWebViewOptionsIgnoreAFixedRuntimeNextToTheExecutable` falhou contra o `WebViewOptions` anterior, que devolvia `WebviewBrowserPath` para o `bin/webview2` criado ao lado do binário de teste. `TestKeepsWebViewProfileWhileAFileInItIsOpen` mostrou que o Windows recusa renomear o perfil com um arquivo aberto, e o perfil fica intacto. Os testes de descarte do perfil, comparação de versões e mensagens exercitam funções novas. |
+| `go test -run TestRemoveUpdateLeftovers ./internal/app/` | Passou. Contra o `maintenance.go` anterior, `TestRemoveUpdateLeftoversDeletesTheWebView2RuntimeOfOlderPackages` falhou com o runtime da versão antiga mantido. |
+| `go test ./cmd/package/` e `go test -run 'TestPrepareInstallDirectory\|TestWaitForInstall\|TestStopBundled' ./internal/update/` | Passaram. Os testes do `cmd/package` exercitam funções novas (`wailsBuildArgs`, `forbiddenInDistribution`); o helper numa instalação sem `bin/webview2` voltou em 0,07 s. |
+| `go vet ./...` e `go test ./...` (Windows, Go 1.27.4) | Sem diagnósticos; todos os pacotes passaram. |
+| `go vet ./...` e `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Sem diagnósticos; todos os pacotes passaram. |
+| `gofmt -l` sobre os arquivos Go alterados, sem CR | Nenhum arquivo fora do padrão. |
+| Parser do Windows PowerShell 5.1 em `download-webview2-bootstrapper.ps1` e `verify-windows-install.ps1`; `release.yml` lido pelo PyYAML no WSL | Sem erros. |
+| Checagens do script do bootstrapper aplicadas, sem download, ao `MicrosoftEdgeWebview2Setup.exe` que o Wails 2.16 embute | Assinatura `Valid` de `CN=Microsoft Corporation` e produto "Microsoft Edge Update" aceitos; um arquivo sem assinatura foi recusado. |
+| Consultas do smoke Windows nesta máquina, só leitura | As chaves documentadas pela Microsoft acharam o runtime 158.0.4370.61 em `HKLM\SOFTWARE\WOW6432Node\...`. A chave sem `WOW6432Node`, que o script antigo consultava, não tem o valor, por isso o "WebView2 Runtime já presente antes do teste: False" dos runners não dizia se eles têm o runtime. O filtro por `ParentProcessId` achou o processo WebView2 filho do AnimeCaos instalado nesta máquina, que ainda usa o runtime empacotado, e o filtro por `--webview-exe-name=AnimeCaos.exe` achou os cinco processos dele. |
+
+Não verificado: a compilação do `windows.iss` (não há Inno Setup nesta máquina), o download do bootstrapper no workflow, o smoke do instalador com o WebView2 do sistema, o bootstrapper do setup e o diálogo do Wails numa máquina sem o runtime, o caso sem internet, um perfil da 155 aberto por um Evergreen mais antigo numa instalação real (só os testes com arquivos) e o tamanho dos pacotes. O app não foi compilado nem aberto: o `AGENTS.md` não permite build sem pedido explícito. Tudo isso depende do ensaio com tag `-rc` e de uma VM Windows sem WebView2.
+
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 
 Relato: na v3.0.6 instalada, a tela de Mangás mostrava "Não foi possível carregar o catálogo de descoberta". Correção na PR #27.

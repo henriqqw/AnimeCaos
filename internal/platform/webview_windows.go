@@ -5,35 +5,26 @@ package platform
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 
+	"github.com/wailsapp/go-webview2/webviewloader"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
+// WebViewOptions configures Wails for the WebView2 Evergreen Runtime installed
+// on the system. When the runtime is missing or older than the Wails minimum,
+// Wails asks before the window opens to download Microsoft's bootstrapper and
+// install it (the default -webview2 download strategy of cmd/package). The
+// installer already tries that during setup.
 func WebViewOptions() (*windows.Options, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("localizar executável do AnimeCaos: %w", err)
 	}
-	path := bundledWebView2Path(executable)
-	if path == "" {
-		// Development runs continue to use the WebView2 installed on the machine.
-		return nil, nil
+	userData := webViewUserDataDir(os.Getenv("APPDATA"), executable)
+	if installed, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err == nil {
+		// Best effort: a profile still in use is kept, and the next start
+		// tries again.
+		_, _ = discardProfileFromNewerRuntime(userData, installed)
 	}
-
-	marker := filepath.Join(path, ".animecaos-appcontainer-acl-v1")
-	if _, err := os.Stat(marker); err != nil {
-		cmd := exec.Command("icacls.exe", path,
-			"/grant", "*S-1-15-2-2:(OI)(CI)(RX)", "*S-1-15-2-1:(OI)(CI)(RX)",
-			"/T", "/C")
-		HideConsole(cmd)
-		if output, runErr := cmd.CombinedOutput(); runErr != nil {
-			return nil, fmt.Errorf("configurar acesso do WebView2 empacotado: %w (%s)", runErr, string(output))
-		}
-		if err = os.WriteFile(marker, []byte("ok\n"), 0600); err != nil {
-			return nil, fmt.Errorf("registrar permissões do WebView2 empacotado: %w", err)
-		}
-	}
-	return &windows.Options{WebviewBrowserPath: path}, nil
+	return &windows.Options{WebviewUserDataPath: userData, Messages: webViewMessages()}, nil
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Core: separação por plataforma para o build Android (05/12/2026)
+
+- `internal/store` escolhe o driver SQLite por build tag (`modernc.org/sqlite` no desktop, `github.com/mattn/go-sqlite3` no Android) e ganhou `OpenMobile`, que não importa arquivos do desktop. O `go.mod` passa a declarar `mattn/go-sqlite3`, compilado só no build Android.
+- `internal/securestore` separa o contrato (`Store`, `ErrNotFound`, `ErrUnavailable`) do keyring do desktop; no Android, o host injeta o cofre.
+- `integrations.Accounts` aceita a função de abertura do navegador (`NewAccountsWithCredentialsAndOpen`), endereço e redirect do AniList configuráveis e um retorno opcional ao app (`animecaos://oauth/complete`), que recusa qualquer outra URL. No desktop, a página de conclusão do OAuth passou a ser HTML com a mesma mensagem.
+- Essas mudanças existiam só no working tree da antiga `codex/android-mobile`. Entram na `dev` para que a `android-mobile` receba o core por merge, sem editar `internal/` na branch mobile. Comandos e resultados em `docs/TESTING.md`.
+
 ## Repositório: branches `main`, `dev` e `android-mobile` (05/12/2026)
 
 - O repositório passa a ter três branches de longa duração: `main` (desktop estável e releases), `dev` (desktop e core Go compartilhado) e `android-mobile` (`dev` + app Android em `mobile/`). Nomes de branch, commits, PRs, issues e releases estão em `CONTRIBUTING.md`.

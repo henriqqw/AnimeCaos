@@ -4,6 +4,20 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Core compartilhado com build Android — 05/12/2026
+
+Validação da separação por plataforma em `internal/store`, `internal/securestore` e `internal/integrations`, feita num worktree limpo da `dev` com `frontend/dist` copiado da build local (o pacote `main` incorpora essa pasta).
+
+| Comando | Resultado |
+|---|---|
+| `go test ./...` (Go 1.27.4, Windows amd64, `TEMP=C:\Windows\TEMP`) | Todos os pacotes passaram, exceto `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`), com `Access is denied` na linha 88. O mesmo teste falha igual na `main`, sem estas mudanças. |
+| `go test ./...` com `TEMP` e `TMP` em `.task-cache\gotmp` | Passou em todos os pacotes, inclusive `internal/app`. A falha anterior vem do diretório temporário do Windows neste ambiente, não do código. |
+| `go vet ./...` | Sem diagnósticos. |
+| `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet` e `go build` em `./internal/store/ ./internal/securestore/ ./internal/integrations/` | Passaram e compilam os arquivos `*_android.go`. Sem CGO, `mattn/go-sqlite3` usa o stub que não contém SQLite: isso confere tipos e build tags, não o driver nativo. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, GCC 15.2, `CGO_ENABLED=1`) | Passou em todos os pacotes. |
+
+A interface não mudou nesta etapa, então `tsc` e Vitest não foram executados. O build Android real (AAR com NDK) e o app ficam na branch `android-mobile`.
+
 ## Tela preta do AppImage Linux — 05/12/2026
 
 As alterações do v3.0.6-rc3 no hook (`GDK_BACKEND`, `WEBKIT_DISABLE_COMPOSITING_MODE`, `cd`) não resolveram o problema: o usuário continuou com a janela preta. A causa foi reproduzida e isolada antes da nova correção.

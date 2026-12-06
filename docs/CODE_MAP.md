@@ -120,8 +120,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/live_catalog_test.go` | Busca, detalhes, grupos de episódios e validação live opt-in de manifesto HLS/arquivo em amostras do início, meio e fim |
 | `internal/integrations/anilist.go` | GraphQL, descoberta, aliases, consultas de título em lote/cache AniList (incluindo ano, formato e episódios), coalescência e tradução |
 | `internal/integrations/mal_catalog.go` | Descoberta pública MyAnimeList para ranking e temporada, conversão de metadados, cache e rate gate |
-| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL; Discord usa PKCE e cofre seguro |
-| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList, OAuth/renovação MAL, OAuth Discord/PKCE, recusa/cancelamento e atualização de progresso |
+| `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete` |
+| `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
+| `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList, OAuth/renovação MAL, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
 | `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat |
 | `internal/integrations/discord_windows.go`, `discord_unix.go` | IPC Discord por sistema operacional |
 | `internal/integrations/anilist_test.go` | Cache/coalescência, consulta de títulos em lote, parcialidade e aliases |
@@ -131,8 +132,10 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 
 | Caminho | Conteúdo |
 |---|---|
-| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup |
-| `internal/securestore/keyring.go` | Credenciais via cofre do SO: Windows Credential Manager e Linux Secret Service |
+| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada) |
+| `internal/store/driver_desktop.go`, `driver_android.go` | Driver SQLite por build tag: `modernc.org/sqlite` no desktop e `github.com/mattn/go-sqlite3` (CGO/NDK) no Android |
+| `internal/store/mobile_open_test.go` | Garante que `OpenMobile` não importe `config.json` legado nem altere o arquivo de origem |
+| `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore |
 | `internal/store/migrate.go` | Importação de JSON/cache da instalação antiga |
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |

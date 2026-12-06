@@ -4,6 +4,32 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Verificação da release v3.1.0 — 06/12/2026
+
+Sobre a branch `release/v3.1.0`: a `dev` com as PRs #16 e #18 a #23 e a versão 3.1.0.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` (Windows) | Todos os pacotes passaram. A troca da versão quebrou `TestDownloadChecksReleaseChecksumBeforePublishing`, que usava a v3.1.0 como "versão mais nova"; o teste passou a usar 99.0.0, que continua mais nova a cada release. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+| Frontend numa cópia Linux: `npm ci`, `npm exec -- tsc --noEmit`, `npm test -- --run`, `npm run build` | `tsc` sem diagnósticos; Vitest 47/47; `frontend/dist` com 3,2 MB. |
+| `go vet ./...` e `go test ./...` em `mobile/core` depois de um merge de teste da `dev` na `android-mobile` | Sem conflito e sem arquivo de `mobile/` alterado pelo merge; os quatro pacotes passaram. |
+| Seleção das notas do workflow simulada contra as tags reais | `v3.1.0-rc1` e `v3.1.0` usam `docs/release-notes/v3.1.0.md`, e a lista gerada parte da `v3.0.6`. |
+
+Medições com o método descrito em `docs/specs/performance.md`:
+
+| Medição | `dev` `c653fb28` (código da v3.0.6) | v3.1.0 |
+|---|---:|---:|
+| Executável Linux, com os flags do release | 79,0 MB | 21,0 MB |
+| `frontend/dist` | 62 MB | 3,2 MB |
+| Linux ocioso na Home (WSLg, WebKitGTK 2.52.6 sem GPU, 2 × 60 s) | CPU 1,5% de um núcleo, RSS 478 MB | CPU 1,2%, RSS 469 MB |
+| Estados do player publicados em 10 s de reprodução (teste) | 243 | até 13 |
+| Restos de atualização numa máquina com a v3.0.6 instalada | 2,6 GB, sem limpeza | apagados dois minutos depois de abrir (simulação sobre os arquivos reais) |
+
+O ganho em ocioso é pequeno porque a Home parada não exercita os pontos corrigidos; reprodução, busca, disco e tamanho são onde as mudanças agem.
+
+Não verificado: o tamanho dos pacotes (só o workflow de release os gera), a CPU numa reprodução real, a aparência das regras de CSS do Linux numa janela real e os logins com contas reais.
+
 ## Interface leve no Linux, imagens e progresso — 06/12/2026
 
 | Comando ou verificação | Resultado |

@@ -1,6 +1,6 @@
 # Especificação — Release de desempenho
 
-**Estado:** em implementação na `dev` desde 06/12/2026. Cada requisito informa a PR que o implementou. Os da fase 2 mexem só no empacotamento, que o CI não exercita, e dependem de um ensaio com tag `-rc`.
+**Estado:** DES-1 a DES-15 implementados na `dev` em 06/12/2026, pelas PRs #18 a #23, e preparados para a v3.1.0. A fase 2 (DES-16 a DES-20) mexe só no empacotamento, que o CI não exercita, e depende de um ensaio com tag `-rc`.
 
 O objetivo é reduzir CPU, memória, disco e tamanho dos pacotes sem mudar o comportamento visível. Cada correção entra com um teste que falha antes dela. Os relatos que motivam esta release são três: um usuário Linux com a máquina inteira travando, o app pesado no Windows e o espaço em disco ocupado.
 

@@ -53,14 +53,14 @@ func TestStageRejectsTraversal(t *testing.T) {
 func TestDownloadChecksReleaseChecksumBeforePublishing(t *testing.T) {
 	payload := []byte("signed-by-checksum-release-payload")
 	digest := sha256.Sum256(payload)
-	artifactName := "AnimeCaos-3.1.0-windows-amd64.zip"
+	artifactName := "AnimeCaos-99.0.0-windows-amd64.zip"
 	if runtime.GOOS == "linux" {
-		artifactName = "AnimeCaos-3.1.0-x86_64.AppImage"
+		artifactName = "AnimeCaos-99.0.0-x86_64.AppImage"
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest":
-			json.NewEncoder(w).Encode(map[string]any{"tag_name": "v3.1.0", "assets": []any{
+			json.NewEncoder(w).Encode(map[string]any{"tag_name": "v99.0.0", "assets": []any{
 				map[string]string{"name": "SHA256SUMS", "browser_download_url": serverURL(r, "/checksums")},
 				map[string]string{"name": artifactName, "browser_download_url": serverURL(r, "/package")},
 			}})

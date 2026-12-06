@@ -1,0 +1,4 @@
+# O .gitignore da raiz ignora qualquer pasta "credentials/" para não versionar
+# segredos. Esta pasta guarda o código Go do broker de credenciais (sem
+# segredos), que o engine importa; sem esta exceção ela fica fora do Git.
+!credentials/

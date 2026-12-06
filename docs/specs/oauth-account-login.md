@@ -1,0 +1,64 @@
+# Especificação — Login OAuth de AniList, MyAnimeList e Discord
+
+**Estado:** AniList corrigido no código e coberto por fixtures, com o Redirect URL do cliente conferido; Discord trocado para um app novo, que depende de configuração no Developer Portal; MyAnimeList depende de um cadastro OAuth sem segredo. Nenhum login com conta real foi feito nesta revisão. Revisado em 05/12/2026.
+
+Esta especificação vale para `integrations.Accounts`, usado pelo desktop e pelo core Android. Ela responde à [issue #4](https://github.com/henriqqw/AnimeCaos/issues/4), aberta em 01/12/2026 com dois prints: o Discord recusando o `redirect_uri` e um JSON `unsupported_grant_type`.
+
+## Evidência
+
+| Fonte | O que mostra | Data |
+|---|---|---|
+| `POST https://anilist.co/api/v2/oauth/token` sem `grant_type` | Devolve o mesmo JSON do print, com a dica "Check that all required parameters have been provided". O MAL devolve o mesmo erro com a dica "Check the `grant_type` parameter". O segundo print é do AniList. | 05/12/2026 |
+| Guia de fluxo implícito em [AniList/docs](https://github.com/AniList/docs/blob/master/docs/guide/auth/implicit.md) | A autorização usa apenas `client_id` e `response_type=token`; o AniList redireciona para o Redirect URL cadastrado no cliente. | Última alteração em 28/09/2024 |
+| [izumi PR #114](https://github.com/nickEatsBread/izumi/pull/114) | Com `redirect_uri` a autorização devolve o JSON do print; sem ele aparece a tela de aprovação. Teste manual dos dois casos. | 24/09/2026 |
+| `AniListOAuth.kt` do AniSequel e [AnymeX #650](https://github.com/RyanYuuki/AnymeX/issues/650) | O primeiro registra que `redirect_uri` ou `state` provocam `unsupported_grant_type`; o segundo relata o mesmo JSON no Windows 11. | 02/10/2026 e 21/11/2026 |
+| Página `oauthRedirect` do bundle de `anilist.co/login` | Depois do login, o AniList repassa todos os parâmetros recebidos ao `/authorize`; a página de login não descarta `response_type`. | 05/12/2026 |
+| [Documentação OAuth2 do Discord](https://docs.discord.com/developers/topics/oauth2) | O `redirect_uri` precisa ser igual a um Redirect cadastrado, inclusive na barra final. As respostas trazem `iss=https://discord.com` desde 14/10/2026. A troca do código sem segredo é aceita para qualquer app quando há `code_verifier` S256; a renovação sem segredo exige app marcado como Public Client. | 05/12/2026 |
+| `POST https://myanimelist.net/v1/oauth2/token` com código falso | `invalid_client` com e sem o cabeçalho `Authorization: Basic client_id:`. O cadastro atual exige Client Secret; o cabeçalho não é a causa. | 05/12/2026 |
+| Configurações do cliente AniList `39400`, informadas pelo mantenedor | Redirect URL `http://localhost:9742`, o valor exigido em AL-2. | 05/12/2026 |
+| Configurações do cliente MAL, informadas pelo mantenedor, e [documentação de autorização do MAL](https://myanimelist.net/apiconfig/references/authorization) | O cliente atual tem App Type `web`, o único tipo confidencial; Android, iOS e Other são públicos, usam PKCE `plain` e não enviam `client_secret`. O tipo aparece fixo na página de edição. | 05/12/2026 |
+
+## Requisitos observáveis
+
+### AniList
+
+- **AL-1:** A URL aberta no navegador é exatamente `https://anilist.co/api/v2/oauth/authorize?client_id=39400&response_type=token`, sem `redirect_uri` e sem `state`.
+- **AL-2:** O AniList entrega o token ao Redirect URL cadastrado no cliente `39400`. O retorno local escuta em `127.0.0.1:9742` e responde no caminho `/`; por isso o cadastro precisa ser `http://localhost:9742`, valor conferido nas configurações do cliente em 05/12/2026. O app não envia nem consegue verificar esse valor.
+- **AL-3:** A página servida em `/` lê o token do fragmento e envia `POST /token` com o `state` desta tentativa, embutido pela própria página. `/token` responde 400 a um POST sem esse valor ou com valor diferente.
+- **AL-4:** A página de retorno envia `Content-Security-Policy: frame-ancestors 'none'` e não pode ser carregada em um iframe.
+- **AL-5:** O token aceito é salvo no cofre com validade de um ano, conforme a documentação do AniList, e o perfil é lido pela consulta `Viewer`.
+
+**Limite conhecido:** sem `state` devolvido pelo AniList, uma página que navegue a janela principal do navegador para `http://localhost:9742/#access_token=...` durante os dois minutos do login consegue entregar outro token. AL-3 bloqueia o POST direto vindo de outra origem e AL-4 bloqueia o carregamento escondido em iframe. O nome e o avatar da conta conectada aparecem na tela Contas.
+
+### Discord
+
+- **DC-1:** A autorização envia `redirect_uri=http://127.0.0.1:9744/`. Esse valor exato, com a barra final, precisa estar em OAuth2 → Redirects do app `1578955469748183052`, que substituiu o app `1494706525426421760` em 05/12/2026. O erro "redirect_uri de OAuth2 inválido" da issue #4 corresponde à falta desse cadastro no app anterior.
+- **DC-2:** O app precisa estar marcado como Public Client. Sem isso, a primeira troca funciona, mas a renovação feita perto da expiração do token falha.
+- **DC-3:** O retorno continua validando `state`, `iss=https://discord.com` e PKCE S256. Esta especificação não muda o fluxo do Discord, só o ID do app.
+- **DC-4:** O handshake IPC do Rich Presence usa o mesmo `DiscordClientID`. O app precisa se chamar `AnimeCaos`, nome que o Discord mostra como atividade, e ter uma arte Rich Presence com a chave `logo`, enviada como `large_image`. As versões publicadas até a v3.0.6-rc3 enviam o ID anterior; manter o app anterior evita quebrar a presença delas.
+
+### MyAnimeList
+
+- **MAL-1:** Sem Client Secret no cofre, o login MAL falha antes de iniciar o retorno local e antes de abrir o navegador. A mensagem cita o Client Secret, porque a pessoa não tem como corrigir isso pela interface.
+- **MAL-2:** Com um Client Secret legado no cofre, o login segue o fluxo atual: autorização com PKCE `plain` e troca autenticada por HTTP Basic.
+
+A solução definitiva do MAL começa fora do código: criar um cliente do tipo `other` com o Redirect `http://localhost:9743/`, ou um serviço intermediário que guarde o segredo. Com o cliente novo, o código troca `MALClientID`, retira o bloqueio de MAL-1 e deixa de enviar segredo na troca. O app não embute segredo.
+
+## Testes
+
+| Requisito | Teste |
+|---|---|
+| AL-1 | `TestAniListLoginOpensDocumentedImplicitGrantURL` |
+| AL-3, AL-4, AL-5 | `TestAniListLoginAcceptsTokenOnlyFromItsOwnCallbackPage` |
+| AL-1, AL-3 no core Android | `TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures`, na branch `android-mobile` (entra com a sincronização da `dev`) |
+| MAL-1 | `TestMALLoginWithoutClientSecretFailsBeforeOpeningBrowser` |
+| MAL-2 | `TestMALLoginWithLegacyClientSecretOpensAuthorization` |
+| DC-3 | `TestDiscordLoginUsesPKCEAndStoresProfile`, `TestDiscordLoginReturnsPromptlyWhenUserDenies` |
+| DC-1, DC-2, DC-4 | Sem teste automatizado: dependem da configuração do Developer Portal |
+
+## Pendências
+
+- Configurar o app Discord `1578955469748183052`: Redirect (DC-1), Public Client (DC-2), nome e arte `logo` (DC-4). Depois, testar login e presença com uma conta real.
+- Testar o login AniList com uma conta real depois desta correção.
+- Criar o cliente MAL do tipo `other` (ou o serviço intermediário) e informar o Client ID para a troca no código.
+- Não foi testado se o AniList aceita `state` sem `redirect_uri`. A correção segue a combinação que tem evidência de funcionamento.

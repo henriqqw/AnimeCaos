@@ -93,7 +93,7 @@ func (s *Store) importLegacyMediaCache() error {
 			dsnPath = "/" + dsnPath
 		}
 		uri := (&url.URL{Scheme: "file", Path: dsnPath}).String() + "?mode=ro"
-		legacyDB, err := sql.Open("sqlite", uri)
+		legacyDB, err := sql.Open(sqliteDriverName(), uri)
 		if err != nil {
 			return err
 		}

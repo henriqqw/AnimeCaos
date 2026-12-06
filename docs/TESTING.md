@@ -4,6 +4,42 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Core compartilhado com build Android — 05/12/2026
+
+Validação da separação por plataforma em `internal/store`, `internal/securestore` e `internal/integrations`, feita num worktree limpo da `dev` com `frontend/dist` copiado da build local (o pacote `main` incorpora essa pasta).
+
+| Comando | Resultado |
+|---|---|
+| `go test ./...` (Go 1.27.4, Windows amd64, `TEMP=C:\Windows\TEMP`) | Todos os pacotes passaram, exceto `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`), com `Access is denied` na linha 88. O mesmo teste falha igual na `main`, sem estas mudanças. |
+| `go test ./...` com `TEMP` e `TMP` em `.task-cache\gotmp` | Passou em todos os pacotes, inclusive `internal/app`. A falha anterior vem do diretório temporário do Windows neste ambiente, não do código. |
+| `go vet ./...` | Sem diagnósticos. |
+| `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet` e `go build` em `./internal/store/ ./internal/securestore/ ./internal/integrations/` | Passaram e compilam os arquivos `*_android.go`. Sem CGO, `mattn/go-sqlite3` usa o stub que não contém SQLite: isso confere tipos e build tags, não o driver nativo. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, GCC 15.2, `CGO_ENABLED=1`) | Passou em todos os pacotes. |
+
+A interface não mudou nesta etapa, então `tsc` e Vitest não foram executados. O build Android real (AAR com NDK) e o app ficam na branch `android-mobile`.
+
+## Login de contas externas (issue #4) — 05/12/2026
+
+Correção do login AniList e bloqueio do MAL sem Client Secret, conforme a [especificação de login OAuth](specs/oauth-account-login.md). Os testes foram escritos antes do código.
+
+**Ambiente:** Windows 10 com Go 1.27.4 (`CGO_ENABLED=0`, binário em `%USERPROFILE%\go\bin`); WSL Ubuntu com Go 1.26.8 e `CGO_ENABLED=1` para o race detector. A fase vermelha rodou no checkout antigo, cujos `accounts.go` e `accounts_test.go` eram idênticos aos da `dev` em `c9429fd`; a validação final rodou no worktree da branch `fix/oauth-issue-4`, saída da `dev`.
+
+| Comando/observação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin' -count=1 -v`, antes da correção | Três testes falharam pelo motivo esperado: a URL tinha `redirect_uri` e `state`; a página de retorno não tinha `frame-ancestors` nem `state`; o login MAL abriu o navegador sem segredo. `TestMALLoginWithLegacyClientSecretOpensAuthorization` já passava e protege o caminho com segredo legado. |
+| `go test ./internal/integrations/ -run 'TestAniListLogin\|TestMALLogin\|TestDiscordLogin\|TestOAuthReturnToApp' -count=1 -v`, no worktree | Os sete testes passaram. O teste MAL sem segredo caiu de 0,51 s (timeout do contexto) para 0,01 s. |
+| `gofmt -l` no conteúdo dos dois arquivos Go alterados, normalizado para LF | Sem saída. No worktree, `gofmt -l` direto acusa também arquivos não alterados, porque `core.autocrlf=true` grava CRLF no checkout. |
+| `go vet ./...` no worktree | Passou. O `main.go` embute `frontend/dist`, que o CI gera com `npm run build`; como build não foi executado, um `frontend/dist/index.html` vazio foi criado só para essa checagem e para o teste abaixo, e depois removido. |
+| `go test ./... -count=1` no worktree, com `TEMP`/`TMP` em `%LOCALAPPDATA%\Temp` | Todos os pacotes passaram. Com o `TEMP` padrão desta sessão (`C:\Windows\TEMP`), `TestHistoryMergesDownloadedPlaybackAndResumesOffline` falha no checkout antigo porque `filepath.EvalSymlinks` responde "Access is denied"; o teste não usa contas. |
+| `go test -race -count=1 ./internal/integrations/` no worktree, pelo WSL Ubuntu | Passou. |
+| Sondagem HTTP dos provedores | `POST` vazio em `https://anilist.co/api/v2/oauth/token` devolveu o JSON do print da issue; o MAL devolveu o mesmo erro com a dica "Check the `grant_type` parameter". A troca MAL com código falso devolveu `invalid_client` com e sem cabeçalho Basic. Nenhuma conta foi usada. |
+| `DiscordClientID` trocado para o app novo `1578955469748183052` | Os testes usam a constante e passaram sem alteração. |
+| Configurações dos provedores informadas pelo mantenedor | Cliente AniList `39400`: Redirect URL `http://localhost:9742`, igual ao exigido. Cliente MAL: App Type `web` e Redirect `http://localhost:9743/`. Nenhum segredo foi copiado para o repositório. |
+
+O teste do core Android que segue o novo contrato (`TestAniListLoginTraversesEngineHostCallbackKeystoreAndProfileFixtures`) não existe na `dev`; ele entra na `android-mobile` junto com a sincronização desta mudança, e passou no checkout antigo (`go test`, `go vet` e `-race` em `mobile/core/`).
+
+Não executados: TypeScript e Vitest (a interface não mudou), build, empacotamento e login com conta real. A configuração do app Discord novo ainda não foi verificada.
+
 ## Tela preta do AppImage Linux — 05/12/2026
 
 As alterações do v3.0.6-rc3 no hook (`GDK_BACKEND`, `WEBKIT_DISABLE_COMPOSITING_MODE`, `cd`) não resolveram o problema: o usuário continuou com a janela preta. A causa foi reproduzida e isolada antes da nova correção.
@@ -34,7 +70,48 @@ O frontend foi testado numa cópia Linux em `/tmp` (o Windows deste ambiente nã
 
 A primeira versão do patch usava `././lib` (um byte a menos por ocorrência) e encurtou a biblioteca em 2 bytes, o que causou `SIGSEGV` na abertura. O teste no AppDir detectou o erro; o build agora compara o tamanho do arquivo antes e depois.
 
-Pendências: AppImage gerado pelo CI com estas correções; teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Não houve alteração em código Go nesta correção; `go test ./...` não foi executado localmente.
+### v3.0.6-rc4: CI, artefato e publicação
+
+A tag `v3.0.6-rc4` (commit `ff5fbc3`) disparou o workflow **Release** `47593797718`, que passou em todos os jobs: testes de release no Windows e no Ubuntu (incluindo `go test ./...` e, no Ubuntu, `go test -race ./...`), pacote Windows com instalação, atualização e desinstalação, AppImage, checksums Sigstore e criação da release. O smoke do AppImage já exigia o `WebKitWebProcess` ativo de dentro do AppImage e terminou com `AppImage abriu, aplicou atualização e preservou state.db.`
+
+| Artefato | Bytes | SHA-256 |
+|---|---|---|
+| `AnimeCaos-3.0.6-rc4-windows-amd64.zip` | 669.971.483 | `1cd76c06b9981f062249bd20158e564270f262be5c056742e856d54bb14f99d0` |
+| `AnimeCaos-3.0.6-rc4-windows-setup.exe` | 489.717.781 | `e77fd2d5f780ec7e1a737044381c6901cd97db66101e282c206aafdaecca79f5` |
+| `AnimeCaos-3.0.6-rc4-x86_64.AppImage` | 342.972.920 | `d20300742d7e6e4ef238d8f018c5aa752b65f7b50c9c262e8b1d3b1495813994` |
+
+O AppImage publicado foi baixado com `gh release download` e conferido contra o `SHA256SUMS` da release (`sha256sum -c`: OK). No ambiente WSL descrito acima:
+
+| Verificação no AppImage do rc4 | Resultado |
+|---|---|
+| `usr/lib/libwebkit2gtk-4.1.so.0` | 95.202.520 bytes; 2 ocorrências de `././/lib/x86_64-linux-gnu/webkit2gtk-4.1` e nenhuma de `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1` |
+| `apprun-hooks/animecaos.sh` | `cd "$APPDIR/usr"`, `PATH`, `LD_LIBRARY_PATH`, `WEBKIT_INJECTED_BUNDLE_PATH` e `GIO_EXTRA_MODULES`; sem `GDK_BACKEND` e sem `WEBKIT_DISABLE_COMPOSITING_MODE` |
+| Frontend embutido em `usr/bin/AnimeCaos` (`strings`) | Contém `animecaos-pose-startup-v2.png` e `video/webm; codecs="vp9"` |
+| Execução com sistema completo, sem plugins GStreamer e sem WebKit do sistema | Home renderizada aos 8 e 20 s nas três variantes, com `v3.0.6-rc4` na barra lateral; `WebKitWebProcess` e `WebKitNetworkProcess` ativos, executados de `<AppDir>/usr/lib/webkit2gtk-4.1/` |
+
+Em 06/12/2026, a pedido do mantenedor, a `v3.0.6-rc4` deixou de ser pré-release e passou a ser a release mais recente (`gh release edit v3.0.6-rc4 --prerelease=false --latest`), com uma seção nas notas sobre as correções da 3.0.6. `GET /repos/henriqqw/AnimeCaos/releases/latest`, o endpoint consultado pelo atualizador, retorna `v3.0.6-rc4`. `update.Newer` ignora o sufixo ao comparar com a 3.0.5 (`3.0.6 > 3.0.5`) e considera `3.0.6-rc4` anterior a uma futura `3.0.6`, que também será oferecida a quem estiver no rc4.
+
+Pendências: teste em Linux Mint real, com GPU física e sessão Wayland; o quadrado preto de 51×59 px visto no Xvfb (registrado em [CODE_REVIEW.md](CODE_REVIEW.md)). Esta correção não alterou código Go.
+
+## Provider AnimesFHD (PR #3) — 05/12/2026
+
+Revisão e ajustes da contribuição externa no branch `feat/animesfhd`, que contém o commit do PR, os ajustes e o merge da `dev` (`c9429fd`). Ambiente: Windows 10, Go 1.27.4, `CGO_ENABLED=0`. Os testes Go abaixo rodaram antes e depois do merge da `dev`, com o mesmo resultado.
+
+| Comando | Resultado |
+|---|---|
+| `gofmt -l` (conteúdo normalizado para LF) em `internal/providers/animesfhd.go` e `animesfhd_test.go` | Sem diferenças |
+| `go vet ./internal/providers/` (após o merge, também `./internal/app/`) | Passou |
+| `go test ./internal/providers/ -run AnimesFHD -count=1 -v` | 16 testes passaram; `TestLiveAnimesFHD` pulado sem `ANIMECAOS_LIVE` |
+| `$env:ANIMECAOS_LIVE='1'; go test ./internal/providers/ -run '^TestLiveAnimesFHD$' -count=1 -v` | Passou em 5,49 s: busca `frieren`, 38 episódios e 2 fontes nativas |
+| `$env:TEMP='D:\dev\AnimeCaos\.task-cache\gotmp'; $env:TMP=$env:TEMP; go test ./internal/... -count=1` | Todos os pacotes passaram. Com `TEMP=C:\Windows\TEMP`, `TestHistoryMergesDownloadedPlaybackAndResumesOffline` (`internal/app`) falha com `Access is denied` neste ambiente, também num worktree limpo de `origin/main` (`ff5fbc3`); não é efeito desta mudança |
+| `wsl -d Ubuntu -- bash -lc 'cd <worktree>; CGO_ENABLED=1 go test -race -count=1 ./internal/providers/'` (Go 1.26.8 no WSL) | Passou, sem corrida detectada na busca concorrente de versões |
+
+Checagens na API pública com `curl`, também em 05/12/2026:
+
+- `GET /api/series?pagination=1&page=1&per_page=2&q=frieren` respondeu 200 com resultados usando o User-Agent `Mozilla/5.0 AnimeCaos/3.0`, com e sem `Referer`.
+- Na fonte `s4` legendada do filme das fixtures (`/api/episodes/1049086484300956`), o HLS é uma playlist de mídia sem faixa de legenda (`#EXT-X-MEDIA`) e o `subtitle_url` respondeu 404 com "Legenda indisponível para esta fonte.".
+
+Não validado localmente: reprodução no MPV (`TestLiveProviderPlayerMPVE2E` com `ANIMECAOS_LIVE_PROVIDER=animesfhd`), `go test -race` dos demais pacotes e `go test ./...` na raiz, que exige `frontend/dist` (o CI do PR executa os dois), e testes de interface, porque o frontend não mudou.
 
 ## Correção da troca da instalação no Windows — v3.0.5
 

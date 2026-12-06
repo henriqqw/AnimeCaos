@@ -1,5 +1,28 @@
 # Changelog
 
+## Contas: login AniList e diagnóstico de Discord e MyAnimeList (05/12/2026)
+
+- **Sintoma ([issue #4](https://github.com/henriqqw/AnimeCaos/issues/4)):** nenhuma conta externa conectava. O Discord mostrava “redirect_uri de OAuth2 inválido” e o AniList respondia `unsupported_grant_type`.
+- **Causa no AniList:** a URL de autorização do fluxo implícito enviava `redirect_uri` e `state`. Nesse fluxo o AniList aceita só `client_id` e `response_type=token` e devolve o token ao Redirect URL cadastrado. A origem do JSON foi confirmada comparando a resposta do servidor OAuth do AniList com a do MyAnimeList; relatos de outros clientes descrevem o mesmo comportamento.
+- **Correção no AniList:** a URL leva só os dois parâmetros documentados, e o campo `AniListRedirectURI` saiu de `integrations.Accounts`. A página do retorno local embute o `state` da tentativa no `POST /token`, que recusa requisições sem esse valor, e não pode ser carregada em iframe. O Redirect URL do cliente AniList é `http://localhost:9742`, conferido nas configurações do cliente.
+- **Discord:** o AnimeCaos passou a usar um app Discord novo, `1578955469748183052`, no login e no Rich Presence. O Developer Portal desse app precisa do Redirect `http://127.0.0.1:9744/`, com a barra final, de Public Client habilitado para a renovação do token, do nome `AnimeCaos` e da arte Rich Presence `logo`.
+- **MyAnimeList:** o cadastro atual é do tipo `web`, o único que exige Client Secret. Sem segredo no cofre, o login agora falha antes de abrir o navegador, com uma mensagem que explica o motivo; instalações com segredo legado seguem o fluxo anterior. A solução definitiva é um cliente do tipo `other` ou um serviço intermediário.
+- **Validação:** os testes Go foram escritos antes da correção, falharam pelo motivo esperado e passaram depois. Comandos e resultados em [Testes](docs/TESTING.md). Nenhum login com conta real foi feito. Requisitos na [especificação de login OAuth](docs/specs/oauth-account-login.md). O teste do core Android que acompanha este contrato entra na `android-mobile` na sincronização com a `dev`.
+
+## Catálogo: AnimesFHD (05/12/2026)
+
+- Contribuição externa (PR #3): adaptador da API pública do AnimesFHD (`animesfhd` no catálogo), sem chave nem cookie. A busca faz uma requisição por página; `Details` segue só as versões declaradas na ficha, com temporada e áudio explícitos, e junta legendado e dublado do mesmo episódio numa linha; `Resolve` aceita só fontes nativas MP4/HLS.
+- Ajustes da revisão: `Format` segue a convenção do AniList (`MOVIE`, `TV`); o adaptador não atribui `MALID`, que continua a cargo do catálogo; as versões são buscadas com até três requisições simultâneas, para caber no preflight de 12 s; uma versão ambígua ou com partes de numeração sobreposta é descartada sem esconder as demais; as requisições usam o User-Agent padrão do app, que a API aceitou em 05/12/2026.
+- Fontes legendadas cujo `subtitle_url` entrega arquivo de legenda (WebVTT, ASS ou SRT) são descartadas, porque `domain.Stream` ainda não leva legenda externa ao player. Em 05/12/2026, o `subtitle_url` do filme das fixtures respondeu 404 e o HLS não tinha faixa de legenda; essa fonte continua oferecida.
+- Testes offline com seis fixtures reais e casos sintéticos; o teste live opt-in passou em 05/12/2026 (Frieren: 38 episódios, 2 fontes nativas). A reprodução no MPV ainda não foi validada para esta fonte.
+
+## Core: separação por plataforma para o build Android (05/12/2026)
+
+- `internal/store` escolhe o driver SQLite por build tag (`modernc.org/sqlite` no desktop, `github.com/mattn/go-sqlite3` no Android) e ganhou `OpenMobile`, que não importa arquivos do desktop. O `go.mod` passa a declarar `mattn/go-sqlite3`, compilado só no build Android.
+- `internal/securestore` separa o contrato (`Store`, `ErrNotFound`, `ErrUnavailable`) do keyring do desktop; no Android, o host injeta o cofre.
+- `integrations.Accounts` aceita a função de abertura do navegador (`NewAccountsWithCredentialsAndOpen`), endereço e redirect do AniList configuráveis e um retorno opcional ao app (`animecaos://oauth/complete`), que recusa qualquer outra URL. No desktop, a página de conclusão do OAuth passou a ser HTML com a mesma mensagem.
+- Essas mudanças existiam só no working tree da antiga `codex/android-mobile`. Entram na `dev` para que a `android-mobile` receba o core por merge, sem editar `internal/` na branch mobile. Comandos e resultados em `docs/TESTING.md`.
+
 ## Repositório: branches `main`, `dev` e `android-mobile` (05/12/2026)
 
 - O repositório passa a ter três branches de longa duração: `main` (desktop estável e releases), `dev` (desktop e core Go compartilhado) e `android-mobile` (`dev` + app Android em `mobile/`). Nomes de branch, commits, PRs, issues e releases estão em `CONTRIBUTING.md`.

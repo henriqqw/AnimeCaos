@@ -29,6 +29,8 @@ Buckets usados pelo código incluem `settings`, `watchlist`, `history`, `downloa
 
 `Store.Open` executa `ImportLegacy`. A migração `python-v1` é transacional e idempotente. Lê `config.json`, `watchlist.json`, `history.json` e `manga_history.json` em diretórios conhecidos; antes de importar, faz uma cópia de cada arquivo em `legacy-backup/`. Uma lista/histórico Python sem ID atual é mantida com `provider=legacy`; o importador não inventa a identidade de temporada/episódio.
 
+`store.OpenMobile` prepara o mesmo esquema sem executar `ImportLegacy` nem procurar arquivos do desktop; é a entrada usada pelo host Android da branch `android-mobile`. O driver SQLite é escolhido por build tag: `modernc.org/sqlite` no desktop (`driver_desktop.go`) e `github.com/mattn/go-sqlite3` no Android (`driver_android.go`, compilado com CGO e NDK). `mobile_open_test.go` coloca um `config.json` legado no diretório e confirma que ele não é importado nem alterado. O esquema é criado com uma instrução por chamada `Exec`.
+
 O cache de mídia tem marcador separado `python-cache-v2`. A leitura de `cache/api_cache.db` (formato antigo) e `cache/discover_cache.json` tenta enriquecer capas e aliases de biblioteca/histórico. Cache corrompido não bloqueia a abertura: o marcador fica sem concluir para uma tentativa futura e os originais permanecem. As capas antigas com hash da URL continuam acessíveis pelo resolvedor `Image`.
 
 `legacy-backup/` é criado dentro do diretório de dados da versão Go. O importador não move o diretório de dados nem apaga os arquivos originais. A instalação Python em `Legacy/` é código de referência e é diferente dos arquivos de dados pessoais do usuário.

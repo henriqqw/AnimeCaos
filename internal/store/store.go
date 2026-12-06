@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,10 +29,20 @@ func (s *Store) sql() database {
 }
 
 func Open(dir string) (*Store, error) {
+	return open(dir, true)
+}
+
+// OpenMobile opens an isolated application-private store. It never probes or
+// imports desktop/Python files; Android users start with an explicit mobile DB.
+func OpenMobile(dir string) (*Store, error) {
+	return open(dir, false)
+}
+
+func open(dir string, importLegacy bool) (*Store, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return nil, e
 	}
-	db, e := sql.Open("sqlite", filepath.Join(dir, "state.db"))
+	db, e := sql.Open(sqliteDriverName(), filepath.Join(dir, "state.db"))
 	if e != nil {
 		return nil, e
 	}
@@ -47,18 +56,24 @@ func Open(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("dados da versão %d não são compatíveis com este aplicativo", version)
 	}
-	_, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-CREATE TABLE IF NOT EXISTS records (bucket TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(bucket,key));
-CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value BLOB NOT NULL, soft INTEGER NOT NULL, hard INTEGER NOT NULL, accessed INTEGER NOT NULL);
-PRAGMA user_version=1;`)
-	if e != nil {
-		db.Close()
-		return nil, e
+	for _, statement := range []string{
+		`PRAGMA journal_mode=WAL`,
+		`PRAGMA busy_timeout=5000`,
+		`CREATE TABLE IF NOT EXISTS records (bucket TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(bucket,key))`,
+		`CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value BLOB NOT NULL, soft INTEGER NOT NULL, hard INTEGER NOT NULL, accessed INTEGER NOT NULL)`,
+		`PRAGMA user_version=1`,
+	} {
+		if _, e = db.Exec(statement); e != nil {
+			db.Close()
+			return nil, e
+		}
 	}
 	s := &Store{DB: db, Dir: dir}
-	if e = s.ImportLegacy(); e != nil {
-		db.Close()
-		return nil, e
+	if importLegacy {
+		if e = s.ImportLegacy(); e != nil {
+			db.Close()
+			return nil, e
+		}
 	}
 	if e = s.Prune(); e != nil {
 		db.Close()

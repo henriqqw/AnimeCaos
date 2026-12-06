@@ -57,7 +57,11 @@ try {
   }
 
   $driverZip = Join-Path $work "geckodriver-v$geckoVersion-win64.zip"
-  $release = Invoke-RestMethod -Uri "https://api.github.com/repos/mozilla/geckodriver/releases/tags/v$geckoVersion" -Headers @{ 'User-Agent' = 'AnimeCaos-release-verifier' }
+  # Anônima, a consulta divide o limite de 60 pedidos por hora do IP com os outros runners e pode receber 403.
+  # Com o GITHUB_TOKEN do job, vale o limite do repositório. Fora do CI, sem token, ela continua anônima.
+  $apiHeaders = @{ 'User-Agent' = 'AnimeCaos-release-verifier' }
+  if ($env:GITHUB_TOKEN) { $apiHeaders['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+  $release = Invoke-RestMethod -Uri "https://api.github.com/repos/mozilla/geckodriver/releases/tags/v$geckoVersion" -Headers $apiHeaders
   $asset = $release.assets | Where-Object { $_.name -eq "geckodriver-v$geckoVersion-win64.zip" } | Select-Object -First 1
   if (-not $asset -or $asset.digest -ne "sha256:$geckoZipSha256") { throw 'Digest da release oficial do GeckoDriver divergiu do hash fixado.' }
   Invoke-WebRequest -Uri "https://github.com/mozilla/geckodriver/releases/download/v$geckoVersion/geckodriver-v$geckoVersion-win64.zip" -OutFile $driverZip

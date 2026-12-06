@@ -21,8 +21,15 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$destination"
 
-official_gecko_sha256="$(curl --fail --location --silent --show-error \
-  -H 'User-Agent: AnimeCaos-release-verifier' \
+# Anônima, a consulta divide o limite de 60 pedidos por hora do IP com os
+# outros runners e pode receber 403. Com o GITHUB_TOKEN do job, vale o limite
+# do repositório. Fora do CI, sem token, ela continua anônima.
+gecko_api_headers=(-H 'User-Agent: AnimeCaos-release-verifier')
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  gecko_api_headers+=(-H "Authorization: Bearer $GITHUB_TOKEN")
+fi
+official_gecko_sha256="$(curl --fail --location --silent --show-error --retry 3 \
+  "${gecko_api_headers[@]}" \
   "https://api.github.com/repos/mozilla/geckodriver/releases/tags/v$gecko_version" \
   | jq -r '.assets[] | select(.name == "geckodriver-v0.37.1-linux64.tar.gz") | .digest')"
 [[ "$official_gecko_sha256" == "sha256:$gecko_sha256" ]] || {

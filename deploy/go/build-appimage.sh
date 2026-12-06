@@ -34,7 +34,9 @@ if [[ -d "$libdir/gio/modules" ]]; then
 fi
 cat > "$appdir/apprun-hooks/animecaos.sh" <<'HOOK'
 export PATH="$APPDIR/usr/bin:$PATH"
-# WEBKIT_EXEC_PATH is ignored by release WebKitGTK; helper path is patched in libwebkit2gtk.
+# libwebkit2gtk is patched to launch its helpers from ././/lib/x86_64-linux-gnu/webkit2gtk-4.1,
+# which resolves against the working directory for the whole session.
+cd "$APPDIR/usr"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib/firefox:$APPDIR/usr/lib:$APPDIR/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 export WEBKIT_INJECTED_BUNDLE_PATH="$APPDIR/usr/lib/webkit2gtk-4.1/injected-bundle"
 export GIO_EXTRA_MODULES="$APPDIR/usr/lib/gio/modules"
@@ -45,12 +47,6 @@ for binary in mpv ffmpeg ffprobe; do args+=(--executable "$appdir/usr/bin/$binar
 # RPATH even with --deploy-deps-only, which breaks GeckoDriver's static PIE and
 # Firefox's own launcher. Firefox ships its private libraries and AppRun adds
 # that directory to LD_LIBRARY_PATH.
-# Patch the compiled /usr prefix to a same-length relative path. AppRun changes cwd to usr/.
-while IFS= read -r -d '' library; do
-  if grep -aq "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1" "$library"; then
-    sed -i -e "s#/usr#././#g" "$library"
-  fi
-done < <(find "$appdir/usr/lib" -type f -name "libwebkit2gtk*.so*" -print0)
 for binary in WebKitNetworkProcess WebKitWebProcess WebKitGPUProcess; do
   if [[ -x "$webkit/$binary" ]]; then args+=(--deploy-deps-only "$appdir/usr/lib/webkit2gtk-4.1/$binary"); fi
 done
@@ -84,6 +80,20 @@ mv "$appdir/usr/bin/animecaos-cli" "$cli_hold"
 "$tool" "${args[@]}" --plugin gtk --desktop-file "$root/deploy/go/com.animecaos.App.desktop" --icon-file "$appdir/com.animecaos.App.png"
 mv "$cli_hold" "$appdir/usr/bin/animecaos-cli"
 cli_hold=""
+# Release WebKitGTK ignores WEBKIT_EXEC_PATH and launches its helpers from a
+# compiled-in directory. Without this patch it runs the host's helpers, or
+# aborts when the host has none. Only linuxdeploy copies the library, so the
+# patch must run after it. Replacing just the "/usr" prefix with "././" keeps
+# every byte offset of the ELF file unchanged.
+webkit_library="$appdir/usr/lib/libwebkit2gtk-4.1.so.0"
+webkit_library_size="$(stat -c %s "$webkit_library")"
+sed -i 's#/usr\(/lib/x86_64-linux-gnu/webkit2gtk-4\.1\)#././\1#g' "$webkit_library"
+if [[ "$(stat -c %s "$webkit_library")" != "$webkit_library_size" ]] \
+  || grep -aqF '/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1' "$webkit_library" \
+  || ! grep -aqF '././/lib/x86_64-linux-gnu/webkit2gtk-4.1' "$webkit_library"; then
+  echo 'O patch do caminho dos auxiliares WebKit em libwebkit2gtk falhou' >&2
+  exit 1
+fi
 system_licenses="$appdir/usr/share/licenses/AnimeCaos/licenses/system"
 mkdir -p "$system_licenses"
 declare -A runtime_packages=()

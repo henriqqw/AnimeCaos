@@ -11,13 +11,36 @@ mkdir -p "$data_dir"
 cp "$appimage" "$target"
 chmod +x "$target"
 
+record_webview_processes() {
+  local pid
+  for pid in $(pgrep -f 'AppRun\.wrapped' || true); do echo "app $(readlink -f "/proc/$pid/exe" 2>/dev/null)"; done
+  for pid in $(pgrep -f 'WebKitWebProcess' || true); do echo "web $(readlink -f "/proc/$pid/exe" 2>/dev/null)"; done
+}
+
+# state.db only proves the Go backend started. The window shows nothing when
+# WebKitWebProcess dies (for example on a <video> without GStreamer plugins)
+# or when the bundled WebKit launches host helpers instead of its own.
+webview_runs_from_bundle() {
+  local processes="$1" app_exe app_root
+  app_exe="$(awk '$1 == "app" { print $2; exit }' "$processes")"
+  case "$app_exe" in
+    */usr/bin/*) app_root="${app_exe%/usr/bin/*}" ;;
+    ?*) app_root="$(dirname "$app_exe")" ;;
+    *) return 1 ;;
+  esac
+  grep -qxF "web $app_root/usr/lib/webkit2gtk-4.1/WebKitWebProcess" "$processes"
+}
+
 run_app_until_database_exists() {
-  local image="$1" log="$root/appimage-startup.log" status=0
+  local image="$1" log="$root/appimage-startup.log" processes="$root/webview-processes.txt" status=0 sampler
   export APPIMAGE_EXTRACT_AND_RUN=1 ANIMECAOS_DATA_DIR="$data_dir" GDK_BACKEND=x11
+  (sleep 14; record_webview_processes) >"$processes" 2>&1 &
+  sampler=$!
   set +e
   timeout --signal=TERM --kill-after=5s 18s xvfb-run -a dbus-run-session -- "$image" >"$log" 2>&1
   status=$?
   set -e
+  wait "$sampler" || true
   if [[ "$status" -ne 124 && "$status" -ne 137 ]]; then
     cat "$log" >&2
     echo "O AppImage encerrou inesperadamente (exit=$status)" >&2
@@ -26,6 +49,11 @@ run_app_until_database_exists() {
   if [[ ! -s "$database" ]]; then
     cat "$log" >&2
     echo "AnimeCaos não criou state.db durante a execução do AppImage" >&2
+    return 1
+  fi
+  if ! webview_runs_from_bundle "$processes"; then
+    cat "$log" "$processes" >&2
+    echo "O WebKitWebProcess do AppImage não estava ativo 14 s após abrir, ou veio de fora do AppImage" >&2
     return 1
   fi
 }

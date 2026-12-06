@@ -144,7 +144,9 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   interface. O fluxo não vale para `wails dev` ou Flatpak. Com a janela
   fechada pelo X, o app fica na bandeja do Windows; reabrir pelo atalho ou
   pela bandeja repete a checagem, no máximo uma vez por hora quando a anterior
-  não achou versão nova.
+  não achou versão nova. Dois minutos depois de abrir, o app apaga a instalação
+  anterior que a troca deixou ao lado da pasta, o pacote baixado e as cópias do
+  helper.
 - A release histórica `v2.0.0` para Windows tem um atualizador Python que
   consulta a mesma API e escolhe o ZIP Windows. Na primeira versão 3.x, ela
   detecta a versão nova e pede confirmação para copiar o ZIP. Depois da

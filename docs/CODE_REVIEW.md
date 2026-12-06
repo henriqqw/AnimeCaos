@@ -2,6 +2,13 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] Atualizações deixavam 2,2 GB por versão no disco — corrigido na `dev`
+
+- **Evidência:** em 06/12/2026, `D:\AnimeCaos.previous-20261206-014122` (1.474 MB), `%APPDATA%\AnimeCaos\updates` com o ZIP da 3.0.6 (639 MB) e sete cópias de 80 MB do helper, a mais antiga de outubro. `runHelper` renomeava a instalação para `.previous-<data>` e retornava sem apagá-la; nem o pacote nem a cópia do helper eram removidos.
+- **Impacto:** cada atualização somava o tamanho da instalação mais o do pacote no disco do usuário, e o cache de imagens crescia sem limite.
+- **Correção:** `StartMaintenance` roda dois minutos depois de abrir, depois da janela de rollback do helper, e apaga só o que reconhece como resto: nomes exatos do helper, pasta com `AnimeCaos.exe` ou arquivo ELF, arquivos parados há mais de uma hora em `updates/` e pacotes não mais novos que a versão atual. Uma simulação sobre os arquivos reais desta máquina listou exatamente os 2,6 GB de restos e preservou a instalação, um setup baixado pelo usuário e o log do helper.
+- **Limite:** a v3.0.6 e as anteriores não têm a limpeza; os restos atuais somem na primeira inicialização da versão que a contém.
+
 ### [P2] Pacote embutia 59 MB de arte sem uso ou superdimensionada — corrigido na `dev`
 
 - **Evidência:** em 06/12/2026, o `frontend/dist` tinha 62 MB e o executável Linux 79,0 MB. Só 7 dos 43 PNGs da mascote eram referenciados (um deles só pela prévia local em Three.js); os outros 36 somavam 39 MB. As artes usadas tinham entre 1254 e 1446 px no maior lado, para exibição entre 42 e 180 px, e o vídeo da splash tinha 1200 × 1558 px para exibição de até 520 px de altura.

@@ -35,9 +35,9 @@ Três auditorias, de frontend, backend e empacotamento, leram o código com refe
 ### Pacote e disco
 
 - **DES-1 — Assets embutidos.** `frontend/public` só contém arquivos referenciados pela interface, cada imagem com até 256 KiB, o vídeo com até 3 MiB e o total com até 4 MiB. As artes-mestre ficam em `assets/`.
-- **DES-2 — Restos do atualizador.** Depois de abrir a versão nova, o helper apaga a instalação anterior e o pacote. Na inicialização, o app apaga as cópias do helper que não estejam em uso, partes `.part` abandonadas e pacotes cuja versão não seja mais nova que a atual. Se a troca falhar, a instalação anterior é restaurada, como hoje.
-- **DES-3 — Progresso do atualizador.** O download reporta progresso só quando o percentual inteiro muda (no máximo 101 chamadas) e não lê o pacote outra vez para calcular o hash.
-- **DES-4 — Cache de imagens.** `images/` tem teto de 150 MB. Ao passar dele, os arquivos usados há mais tempo são apagados até 120 MB. A poda roda na inicialização e em "Limpar cache"; cada uso atualiza a data do arquivo.
+- **DES-2 — Restos do atualizador.** Dois minutos depois de abrir, bem depois dos três segundos em que o helper ainda pode restaurar a instalação anterior, o app apaga `<instalação>.previous-<data>` e `<instalação>.failed` quando contêm `AnimeCaos.exe` (no AppImage, quando começam com cabeçalho ELF), cópias do helper e downloads parciais parados há mais de uma hora e pacotes cuja versão não é mais nova que a atual. A limpeza fica no app, e não no helper, porque o helper é uma cópia da versão substituída: assim ela vale já na primeira atualização depois desta release e apaga os restos das anteriores.
+- **DES-3 — Progresso do atualizador.** O download reporta progresso só quando o percentual inteiro muda (no máximo 101 chamadas), e o helper copia o AppImage por streaming, sem carregá-lo inteiro na memória.
+- **DES-4 — Cache de imagens.** `images/` tem teto de 150 MB. Na mesma manutenção de DES-2, os arquivos usados há mais tempo são apagados até 120 MB, assim como gravações parciais paradas há mais de uma hora. Cada leitura do cache atualiza a data do arquivo, no máximo uma vez por dia.
 
 ### Processos e memória
 
@@ -79,5 +79,8 @@ Cada requisito tem um teste automatizado que falha antes da correção, exceto o
 | Requisito | Teste | Estado |
 |---|---|---|
 | DES-1 | `TestFrontendPublicShipsOnlyReferencedLightAssets` | Implementado (PR #18) |
-| DES-2 a DES-15 | Definidos nas PRs de implementação | Pendente |
+| DES-2 | `TestRemoveUpdateLeftoversDeletesOnlyOwnBackupsAndOldPackages`, `TestRemoveUpdateLeftoversHandlesAppImageBackups` | Implementado (PR #20) |
+| DES-3 | `TestDownloadReportsProgressOncePerPercent`, `TestUpdateHelperReplacesAppImage`, `TestUpdateHelperRejectsPackageThatIsNotAnAppImage` | Implementado (PR #20) |
+| DES-4 | `TestPruneImageCacheRemovesLeastRecentlyUsedFirst`, `TestImageCacheHitRefreshesUseTime` | Implementado (PR #20) |
+| DES-5 a DES-15 | Definidos nas PRs de implementação | Pendente |
 | DES-16 a DES-20 | Ensaio com tag | Fase 2 |

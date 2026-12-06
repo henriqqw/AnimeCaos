@@ -79,12 +79,14 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
 | `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
 | `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable` |
-| `images.go` | Busca/cache de imagem e recuperação de capas |
+| `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
+| `maintenance.go` | Manutenção de disco dois minutos depois de abrir: restos de atualizações (instalação anterior, pacotes, cópias do helper) e poda do cache de imagens para 120 MB quando passa de 150 MB |
 | `service_test.go` | Busca canônica, cancelamento, autoplay concorrente, limpeza da sessão do player, mídia offline e live opt-in; o teste de stream registra o título/episódio de entrada e a resolução real |
 | `availability_test.go` | Preflight de disponibilidade: concorrência, cancelamento, cache, prazos e publicação parcial sem cards não validados |
 | `history_cover_test.go` | Aliases legados e persistência de capa recuperada |
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
+| `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
 
@@ -171,9 +173,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/platform/process_windows.go`, `process_unix.go` | Opções de subprocesso e espera pelo processo anterior durante reinicialização |
 | `internal/platform/publish.go` | Publicação de arquivo temporário |
 | `internal/platform/publish_test.go` | Não sobrescrever arquivo já existente |
-| `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app |
+| `internal/update/update.go` | Releases, checksum, staging, helper com diretório de trabalho fora da instalação, espera por processos do pacote, substituição, limpeza do stage e relançamento visível do app; progresso reportado uma vez por percentual e cópia do AppImage por streaming |
 | `internal/update/parent_windows.go`, `parent_unix.go` | Espera do processo pai; no Windows, localização dos processos dentro da instalação e encerramento do WebView2 empacotado |
-| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows |
+| `internal/update/update_test.go`, `parent_windows_test.go` | Regras de versão, staging, atualização e espera/encerramento de processos do pacote no Windows; progresso por percentual e troca do AppImage |
 
 ## Legado
 

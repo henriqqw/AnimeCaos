@@ -285,6 +285,7 @@ func main() {
 			if !developmentBuild {
 				service.StartStartupAutoUpdate()
 			}
+			service.StartMaintenance()
 		},
 		OnBeforeClose: func(ctx context.Context) bool {
 			saveWindowGeometry(ctx, service)

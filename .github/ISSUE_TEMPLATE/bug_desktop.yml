@@ -1,0 +1,78 @@
+name: Bug no desktop
+description: Algo não funciona no app para Windows ou Linux.
+title: "[desktop] "
+labels: ["bug", "desktop"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Confira antes se já existe uma issue igual. Não cole tokens, cookies, senhas ou URLs assinadas.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do AnimeCaos
+      description: Aparece na barra lateral do app.
+      placeholder: "3.0.6-rc4"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistema e pacote
+      options:
+        - Windows (instalador)
+        - Windows (ZIP portátil)
+        - Linux (AppImage)
+        - Outro
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: Versão do sistema
+      placeholder: "Windows 11 24H2, Linux Mint 22.1"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - Busca ou catálogo
+        - Fonte de episódios
+        - Reprodução (MPV)
+        - Downloads
+        - Mangás
+        - Contas e integrações (AniList, MyAnimeList, Discord)
+        - Atualização ou instalação
+        - Interface
+        - Outra
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. Abrir o app
+        2. Buscar "naruto"
+        3. Abrir o episódio 1
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que deveria acontecer
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: O que aconteceu
+      description: Mensagem de erro ou print.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: Remova tokens, cookies e URLs assinadas antes de colar.
+      render: text

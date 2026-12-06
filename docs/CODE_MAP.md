@@ -1,6 +1,6 @@
 # Mapa do código
 
-Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go.
+Mapa conferido em 05/12/2026. Atualize junto com mudanças de responsabilidade, telas, métodos ou scripts. O conteúdo de `Legacy/` não entra no runtime Go. Este mapa cobre as branches `main` e `dev`; a pasta `mobile/` só existe na `android-mobile` e tem mapa próprio em `mobile/docs/CODE_MAP.md`.
 
 ## Raiz e empacotamento
 
@@ -22,7 +22,7 @@ Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, 
 | `deploy/go/verify-appimage.sh` | Testa os MPV/FFmpeg/FFprobe/Firefox/GeckoDriver extraídos do AppImage, iframe JS, abertura com `WebKitWebProcess` ativo de dentro do AppImage, aplicação do update e preservação de `state.db` |
 | `deploy/go/bootstrap-appimage-tools.sh` | Obtém ferramentas AppImage com versões e SHA-256 fixados |
 | `scripts/write-release-manifest.ps1` | Gera inventário SHA-256 e tamanho dos arquivos do stage após assinatura |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma, builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode |
 | `THIRD-PARTY-NOTICES.md`, `licenses/` | Avisos, textos de licença e fontes/metadados de dependências distribuídas |
 | `build/appicon.png`, `build/windows/icon.ico` | Recursos-fonte de ícone do Wails |
 | `build/windows/info.json` | Metadados de identidade usados pela integração Windows do Wails |
@@ -36,10 +36,14 @@ Mapa conferido em 21/10/2026. Atualize junto com mudanças de responsabilidade, 
 | `public/icon.png`, `public/icon.ico` | Ícones copiados para pacotes |
 | `assets/screenshots/` | Capturas usadas como material visual do projeto; não são telas do runtime |
 | `README.md`, `CHANGELOG.md` | Apresentação do app, galeria de telas, instalação, uso, arquitetura e histórico da aplicação Go |
-| `AGENTS.md` | Regras de trabalho e atualização da documentação para futuras sessões |
+| `AGENTS.md` | Regras de trabalho, branches, commits e atualização da documentação para sessões de agentes |
+| `CLAUDE.md` | Entrada do Claude Code: importa `AGENTS.md` e repete as regras de branch e commit |
+| `CONTRIBUTING.md` | Branches `main`/`dev`/`android-mobile`, worktree por tarefa, nomes de branch, commits, PRs, sincronização do core, releases e issues |
+| `.github/PULL_REQUEST_TEMPLATE.md` | Template de PR com conferência da base, testes executados e documentação atualizada |
+| `.github/ISSUE_TEMPLATE/` | Formulários de bug no desktop, bug no Android e sugestão; `config.yml` encaminha dúvidas ao Q&A do Discussions |
 | `docs/architecture/SEARCH_PIPELINE_PLAN.md` | Arquitetura, comportamento implementado e próximos alvos para busca em lote, latência, identidade e preflight |
 | `docs/architecture/CATALOG_EXPANSION.md` | Contrato, registro, fluxo e critérios para integrar novos provedores de anime |
-| `.gitignore` | Exclusões do repositório; os ícones-fonte Wails têm exceções explícitas |
+| `.gitignore` | Exclusões do repositório; os ícones-fonte Wails têm exceções explícitas. Inclui `.task-cache/` e os artefatos locais de `mobile/`, para que não apareçam no `git status` da `main` e da `dev` |
 
 ## Frontend
 
@@ -98,6 +102,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/providers/selenium_test.go` | Preferências do Firefox, envelope WebDriver e inspeção de players renderizados |
 | `internal/providers/blogger.go` | Parser RPC e renditions Blogger |
 | `internal/providers/catalog.go` | Busca paralela, cache curto de páginas por consulta/provedor, aliases, expansão de temporada/ano com filtro de identidade, metadados visuais aplicados apenas a IDs canônicos exatos, correspondência por sequência de palavras, ranking, deduplicação, variantes e correspondência segura de episódios entre fontes |
+| `internal/catalogsearch/search.go` | Orquestração da pesquisa (candidatos, aliases, identidade canônica e paginação) chamada por `Service.Search`; o host Android da branch `android-mobile` reutiliza o pacote |
 | `internal/providers/search_intent.go` | Reconhece sufixos explícitos de temporada e ano de lançamento, produzindo consulta base sem remover esses qualificadores da correspondência final |
 | `internal/app/availability.go` | Preflight do E1 da temporada consultada, FFprobe opcional para faixas de áudio, pool 6/2, cache separado por temporada e comparação de qualidade para a resposta em lote |
 | `internal/providers/animefire_test.go` | Contrato, streams offline, cancelamento/recuperação e live opt-in |

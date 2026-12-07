@@ -1,5 +1,10 @@
 # Changelog
 
+## Discord: capa do anime no Rich Presence (06/12/2026)
+
+- A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.
+- Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
+
 ## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
 
 - Downloads de episódios em HLS paravam em 99% e falhavam com `FFmpeg: … Error during demuxing: I/O error`. O FFmpeg já tinha gravado o episódio inteiro, mas terminava com erro, e a fila apagava o arquivo.

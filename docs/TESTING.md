@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Rich Presence com a capa do anime — 06/12/2026
+
+Pedido: a presença no Discord como a dos apps de música, com a capa como imagem principal e o logo do app no círculo menor. Mudança na PR #36.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run Discord` com um stub no comportamento anterior (sempre o `logo`) | Falharam `TestDiscordAssetsShowTheCoverWithTheAppLogo` e `TestDiscordPresenceSendsTheAnimeCover`: `large_image` era `logo` mesmo com capa https. |
+| O mesmo comando com a mudança | Todos passaram, inclusive os testes de pausa, relógio e reconexão que já existiam. |
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+
+Não verificado: a presença num Discord Desktop real; fica para o teste do app compilado antes da release.
+
 ## Downloads HLS que falhavam no fim com "I/O error" — 06/12/2026
 
 Relato: na versão instalada no Windows, os downloads dos episódios 1 a 3 de "Tempal: Item no Chikara" paravam em 99% e falhavam com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Pela AnimesFHD e pela Otakulogia, o episódio 1 resolveu para a mesma fonte: HLS fMP4 da CDN do AnimeFire, com segmentos de extensão `.jpg`, vídeo AV1 1080p, áudio AAC e playlist VOD de 237 segmentos com `#EXT-X-ENDLIST`. Correção na PR #34.

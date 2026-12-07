@@ -5,7 +5,7 @@
  * every release adds its entry here when the version is bumped
  * (CONTRIBUTING.md, release step 1); version_consistency_test.go checks it.
  */
-export type WhatsNewIcon = "downloads" | "refresh" | "list" | "play" | "manga" | "history" | "search" | "settings" | "discord";
+export type WhatsNewIcon = "downloads" | "refresh" | "list" | "play" | "manga" | "history" | "search" | "settings" | "external" | "discord";
 export type WhatsNewItem = { icon: WhatsNewIcon; title: string; text: string };
 export type WhatsNewRelease = {
   version: string;
@@ -20,6 +20,21 @@ export type WhatsNewRelease = {
 };
 
 export const releases: WhatsNewRelease[] = [
+  {
+    version: "3.2.0",
+    date: "2026-12-07",
+    headline: "O Discord acompanha o app inteiro",
+    items: [
+      { icon: "discord", title: "Presença em todo o app", text: "Fora de um anime, o Discord mostra a seção aberta, como “Explorando mangás”, sem citar obras." },
+      { icon: "manga", title: "Mangá no Discord", text: "Lendo, aparecem o título, o capítulo e a página, com a capa do mangá." },
+      { icon: "external", title: "Link para o site", text: "Toda presença tem o botão “Conhecer o AnimeCaos”, que leva quem vê o seu perfil ao site." },
+      { icon: "history", title: "Novidades a cada versão", text: "Esta janela aparece uma vez depois de cada atualização; a versão na barra lateral a reabre." },
+    ],
+    fixes: [
+      "“Tentar de novo” logo depois de uma falha não é mais recusado.",
+      "Se o Discord recusar uma presença, o motivo aparece no Diagnóstico.",
+    ],
+  },
   {
     version: "3.1.1",
     date: "2026-12-07",

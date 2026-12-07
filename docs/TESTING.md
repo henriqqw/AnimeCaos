@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Preparação da v3.2.0 — 07/12/2026
+
+A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.2.0; as notas estão em `docs/release-notes/v3.2.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run 'TestVersionDefaultsMatchWailsJSON\|TestWhatsNewCoversTheCurrentVersion' -count=1 -v` (Windows) | Os dois passaram. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26) | Sem diagnósticos; 67 de 67 testes. |
+
+O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação sai sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+
 ## Diálogo "O que há de novo" — 07/12/2026
 
 Mudança na PR #43.

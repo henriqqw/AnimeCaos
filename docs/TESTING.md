@@ -4,6 +4,17 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Preparação da v3.1.1 — 07/12/2026
+
+A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.1.1; as notas estão em `docs/release-notes/v3.1.1.md`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run TestVersionDefaultsMatchWailsJSON -count=1 -v` (Windows) | Passou. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+
+O workflow de release mudou nesta versão (teste de download com o FFmpeg empacotado, PR #34, e prazo do teste de fumaça do Firefox, PR #33), então a publicação passa antes por um ensaio `v3.1.1-rc1`.
+
 ## App compilado com as PRs #35 e #36 — 07/12/2026
 
 Executável gerado com as tags da release (`go build -trimpath -tags desktop,production`, frontend compilado numa cópia Linux), com as duas branches aplicadas, os binários de mídia da instalação (`D:\AnimeCaos\bin`, FFmpeg 9.0.2) e dados isolados por `ANIMECAOS_DATA_DIR`. A pasta de downloads foi trocada para o D: nas Configurações. A janela foi controlada com permissão do usuário.

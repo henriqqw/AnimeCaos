@@ -135,7 +135,7 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
   Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
-  `info.productVersion` do `wails.json` (3.1.0); o teste
+  `info.productVersion` do `wails.json` (3.1.1); o teste
   `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
   `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
   O atualizador verifica a release no começo

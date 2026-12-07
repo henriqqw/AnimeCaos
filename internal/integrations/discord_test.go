@@ -3,6 +3,8 @@ package integrations
 import (
 	"encoding/json"
 	"net"
+	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,5 +168,79 @@ func TestDiscordPresenceShowsAnimeEpisodePauseAndElapsedTime(t *testing.T) {
 	resumed := activity(read())
 	if resumed["state"] != "T2 · Ep. 4 · Esperança" || resumed["timestamps"] == nil {
 		t.Fatalf("resumed Discord activity did not restart its timer: %+v", resumed)
+	}
+}
+
+// The presence shows the anime cover as the large picture and the app logo in
+// the small circle, as music apps show the album and their own logo. Discord
+// only loads https images; anything else keeps the logo as the large picture.
+func TestDiscordAssetsShowTheCoverWithTheAppLogo(t *testing.T) {
+	cover := "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-qQTzQnEJJ3oB.jpg"
+	got := discordAssets("Sousou no Frieren", cover)
+	want := map[string]string{"large_image": cover, "large_text": "Sousou no Frieren", "small_image": "logo", "small_text": "AnimeCaos"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("assets = %v; want %v", got, want)
+	}
+	logo := map[string]string{"large_image": "logo", "large_text": "AnimeCaos"}
+	for _, unusable := range []string{"", "http://example.com/cover.jpg", "data:image/jpeg;base64,AAAA", `D:\AnimeCaos\covers\frieren.jpg`, "https://example.com/" + strings.Repeat("a", 260) + ".jpg"} {
+		if got := discordAssets("Sousou no Frieren", unusable); !reflect.DeepEqual(got, logo) {
+			t.Errorf("assets for cover %.40q = %v; want the logo alone", unusable, got)
+		}
+	}
+}
+
+func TestDiscordPresenceSendsTheAnimeCover(t *testing.T) {
+	activities := make(chan map[string]any, 8)
+	d := &Discord{}
+	d.dial = func() (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			if op, _, err := discordFrame(server); err != nil || op != 0 {
+				return
+			}
+			if (&Discord{}).write(server, 1, map[string]any{"evt": "READY"}) != nil {
+				return
+			}
+			for {
+				op, payload, err := discordFrame(server)
+				if err != nil {
+					return
+				}
+				var frame struct {
+					Args struct {
+						Activity map[string]any `json:"activity"`
+					} `json:"args"`
+				}
+				if op == 1 && json.Unmarshal(payload, &frame) == nil && frame.Args.Activity != nil {
+					activities <- frame.Args.Activity
+				}
+			}
+		}()
+		return client, nil
+	}
+	assets := func() map[string]any {
+		t.Helper()
+		select {
+		case activity := <-activities:
+			assets, _ := activity["assets"].(map[string]any)
+			return assets
+		case <-time.After(3 * time.Second):
+			t.Fatal("Discord activity update was not sent")
+			return nil
+		}
+	}
+	first := "https://cdn.example.com/frieren.jpg"
+	d.UpdatePlayback(DiscordPlayback{Title: "Sousou no Frieren", Season: 1, Episode: 1, Cover: first, Playing: true})
+	d.Configure(true)
+	defer d.Close()
+	if got := assets(); got["large_image"] != first || got["small_image"] != "logo" || got["large_text"] != "Sousou no Frieren" {
+		t.Fatalf("assets = %v; want the cover with the app logo", got)
+	}
+	// The cover can arrive after playback starts (a title opened from history).
+	second := "https://cdn.example.com/frieren-large.jpg"
+	d.UpdatePlayback(DiscordPlayback{Title: "Sousou no Frieren", Season: 1, Episode: 1, Cover: second, Position: 1, Playing: true})
+	if got := assets(); got["large_image"] != second {
+		t.Fatalf("assets after the cover changed = %v; want %s", got, second)
 	}
 }

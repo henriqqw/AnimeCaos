@@ -52,6 +52,7 @@ type Service struct {
 	ctx               context.Context
 	cancel            context.CancelFunc
 	mu                sync.Mutex
+	whatsNew          *WhatsNew // guarded by mu; cleared by MarkWhatsNewSeen
 	playMu            sync.Mutex
 	playRequest       uint64
 	ops               map[string]operation
@@ -104,6 +105,8 @@ type Initial struct {
 	// Platform is runtime.GOOS. On Linux, Wails forces WebKitGTK to render
 	// without the GPU, and the interface turns off effects painted on the CPU.
 	Platform string `json:"platform"`
+	// WhatsNew, when set, opens the "O que há de novo" dialog once.
+	WhatsNew *WhatsNew `json:"whatsNew,omitempty"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
@@ -130,6 +133,8 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	if e != nil {
 		return nil, e
 	}
+	// Before anything else writes: the check tells a used install from a fresh one.
+	whatsNew := loadWhatsNew(db, update.Version)
 	g, e := media.NewGateway()
 	if e != nil {
 		db.Close()
@@ -140,7 +145,7 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 		emit = func(string, any) {}
 	}
 	c := netx.New()
-	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}}
+	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}, whatsNew: whatsNew}
 	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{providers.NewAnimeFire(c), providers.NewSushiAnimes(c), providers.NewOnlineCC(c), providers.NewOtakulogia(c), providers.NewAnimesFHD(c)}, Store: db}
 	s.metadata = integrations.NewMetadata(c, db)
 	s.accounts = integrations.NewAccounts(db, s.metadata)
@@ -190,7 +195,10 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS}
+	s.mu.Lock()
+	whatsNew := s.whatsNew
+	s.mu.Unlock()
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS, WhatsNew: whatsNew}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
 	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {

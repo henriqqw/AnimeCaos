@@ -1,5 +1,10 @@
 # Changelog
 
+## Interface: diálogo "O que há de novo" (07/12/2026)
+
+- Na primeira abertura depois de uma atualização, o app mostra o que mudou: título da versão, três ou quatro destaques, correções e o link para as notas completas. Ele aparece uma vez por versão e nunca numa instalação nova; quem pulou versões vê as anteriores recolhidas.
+- A versão na barra lateral e Configurações › Manutenção reabrem o diálogo. O conteúdo de cada versão fica em `frontend/src/whatsNew.ts`, e a preparação de release passa a exigir a entrada da nova versão (PR #43).
+
 ## Discord: presença no app e no leitor de mangá (07/12/2026)
 
 - Fora de um anime, o Rich Presence mostra a seção aberta ("Explorando mangás", "Nos downloads", "Escolhendo um anime"), com o logo do AnimeCaos como imagem e o tempo desde que você começou a navegar. Nenhuma frase cita o título de uma obra.

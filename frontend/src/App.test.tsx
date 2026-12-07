@@ -11,6 +11,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
+import WhatsNewDialog from "./WhatsNewDialog";
+import type { WhatsNewRelease } from "./whatsNew";
 import { api } from "./api";
 import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -43,6 +45,7 @@ vi.mock("./api", () => ({
     SaveMangaProgress: vi.fn(),
     SetSection: vi.fn(),
     SetReading: vi.fn(),
+    MarkWhatsNewSeen: vi.fn(),
     OfflinePages: vi.fn(),
     DownloadManga: vi.fn(),
     Accounts: vi.fn(),
@@ -121,6 +124,7 @@ beforeEach(() => {
   vi.mocked(api.SaveMangaProgress).mockResolvedValue();
   vi.mocked(api.SetSection).mockResolvedValue();
   vi.mocked(api.SetReading).mockResolvedValue();
+  vi.mocked(api.MarkWhatsNewSeen).mockResolvedValue();
   vi.mocked(api.DownloadManga).mockResolvedValue();
   globalThis.IntersectionObserver = class {
     observe() {}
@@ -1037,5 +1041,111 @@ describe("presença no Discord", () => {
     fireEvent.click(await screen.findByRole("button", { name: `Ler ${file.title}` }));
     expect(await screen.findByAltText("Página 1")).toBeTruthy();
     await waitFor(() => expect(api.SetReading).toHaveBeenCalledWith({ title: "Dandadan", chapter: "Cap. 12", cover, page: 0, pages: 3 }));
+  });
+});
+
+describe("novidades da versão", () => {
+  afterEach(() => {
+    delete (window as { go?: unknown }).go;
+  });
+  const withWhatsNew = () =>
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.1.1", accounts: [], whatsNew: { version: "3.1.1", since: "" } });
+
+  it("abre depois da splash, prende o foco e registra a versão ao continuar", async () => {
+    withWhatsNew();
+    await renderReadyApp();
+    const dialog = await screen.findByRole("dialog", { name: "Downloads confiáveis no Windows" });
+    expect(within(dialog).getByText("v3.1.1")).toBeTruthy();
+    expect(within(dialog).getByText("Downloads concluem")).toBeTruthy();
+    expect(within(dialog).getByText("Capa no Discord")).toBeTruthy();
+    expect(within(dialog).getByText("Também nesta versão")).toBeTruthy();
+    expect(document.querySelector(".app")?.hasAttribute("inert")).toBe(true);
+    const next = within(dialog).getByRole("button", { name: "Continuar" });
+    expect(document.activeElement).toBe(next);
+    fireEvent.click(next);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.MarkWhatsNewSeen).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".app")?.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector("main"));
+  });
+
+  it("não abre sem novidades", async () => {
+    await renderReadyApp();
+    await screen.findByRole("navigation", { name: "Navegação principal" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("fecha com Esc e com clique fora do cartão", async () => {
+    withWhatsNew();
+    await renderReadyApp();
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.MarkWhatsNewSeen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Novidades da versão 3.1.1" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.mouseDown(dialog.parentElement!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.MarkWhatsNewSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("segura os atalhos do app enquanto está aberto", async () => {
+    withWhatsNew();
+    await renderReadyApp();
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continuar" }));
+  });
+
+  it("reabre pela versão na barra lateral e pelas Configurações sem registrar nada", async () => {
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.1.1", accounts: [] });
+    const user = userEvent.setup();
+    await renderReadyApp();
+    const version = await screen.findByRole("button", { name: "Novidades da versão 3.1.1" });
+    await user.click(version);
+    const dialog = await screen.findByRole("dialog", { name: "Downloads confiáveis no Windows" });
+    await user.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(version);
+    const navigation = screen.getByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Configurações" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Novidades desta versão" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(api.MarkWhatsNewSeen).not.toHaveBeenCalled();
+  });
+
+  it("abre as notas completas da versão no navegador", async () => {
+    withWhatsNew();
+    desktopMock.OpenLink.mockResolvedValue(undefined);
+    await renderReadyApp();
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Notas completas/ }));
+    expect(desktopMock.OpenLink).toHaveBeenCalledWith("https://github.com/henriqqw/AnimeCaos/releases/tag/v3.1.1");
+  });
+
+  it("espera a próxima abertura quando há uma atualização para instalar", async () => {
+    withWhatsNew();
+    (window as { go?: unknown }).go = { app: { Service: { StartupUpdateStatus: () => undefined } } };
+    vi.mocked(api.StartupUpdateStatus).mockResolvedValue({ state: "pending", percent: 0, version: "3.2.0", done: true });
+    await renderReadyApp();
+    expect(await screen.findByText(/Versão 3\.2\.0 disponível/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.MarkWhatsNewSeen).not.toHaveBeenCalled();
+  });
+
+  it("mostra recolhidas as versões que a pessoa pulou", () => {
+    const releases: WhatsNewRelease[] = [
+      { version: "3.3.0", date: "2027-02-01", headline: "Versão atual", items: [{ icon: "play", title: "Item atual", text: "Texto." }] },
+      { version: "3.2.0", date: "2027-01-01", headline: "Versão pulada", items: [{ icon: "manga", title: "Item pulado", text: "Texto." }] },
+      { version: "3.1.1", date: "2026-12-07", headline: "Versão já vista", items: [{ icon: "list", title: "Item visto", text: "Texto." }] },
+    ];
+    render(<WhatsNewDialog version="3.3.0-rc1" since="3.1.1" theme="dark" scale={1} releases={releases} renderIcon={() => null} openLink={() => {}} onClose={() => {}} />);
+    const dialog = screen.getByRole("dialog", { name: "Versão atual" });
+    expect(dialog.closest(".whats-new")?.getAttribute("data-theme")).toBe("dark");
+    expect(within(dialog).getByText("Também desde a v3.1.1")).toBeTruthy();
+    const skipped = within(dialog).getByText("Versão pulada").closest("details");
+    expect(skipped?.open).toBe(false);
+    expect(within(dialog).queryByText("Versão já vista")).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -134,6 +135,91 @@ func TestRetryRequeuesTheSameItem(t *testing.T) {
 	}
 	if _, err := q.Retry("missing"); err == nil {
 		t.Fatal("retry of an unknown download succeeded")
+	}
+}
+
+// actOn returns an emit callback that runs act inside the event, the first
+// time a download reaches status, and a channel with act's result. Acting
+// inside the event is the tightest case of a click as soon as the status shows.
+func actOn(status string, act func(domain.Download) error) (func(domain.Download), <-chan error) {
+	var once sync.Once
+	result := make(chan error, 1)
+	return func(d domain.Download) {
+		if d.Status == status {
+			once.Do(func() { result <- act(d) })
+		}
+	}, result
+}
+
+func waitResult(t *testing.T, result <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("the download did not reach the expected status")
+		return nil
+	}
+}
+
+// The worker frees its slot before it publishes the final status, so a
+// "Tentar de novo" right after a failure shows up is accepted. The Windows CI
+// of the v3.1.1 merge caught the old order: Retry ran between the "failed"
+// event and the release of the slot, and refused the item.
+func TestRetryWorksAsSoonAsTheFailureIsPublished(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resolve, _ := blockingResolver("1")
+	var q *Queue
+	emit, retried := actOn("failed", func(d domain.Download) error {
+		_, err := q.Retry(d.ID)
+		return err
+	})
+	q = New(db, nil, resolve, t.TempDir(), 1, emit)
+	defer q.Close()
+	if _, err := q.Enqueue(reviewAnime, reviewEpisode("1"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitResult(t, retried); err != nil {
+		t.Fatalf("Retry as soon as the failure showed up: %v", err)
+	}
+}
+
+// The same holds for a finished download: "Remover da lista" right after it
+// completes removes it, and the store does not get it back.
+func TestRemoveWorksAsSoonAsTheDownloadIsDone(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var q *Queue
+	emit, removed := actOn("done", func(d domain.Download) error {
+		_, err := q.Remove(d.ID)
+		return err
+	})
+	q = New(db, nil, nil, t.TempDir(), 1, emit)
+	defer q.Close()
+	q.SetMangaDownloader(func(_ context.Context, _ domain.Manga, ch domain.Chapter, dir string, _ func(int, int)) (string, error) {
+		path := filepath.Join(dir, ch.ID+".cbz")
+		return path, os.WriteFile(path, []byte("fixture"), 0600)
+	})
+	if _, err := q.EnqueueManga(domain.Manga{ID: "m", Title: "Manga"}, domain.Chapter{ID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitResult(t, removed); err != nil {
+		t.Fatalf("Remove as soon as the download finished: %v", err)
+	}
+	q.Close()
+	stored, err := store.DecodeList[domain.Download](db, "downloads")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 0 || len(q.List()) != 0 {
+		t.Fatalf("the store keeps %d downloads and the list %d; want none", len(stored), len(q.List()))
 	}
 }
 

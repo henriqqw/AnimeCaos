@@ -1,5 +1,10 @@
 # Changelog
 
+## Downloads: "Tentar de novo" logo depois da falha (07/12/2026)
+
+- A fila liberava o slot do download depois de avisar a interface do estado final. Um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado com "o download anterior ainda está terminando", e "Limpar finalizados" deixava o item na lista. Agora o slot é liberado e o estado final gravado no mesmo passo, depois da limpeza do download.
+- O CI do merge da v3.1.1 na `main` falhou no Windows por essa corrida, em `TestRetryRequeuesTheSameItem`. Dois testes novos agem dentro do próprio evento do estado final e reproduzem a falha em toda execução (PR #40).
+
 ## Release Go/Wails v3.1.1
 
 - Corrige os downloads HLS que paravam em 99% no Windows (PR #34) e revisa a fila e a interface de downloads (PR #35), guiada por `docs/specs/downloads.md`. Reúne também a capa do anime no Rich Presence (PR #36) e o prazo do teste de fumaça do Firefox empacotado (PR #33).

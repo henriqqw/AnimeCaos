@@ -2,6 +2,15 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P3] Fila liberava o slot do download depois de publicar o estado final — corrigido na `dev`
+
+- **Evidência:** o CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no Windows em `TestRetryRequeuesTheSameItem`: ao ver "failed", o teste chamou `Retry` e recebeu "o download anterior ainda está terminando". O mesmo teste passou 300 vezes seguidas nesta máquina; dois testes que agem dentro do próprio evento falharam em todas as execuções.
+- **Causa:** o worker gravava e publicava "falhou" ou "concluído" e só depois tirava o item de `active`. `Retry` e `Remove` recusam um item que ainda está em `active`, e `ClearFinished` o mantém na lista. O "concluído" ainda saía de dentro de `run`, antes da limpeza adiada do download.
+- **Impacto:** um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado, e "Limpar finalizados" deixava o item na lista. O intervalo é curto demais para um clique; o efeito visto foi o CI vermelho na `main`. A v3.1.1 publicada tem a mesma corrida.
+- **Correção:** `run` devolve o caminho do arquivo, e `finish` libera o slot e grava o estado final sob a mesma trava, depois da limpeza e antes de avisar a interface. Um item cancelado continua com o slot até o worker parar.
+- **Validação:** `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` falham antes e passam depois; `go test ./...` no Windows e `go test -race ./...` no WSL passaram (PR #40).
+- **Limite:** o aviso à interface sai depois da trava, como nos demais eventos da fila. Um "Limpar finalizados" entre a gravação e o aviso faria o item reaparecer na tela até a próxima limpeza, sem voltar ao banco. Isso não foi observado.
+
 ### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na v3.1.1
 
 - **Evidência:** a revisão de 06/12/2026 (`docs/specs/downloads.md`) baixou episódios reais e abriu a interface em todos os estados. Fechar o app durante um download deixava o item "Cancelado" com `context canceled`, embora a interface avisasse que seria interrompido. A gaveta listava do mais antigo para o mais novo, então o episódio recém-pedido ficava fora da vista. Um item que falhou em 99,9% mostrava 100%, e o erro aparecia como log cru do FFmpeg. Não havia como tentar de novo nem limpar a lista. O primeiro progresso do MP4 mostrava `+Inf MB/s`, e o HLS mostrava a velocidade como `23x`.

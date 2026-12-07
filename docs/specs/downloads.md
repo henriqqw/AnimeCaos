@@ -1,6 +1,6 @@
 # Especificação — Downloads de anime
 
-**Estado:** DL-11 entrou na `dev` pela PR #34; DL-1, DL-5 a DL-8, DL-12 a DL-14 e DL-16 a DL-19, pela PR #35. As propostas P-1 a P-5 dependem de decisão. A tabela de [Validação](#validação) diz o estado de cada requisito.
+**Estado:** publicados na v3.1.1 em 07/12/2026. DL-11 entrou pela PR #34; DL-1, DL-5 a DL-8, DL-12 a DL-14 e DL-16 a DL-19, pela PR #35. As propostas P-1 a P-5 dependem de decisão. A tabela de [Validação](#validação) diz o estado de cada requisito.
 
 Esta especificação descreve o comportamento esperado da fila de downloads, do arquivo gerado e da interface (gaveta e tela Downloads). Ela nasceu de um relato de usuários: downloads parados em 99% com `Error during demuxing: I/O error`. A causa daquele erro está corrigida (DL-11). A revisão que veio depois baixou episódios reais, abriu a interface em todos os estados e leu o código da fila. Cada correção entra com um teste que falha antes dela.
 

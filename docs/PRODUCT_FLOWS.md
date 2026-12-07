@@ -80,7 +80,7 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - Após o MPV encerrar um episódio, a sincronização avança a lista se houve EOF natural ou se o vídeo chegou a pelo menos 80% da duração conhecida. Fechar antes disso não marca o episódio como assistido. A integração consulta primeiro o progresso remoto, não diminui a contagem nem reabre uma obra concluída. Apenas IDs AniList/MAL canônicos e correspondentes são aceitos; sem ID, o serviço externo não é alterado.
 - A sincronização usa `SaveMediaListEntry` no AniList e `PATCH /anime/{id}/my_list_status` no MyAnimeList. A reprodução não espera a resposta dessas chamadas; erros aparecem como erro de integração.
 - Tokens são locais e a interface recebe estado de perfil, não o segredo/token.
-- A opção Discord Rich Presence publica AnimeCaos, título, temporada/episódio e tempo no perfil enquanto o Discord Desktop está aberto, com a capa do anime como imagem grande e o logo do app no círculo menor; sem capa https, o logo fica como imagem grande. Pausa congela o contador e parar limpa a atividade; a opção é independente do login de conta. O nome, ícone e asset `logo` precisam estar configurados no Developer Portal.
+- A opção Discord Rich Presence publica AnimeCaos, título, temporada/episódio e tempo no perfil enquanto o Discord Desktop está aberto, com a capa do anime como imagem grande e o logo do app no círculo menor; sem capa https, o logo fica como imagem grande. Pausa congela o contador e parar limpa a atividade; a opção é independente do login de conta. O nome e o ícone precisam estar configurados no Developer Portal; a capa e o logo da presença vão por URL e não dependem de arte enviada lá.
 
 ## Mangás
 

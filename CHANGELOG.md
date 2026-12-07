@@ -4,6 +4,7 @@
 
 - A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.
 - Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
+- O logo é o ícone `public/icon.png` do repositório, por URL. O app do Discord não tem arte de Rich Presence enviada, e a chave `logo` usada antes deixava a imagem vazia.
 
 ## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
 

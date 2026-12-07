@@ -1,6 +1,6 @@
 # Especificação — Downloads de anime
 
-**Estado:** em implementação na branch `fix/downloads-revisao`. DL-11 entrou na `dev` pela PR #34. A tabela de [Validação](#validação) diz o estado de cada requisito.
+**Estado:** DL-11 entrou na `dev` pela PR #34; DL-1, DL-5 a DL-8, DL-12 a DL-14 e DL-16 a DL-19, pela PR #35. As propostas P-1 a P-5 dependem de decisão. A tabela de [Validação](#validação) diz o estado de cada requisito.
 
 Esta especificação descreve o comportamento esperado da fila de downloads, do arquivo gerado e da interface (gaveta e tela Downloads). Ela nasceu de um relato de usuários: downloads parados em 99% com `Error during demuxing: I/O error`. A causa daquele erro está corrigida (DL-11). A revisão que veio depois baixou episódios reais, abriu a interface em todos os estados e leu o código da fila. Cada correção entra com um teste que falha antes dela.
 
@@ -16,6 +16,8 @@ Seis episódios pela fila do app (`Service.Enqueue`), com a correção da PR #34
 | Sousou no Frieren, ep. 1 | MP4 direto da Otakulogia, H.264 1080p | Concluído; 340 MB; 1560 s |
 | Sousou no Frieren, ep. 2 | HLS | Cancelado aos 15,4%; sem mensagem de erro e sem arquivo parcial |
 | Sousou no Frieren, ep. 3 | HLS H.264 720p | Concluído; 290 MB; 1470 s |
+
+Numa segunda execução, o serviço foi fechado aos 21,6% de um episódio real e aberto de novo: com a correção de DL-5, os dois episódios pedidos ficaram "Interrompido", sem mensagem de erro e sem arquivo parcial.
 
 O conjunto levou 4 min 25 s, nunca passou de 3 downloads ativos, pedir de novo um episódio na fila devolveu o mesmo item e pedir de novo um episódio concluído devolveu o item concluído. Defeitos observados nessa execução: o primeiro progresso do MP4 direto mostrou `+Inf MB/s` e `Restam 0s`; o HLS mostra a velocidade como múltiplo do tempo real (`23x`), e o MP4 em MB/s; o tempo restante sai em segundos (`Restam 130s`).
 
@@ -119,23 +121,25 @@ Quando um download falha, nesta ordem:
 
 ## Validação
 
+Cada teste novo da tabela falhou antes da correção: os de Go, contra stubs com o comportamento anterior; os de interface, antes da implementação. A saída de antes e depois está em [Testes](../TESTING.md).
+
 | Requisito | Teste | Estado |
 |---|---|---|
-| DL-1 | `TestEnqueueReturnsTheItemAlreadyInProgress`; execução live | Pendente |
+| DL-1 | `TestEnqueueReturnsTheItemAlreadyInProgress`; execução live | Implementado (PR #35) |
 | DL-2 | Execução live (pedido repetido de episódio concluído) | Comportamento atual confirmado |
 | DL-3 | `TestMangaQueueCancellationKeepsSlotUntilWorkerExits`; execução live (no máximo 3 ativos) | Comportamento atual confirmado |
 | DL-4 | Execução live (cancelado aos 15,4%) | Comportamento atual confirmado |
-| DL-5 | `TestCloseMarksRunningDownloadsInterrupted` | Pendente |
-| DL-6 | `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`; card "Tentar de novo" (`App.test.tsx`) | Pendente |
-| DL-7 | `TestRemoveDeletesOnlyFinishedItems`; ações "Remover da lista" e "Limpar finalizados" (`App.test.tsx`) | Pendente |
-| DL-8 | `TestRestartRemovesPartialFilesOfInterruptedDownloads` | Pendente |
+| DL-5 | `TestCloseMarksRunningDownloadsInterrupted`; execução live (fechado aos 21,6%) | Implementado (PR #35) |
+| DL-6 | `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`; card "Tentar de novo" (`App.test.tsx`) | Implementado (PR #35) |
+| DL-7 | `TestRemoveDeletesOnlyFinishedItems`; ações "Remover da lista" e "Limpar finalizados" (`App.test.tsx`) | Implementado (PR #35) |
+| DL-8 | `TestRestartRemovesPartialFilesOfInterruptedDownloads` | Implementado (PR #35) |
 | DL-9, DL-10 | `TestHLSDownloadThroughGatewayFinishes`; execução live | Comportamento atual confirmado |
 | DL-11 | `TestGatewayDeclaresTheLengthOfRewrittenPlaylists`, `TestHLSDownloadThroughGatewayFinishes` | Implementado (PR #34) |
-| DL-12 | Percentual truncado (`App.test.tsx`) | Pendente |
-| DL-13 | `TestTransferRateWaitsForTheFirstSecond`, `TestHLSProgressReportsMegabytesPerSecond` | Pendente |
-| DL-14 | `TestFormatETA` | Pendente |
+| DL-12 | Percentual truncado (`App.test.tsx`) | Implementado (PR #35) |
+| DL-13 | `TestTransferRateWaitsForTheFirstSecond`, `TestHLSProgressReportsMegabytesPerSecond` | Implementado (PR #35) |
+| DL-14 | `TestFormatETA` | Implementado (PR #35) |
 | DL-15 | `TestDirectProgressPublishesOncePerPercent`, `TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed` | Implementado (PR #23) |
-| DL-16 | Mensagem e "Detalhes" do erro do FFmpeg (`App.test.tsx`) | Pendente |
-| DL-17 | Ordem dos cards (`App.test.tsx`) | Pendente |
-| DL-18 | Rolagem ao trocar de tela (`App.test.tsx`) | Pendente |
-| DL-19 | Interface simulada na janela mínima; tooltip da linha do episódio (`App.test.tsx`) | Pendente |
+| DL-16 | Mensagem e "Detalhes" do erro do FFmpeg (`App.test.tsx`) | Implementado (PR #35) |
+| DL-17 | Ordem dos cards (`App.test.tsx`) | Implementado (PR #35) |
+| DL-18 | Rolagem ao trocar de tela (`App.test.tsx`) | Implementado (PR #35) |
+| DL-19 | Interface simulada na janela mínima; tooltip da linha do episódio (`App.test.tsx`) | Implementado (PR #35) |

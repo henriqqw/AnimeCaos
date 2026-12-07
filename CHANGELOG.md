@@ -1,5 +1,22 @@
 # Changelog
 
+## Release Go/Wails v3.2.0
+
+- Leva o Rich Presence para todo o app e para o leitor de mangá, com o botão do site em toda presença (PR #42), e mostra o diálogo "O que há de novo" na primeira abertura depois de cada atualização (PR #43). Corrige também a corrida que recusava "Tentar de novo" logo depois de uma falha (PR #40).
+- O workflow de release não mudou desde a v3.1.1, então a versão sai sem ensaio `-rc`. A gravação da versão vista acontece só na primeira abertura, como os marcadores de migração, e `TestSecondLaunchOfTheSameVersionWritesNothing` cobre a comparação do `state.db` que o workflow faz.
+- Notas da versão em `docs/release-notes/v3.2.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+
+## Interface: diálogo "O que há de novo" (07/12/2026)
+
+- Na primeira abertura depois de uma atualização, o app mostra o que mudou: título da versão, três ou quatro destaques, correções e o link para as notas completas. Ele aparece uma vez por versão e nunca numa instalação nova; quem pulou versões vê as anteriores recolhidas.
+- A versão na barra lateral e Configurações › Manutenção reabrem o diálogo. O conteúdo de cada versão fica em `frontend/src/whatsNew.ts`, e a preparação de release passa a exigir a entrada da nova versão (PR #43).
+
+## Discord: presença no app e no leitor de mangá (07/12/2026)
+
+- Fora de um anime, o Rich Presence mostra a seção aberta ("Explorando mangás", "Nos downloads", "Escolhendo um anime"), com o logo do AnimeCaos como imagem e o tempo desde que você começou a navegar. Nenhuma frase cita o título de uma obra.
+- Lendo mangá, mostra o título, o capítulo e a página ("Cap. 12 · Página 5 de 20"), com a capa e o logo no círculo menor, como no anime; vale também para CBZ baixados.
+- Toda presença tem o botão "Conhecer o AnimeCaos", para o site. As atualizações saem no máximo a cada 4 s, e uma presença que o Discord recusar aparece no Diagnóstico (PR #42).
+
 ## Downloads: "Tentar de novo" logo depois da falha (07/12/2026)
 
 - A fila liberava o slot do download depois de avisar a interface do estado final. Um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado com "o download anterior ainda está terminando", e "Limpar finalizados" deixava o item na lista. Agora o slot é liberado e o estado final gravado no mesmo passo, depois da limpeza do download.

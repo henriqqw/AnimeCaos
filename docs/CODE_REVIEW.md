@@ -2,6 +2,18 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P3] Verificação do `state.db` na release não enxerga gravações no WAL — coberto por teste
+
+- **Evidência:** `deploy/go/verify-windows-install.ps1` e `deploy/go/verify-appimage.sh` calculam o hash só do `state.db`, com o app morto à força; o banco roda em WAL, então uma gravação da segunda abertura pode ficar no `state.db-wal` e passar sem mudar o hash.
+- **Risco:** a checagem que protege os dados do usuário durante a atualização deixaria passar uma gravação nova na inicialização.
+- **Cobertura:** `TestSecondLaunchOfTheSameVersionWritesNothing` abre o serviço duas vezes na mesma pasta e falha se a segunda abertura gravar qualquer registro (PR #43). Os scripts da release continuam sem olhar o WAL.
+
+### [P3] Presença de seção e de mangá sem conferência no Discord real — pendente
+
+- **Evidência:** a presença da seção aberta, do mangá lido e o botão do site têm testes com um Discord simulado pelo IPC (PR #42). No cliente real, só a presença de anime com capa e logo foi conferida (07/12/2026).
+- **Risco:** o `uploads.mangadex.org` manda User-Agents de navegador para um desafio anti-bot (`NETWORK_AND_PROVIDERS.md`); não se sabe se o proxy de imagens do Discord consegue baixar a capa do mangá. O Discord também pode recusar a atividade com botões; nesse caso ele derruba a presença sem aviso, e a mensagem passa a aparecer no Diagnóstico (`discordError`).
+- **Conferência pendente:** app de teste com Rich Presence ligado — seção, leitura com capa e página, volta ao anime — e uma segunda conta olhando o perfil, porque o Discord não mostra a quem publica os próprios botões.
+
 ### [P3] Fila liberava o slot do download depois de publicar o estado final — corrigido na `dev`
 
 - **Evidência:** o CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no Windows em `TestRetryRequeuesTheSameItem`: ao ver "failed", o teste chamou `Retry` e recebeu "o download anterior ainda está terminando". O mesmo teste passou 300 vezes seguidas nesta máquina; dois testes que agem dentro do próprio evento falharam em todas as execuções.

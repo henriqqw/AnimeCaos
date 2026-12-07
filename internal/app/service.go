@@ -52,6 +52,7 @@ type Service struct {
 	ctx               context.Context
 	cancel            context.CancelFunc
 	mu                sync.Mutex
+	whatsNew          *WhatsNew // guarded by mu; cleared by MarkWhatsNewSeen
 	playMu            sync.Mutex
 	playRequest       uint64
 	ops               map[string]operation
@@ -104,6 +105,8 @@ type Initial struct {
 	// Platform is runtime.GOOS. On Linux, Wails forces WebKitGTK to render
 	// without the GPU, and the interface turns off effects painted on the CPU.
 	Platform string `json:"platform"`
+	// WhatsNew, when set, opens the "O que há de novo" dialog once.
+	WhatsNew *WhatsNew `json:"whatsNew,omitempty"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
@@ -121,6 +124,8 @@ type Diagnosis struct {
 	DataDir      string            `json:"dataDir"`
 	Dependencies map[string]string `json:"dependencies"`
 	Discord      bool              `json:"discord"`
+	// DiscordError is the last activity Discord rejected, if any.
+	DiscordError string `json:"discordError,omitempty"`
 }
 
 func New(parent context.Context, dir string, emit func(string, any)) (*Service, error) {
@@ -128,6 +133,8 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	if e != nil {
 		return nil, e
 	}
+	// Before anything else writes: the check tells a used install from a fresh one.
+	whatsNew := loadWhatsNew(db, update.Version)
 	g, e := media.NewGateway()
 	if e != nil {
 		db.Close()
@@ -138,7 +145,7 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 		emit = func(string, any) {}
 	}
 	c := netx.New()
-	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}}
+	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}, whatsNew: whatsNew}
 	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{providers.NewAnimeFire(c), providers.NewSushiAnimes(c), providers.NewOnlineCC(c), providers.NewOtakulogia(c), providers.NewAnimesFHD(c)}, Store: db}
 	s.metadata = integrations.NewMetadata(c, db)
 	s.accounts = integrations.NewAccounts(db, s.metadata)
@@ -188,7 +195,10 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS}
+	s.mu.Lock()
+	whatsNew := s.whatsNew
+	s.mu.Unlock()
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS, WhatsNew: whatsNew}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
 	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {
@@ -1122,6 +1132,20 @@ func (s *Service) Pages(id, chapterID string) ([]string, error) {
 func (s *Service) MangaHistory() ([]domain.MangaProgress, error) {
 	return store.DecodeList[domain.MangaProgress](s.db, "manga_history")
 }
+
+// SetSection tells the Discord presence which screen is open, by frontend
+// route name. Leaving the reader route ends the reading presence.
+func (s *Service) SetSection(route string) { s.discord.UpdateSection(route) }
+
+// SetReading publishes the manga page on screen to the Discord presence; nil
+// ends the reading. It only counts while the section is the reader.
+func (s *Service) SetReading(r *domain.ReadingActivity) {
+	if r == nil {
+		s.discord.UpdateReading(integrations.DiscordReading{})
+		return
+	}
+	s.discord.UpdateReading(integrations.DiscordReading{Title: r.Title, Chapter: r.Chapter, Cover: r.Cover, Page: r.Page, Pages: r.Pages})
+}
 func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
 	p.Updated = time.Now().Unix()
 	return s.db.Put("manga_history", p.Manga.ID, p)
@@ -1175,7 +1199,7 @@ func (s *Service) DownloadUpdate(id string, info update.Info) (string, error) {
 func (s *Service) ClearCache() error { _, e := s.db.DB.Exec("DELETE FROM cache"); return e }
 
 func (s *Service) Diagnose() Diagnosis {
-	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected()}
+	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected(), DiscordError: s.discord.LastError()}
 	for _, name := range []string{"mpv", "ffmpeg", "ffprobe"} {
 		path, e := platform.Binary(name)
 		if e != nil {

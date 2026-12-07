@@ -10,7 +10,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
 | `assets_budget_test.go` | Exige que todo arquivo de `frontend/public` seja referenciado pela interface, que toda referência exista e que cada imagem, o vídeo e o total caibam no orçamento (256 KiB, 3 MiB e 4 MiB), porque o `dist` vai embutido no executável |
-| `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json` |
+| `version_consistency_test.go` | Exige que `internal/update.Version`, `frontend/package.json`/`package-lock.json` e o padrão do `deploy/go/windows.iss` acompanhem o `info.productVersion` do `wails.json`, e que `frontend/src/whatsNew.ts` tenha a entrada dessa versão |
 | `go.mod`, `go.sum` | Versão do Go e dependências |
 | `wails.json` | Configuração do projeto Wails e comandos do frontend |
 | `cmd/animecaos/main.go` | CLI e navegação interativa com os mesmos serviços do app |
@@ -67,6 +67,9 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `frontend/src/api.ts` | Proxy tipado para Wails, métodos Desktop e eventos, incluindo sinal de fim da splash, status do auto-update, descoberta MangaDex, filtro de categoria, AniList ID na prévia e operações de contas sem setters de credenciais MAL; `RetryDownload`, `RemoveDownload` e `ClearDownloads` |
 | `frontend/src/types.ts` | Tipos dos DTOs compartilhados com Go, incluindo manga/categoria/prateleiras, metadados de ano/formato e ID externo das contas; configurações não contêm Client ID MAL editável |
 | `frontend/src/store.ts` | Store externo mínimo (`createStore`) para valores que mudam com frequência, lido com `useSyncExternalStore` sem renderizar o App inteiro |
+| `frontend/src/WhatsNewDialog.tsx` | Diálogo "O que há de novo": destaques, correções, versões puladas recolhidas, notas completas; fica fora do `.app`, segura os atalhos e devolve o foco |
+| `frontend/src/whatsNew.ts` | Conteúdo de cada versão para o diálogo de novidades, comparação de versões pela base e URL das notas no GitHub |
+| `frontend/src/whatsNew.test.ts` | Versão base dos ensaios, URL das notas e formato do conteúdo (três ou quatro destaques curtos, versões únicas) |
 | `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback; cache das 96 imagens resolvidas mais recentes e requisição compartilhada entre quem mostra a mesma imagem |
 | `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback; regras `:root[data-platform="linux"]` que desligam o desfoque de fundo e o brilho dos skeletons no Linux |
 | `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas); isolamento da barra do player e medição das prateleiras só quando muda o número de cards; fila de downloads (ordem, percentual, erro, tentar de novo, limpar, tooltip) e rolagem ao trocar de tela |
@@ -77,7 +80,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 
 | Arquivo | Conteúdo |
 |---|---|
-| `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
+| `service.go` | Composição, casos de uso, presença do Discord por tela e página (`SetSection`, `SetReading`), cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
 | `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
 | `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable`; plataforma em `Initial()` |
 | `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
@@ -88,6 +91,9 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
 | `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
+| `whatsnew.go` | Estado do diálogo de novidades (`loadWhatsNew`, `WhatsNew`, `MarkWhatsNewSeen`) na chave `app_state/whats_new_seen` |
+| `whatsnew_test.go` | Instalação nova, instalação usada sem chave, versão anterior, ensaio da mesma versão, downgrade, `MarkWhatsNewSeen` e segunda abertura sem gravação |
+| `presence_test.go` | `SetSection` e `SetReading` levam a tela e a página ao Rich Presence; sair do leitor volta à seção |
 | `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
@@ -134,16 +140,18 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL usa cliente público, sem segredo na troca e no refresh, e apaga o segredo antigo no login; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete`; retorno local só no próprio loopback (`loopbackOnly`), recusa encerra o login, página de conclusão só mostra sucesso real e token sem perfil é apagado; `MALListenAddr` (padrão `127.0.0.1:9743`) |
 | `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
 | `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList (URL de autorização, página de retorno e `POST /token`), OAuth/renovação MAL como cliente público e remoção do segredo antigo, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
-| `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat; capa do anime como imagem grande e ícone do repositório no círculo pequeno (`discordAssets`, `discordLogo`) |
+| `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat; capa do anime como imagem grande e ícone do repositório no círculo pequeno (`discordAssets`, `discordLogo`); presença do mangá lido (`UpdateReading`) e da seção aberta (`UpdateSection`, `discordSections`), botão do site em toda presença, no máximo um envio a cada 4 s e último erro devolvido pelo Discord (`LastError`) |
 | `internal/integrations/discord_windows.go`, `discord_unix.go` | IPC Discord por sistema operacional |
 | `internal/integrations/anilist_test.go` | Cache/coalescência, consulta de títulos em lote, parcialidade e aliases |
 | `internal/integrations/discord_test.go` | IPC simulado, atualização e reconexão; imagens da presença com e sem capa utilizável e troca de capa durante a reprodução |
+| `internal/integrations/discord_presence_test.go` | Presença da seção aberta e do mangá lido, frases por rota, leitura só na rota do leitor, prioridade entre anime, mangá e seção, botão do site, atualizações juntadas dentro do intervalo e erro devolvido pelo Discord |
 
 ## Persistência, rede e serviços
 
 | Caminho | Conteúdo |
 |---|---|
-| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada) |
+| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada); `HasUserData` separa uma instalação usada de uma nova |
+| `internal/store/user_data_test.go` | `HasUserData` ignora os marcadores de migração e o `app_state` e conta registros e cache |
 | `internal/store/driver_desktop.go`, `driver_android.go` | Driver SQLite por build tag: `modernc.org/sqlite` no desktop e `github.com/mattn/go-sqlite3` (CGO/NDK) no Android |
 | `internal/store/mobile_open_test.go` | Garante que `OpenMobile` não importe `config.json` legado nem altere o arquivo de origem |
 | `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore; `keyring_normalize_test.go` cobre a normalização de `ErrNotFound` |

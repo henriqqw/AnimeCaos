@@ -1,0 +1,87 @@
+/**
+ * "O que há de novo": what each version brings, written for the person using
+ * the app. The GitHub release notes (docs/release-notes/) stay the technical
+ * record; the dialog links to them. The dialog opens once after an update, so
+ * every release adds its entry here when the version is bumped
+ * (CONTRIBUTING.md, release step 1); version_consistency_test.go checks it.
+ */
+export type WhatsNewIcon = "downloads" | "refresh" | "list" | "play" | "manga" | "history" | "search" | "settings" | "external" | "discord";
+export type WhatsNewItem = { icon: WhatsNewIcon; title: string; text: string };
+export type WhatsNewRelease = {
+  version: string;
+  /** Release date, ISO (yyyy-mm-dd). */
+  date: string;
+  /** One sentence that sums up the version. */
+  headline: string;
+  /** Three or four highlights, one sentence each. */
+  items: WhatsNewItem[];
+  /** Short fixes worth knowing about. */
+  fixes?: string[];
+};
+
+export const releases: WhatsNewRelease[] = [
+  {
+    version: "3.2.0",
+    date: "2026-12-07",
+    headline: "O Discord acompanha o app inteiro",
+    items: [
+      { icon: "discord", title: "Presença em todo o app", text: "Fora de um anime, o Discord mostra a seção aberta, como “Explorando mangás”, sem citar obras." },
+      { icon: "manga", title: "Mangá no Discord", text: "Lendo, aparecem o título, o capítulo e a página, com a capa do mangá." },
+      { icon: "external", title: "Link para o site", text: "Toda presença tem o botão “Conhecer o AnimeCaos”, que leva quem vê o seu perfil ao site." },
+      { icon: "history", title: "Novidades a cada versão", text: "Esta janela aparece uma vez depois de cada atualização; a versão na barra lateral a reabre." },
+    ],
+    fixes: [
+      "“Tentar de novo” logo depois de uma falha não é mais recusado.",
+      "Se o Discord recusar uma presença, o motivo aparece no Diagnóstico.",
+    ],
+  },
+  {
+    version: "3.1.1",
+    date: "2026-12-07",
+    headline: "Downloads confiáveis no Windows",
+    items: [
+      { icon: "downloads", title: "Downloads concluem", text: "Episódios não param mais em 99%; o arquivo fica inteiro na pasta." },
+      { icon: "refresh", title: "Tentar de novo", text: "Recomece no mesmo item um download que falhou ou foi interrompido." },
+      { icon: "list", title: "Fila mais clara", text: "O que está baixando fica no topo, com velocidade em MB/s e tempo restante legível." },
+      { icon: "discord", title: "Capa no Discord", text: "O Rich Presence mostra a capa do anime e o logo do AnimeCaos." },
+    ],
+    fixes: [
+      "Fechar o app deixa os downloads como interrompidos, não cancelados.",
+      "Limpar finalizados tira da lista o que terminou, sem apagar o arquivo.",
+      "Erros de download aparecem como uma frase curta, com o texto técnico em Detalhes.",
+    ],
+  },
+];
+
+/** The version without its pre-release suffix: "3.2.0-rc1" is "3.2.0". */
+export const baseVersion = (version: string) => version.replace(/^v/, "").split("-")[0];
+
+const parts = (version: string) => baseVersion(version).split(".").map((part) => Number(part) || 0);
+
+/** Negative, zero or positive as `a` is older, the same or newer than `b`, ignoring suffixes. */
+export function compareVersions(a: string, b: string) {
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < 3; i++) {
+    const diff = (x[i] || 0) - (y[i] || 0);
+    if (diff) return diff;
+  }
+  return 0;
+}
+
+/**
+ * The entry of `version` and, newest first, the entries between `since` and
+ * `version` that the person skipped. Without `since`, nothing counts as
+ * skipped: the install came from a version without this dialog.
+ */
+export function releasesFor(version: string, since = "", list: WhatsNewRelease[] = releases) {
+  const current = list.find((release) => release.version === baseVersion(version));
+  const skipped = since
+    ? list
+      .filter((release) => compareVersions(release.version, since) > 0 && compareVersions(release.version, version) < 0)
+      .sort((a, b) => compareVersions(b.version, a.version))
+    : [];
+  return { current, skipped };
+}
+
+/** The GitHub release of the installed build (an rc build links to its rc). */
+export const releaseNotesURL = (version: string) => `https://github.com/henriqqw/AnimeCaos/releases/tag/v${version.replace(/^v/, "")}`;

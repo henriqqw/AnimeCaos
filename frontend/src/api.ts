@@ -12,6 +12,7 @@ import type {
   Chapter,
   MangaProgress,
   MangaDiscovery,
+  ReadingActivity,
   Update,
 } from "./types";
 export interface API {
@@ -27,6 +28,8 @@ export interface API {
     restartable?: boolean;
     /** runtime.GOOS of the backend; "linux" turns off effects WebKitGTK paints on the CPU. */
     platform?: string;
+    /** Set when the "O que há de novo" dialog should open once, after an update. */
+    whatsNew?: WhatsNewState;
   }>;
   Cancel(id: string): Promise<void>;
   Search(id: string, q: string, page: number, preferred?: Anime | null): Promise<SearchResult>;
@@ -72,6 +75,12 @@ export interface API {
   Pages(id: string, chapterId: string): Promise<string[]>;
   MangaHistory(): Promise<MangaProgress[]>;
   SaveMangaProgress(p: MangaProgress): Promise<void>;
+  /** Discord presence: the open screen, by route name. Leaving "reader" ends the reading. */
+  SetSection(route: string): Promise<void>;
+  /** Discord presence: the manga page on screen; null ends the reading. */
+  SetReading(activity: ReadingActivity | null): Promise<void>;
+  /** Records the installed version as seen; Initial stops returning whatsNew. */
+  MarkWhatsNewSeen(): Promise<void>;
   DownloadManga(id: string, m: Manga, ch: Chapter[]): Promise<void>;
   Accounts(): Promise<Account[]>;
   Login(id: string, provider: string): Promise<void>;
@@ -82,6 +91,11 @@ export interface API {
   CheckUpdate(id: string): Promise<Update>;
   DownloadUpdate(id: string, info: Update): Promise<string>;
   StartupUpdateStatus(): Promise<StartupUpdateStatus>;
+}
+/** Version whose "O que há de novo" dialog opens, and the last version whose dialog was closed ("" when the install came from a version without it). */
+export interface WhatsNewState {
+  version: string;
+  since: string;
 }
 export interface StartupUpdateStatus {
   /** "pending": a newer version exists but was not installed, because the window was reopened from the tray or a restart would interrupt a download or the player. */

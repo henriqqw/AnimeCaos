@@ -2,7 +2,9 @@ import Image from "./Image";
 import { createPortal } from "react-dom";
 import { Children, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createStore, type Store } from "./store";
-import { api, desktop, on, op, type StartupUpdateStatus } from "./api";
+import { api, desktop, on, op, type StartupUpdateStatus, type WhatsNewState } from "./api";
+import WhatsNewDialog from "./WhatsNewDialog";
+import { releasesFor } from "./whatsNew";
 import {
   key,
   type Anime,
@@ -18,6 +20,7 @@ import {
   type MangaDiscovery,
   type MangaProgress,
   type PlayerEvent,
+  type ReadingActivity,
   type Update,
 } from "./types";
 
@@ -30,6 +33,8 @@ type Route = {
   chapters?: Chapter[];
   pages?: string[];
   page?: number;
+  /** Offline CBZ open in the reader; its title and cover go to the Discord presence. */
+  local?: LocalFile;
 };
 const names: Record<string, string> = {
   home: "Início",
@@ -108,6 +113,7 @@ const navPaths: Record<string, string> = {
   arrow: "M5 12h14m-7-7 7 7-7 7",
   bug: "M12 8a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3ZM8 9 5.5 6.5M16 9l2.5-2.5M8 13H4m16 0h-4M8 17H5m14 0h-3M10 5 9 3m5 2 1-2M8 21l1.5-2M16 21l-1.5-2",
   message: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
 };
 const mascotAssets = {
   searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
@@ -338,6 +344,11 @@ export default function App() {
   const [playerStore] = useState(() => createStore<PlayerEvent | undefined>(undefined));
   const playerPlaying = useSyncExternalStore(playerStore.subscribe, () => playerStore.get()?.state.playing ?? false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
+  // "O que há de novo": whatsNewPending comes from Initial and waits for the
+  // splash; whatsNew is the open dialog (auto: opened after an update).
+  const [whatsNewPending, setWhatsNewPending] = useState<WhatsNewState | null>(null);
+  const [whatsNew, setWhatsNew] = useState<(WhatsNewState & { auto: boolean }) | null>(null);
+  const whatsNewOpener = useRef<HTMLElement | null>(null);
   const [startupAssets, setStartupAssets] = useState<StartupAssets>({ mascot: false, wordmark: false });
   const [startupSplashArtEntranceComplete, setStartupSplashArtEntranceComplete] = useState(false);
   const startupSplashCanDismiss =
@@ -354,6 +365,12 @@ export default function App() {
   useEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [route]);
+  // The Discord presence names the open screen. The Go side ends a reading
+  // when the route leaves the reader, so a reload that skips the Reader's
+  // cleanup cannot leave an old page on the profile.
+  useEffect(() => {
+    void api.SetSection(route.name).catch(() => {});
+  }, [route.name]);
   const settingsSaveRunning = useRef(false);
   const markStartupAssetLoaded = (asset: StartupAsset) => {
     setStartupAssets((current) => current[asset] ? current : { ...current, [asset]: true });
@@ -526,6 +543,7 @@ export default function App() {
         setVersion(v.version);
         setRestartable(Boolean(v.restartable));
         setPlatform(v.platform ?? "");
+        if (v.whatsNew) setWhatsNewPending(v.whatsNew);
         setStartupInitialReady(true);
       })
       .catch((e) => { report(e); setStartupInitialReady(true); });
@@ -567,6 +585,30 @@ export default function App() {
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [route, trail]);
+  // Opens after the splash. With an update waiting to be installed it waits
+  // for the next launch, and the version stays unseen.
+  useEffect(() => {
+    if (!whatsNewPending || startupSplashVisible || startupUpdate.state === "pending") return;
+    setWhatsNewPending(null);
+    if (releasesFor(whatsNewPending.version).current) setWhatsNew({ ...whatsNewPending, auto: true });
+  }, [whatsNewPending, startupSplashVisible, startupUpdate.state]);
+  const hasWhatsNew = !!releasesFor(version).current;
+  const openWhatsNew = () => {
+    whatsNewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setWhatsNew({ version, since: "", auto: false });
+  };
+  const closeWhatsNew = () => {
+    if (whatsNew?.auto) void api.MarkWhatsNewSeen().catch(() => {});
+    setWhatsNew(null);
+  };
+  // Runs once .app is no longer inert: back to the button that opened the
+  // dialog, or to the page after the automatic opening.
+  const returnFocusAfterWhatsNew = () => {
+    const opener = whatsNewOpener.current;
+    whatsNewOpener.current = null;
+    if (opener?.isConnected && opener !== document.body) opener.focus();
+    else mainRef.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     if (
       !settings?.autoClose ||
@@ -603,8 +645,8 @@ export default function App() {
         className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}`}
         data-theme={settings.theme || "system"}
         style={{ fontSize: `${settings.uiScale}rem` }}
-        aria-hidden={startupSplashVisible}
-        inert={startupSplashVisible}
+        aria-hidden={startupSplashVisible || !!whatsNew}
+        inert={startupSplashVisible || !!whatsNew}
         onMouseUp={(e) => {
           if (e.button === 3) back();
         }}
@@ -615,7 +657,7 @@ export default function App() {
           <img src="/animecaos-icon.webp" alt="" className="brand-icon" />
           <SidebarToggle collapsed={sidebarCollapsed} onClick={toggleSidebar} />
         </div>
-        <small>v{version}</small>
+        <small>{hasWhatsNew ? <button type="button" className="version-button" title="Novidades desta versão" aria-label={`Novidades da versão ${version}`} onClick={openWhatsNew}>v{version}</button> : `v${version}`}</small>
         <nav aria-label="Navegação principal">
           {Object.entries(names).filter(([id]) => id !== "accounts" && id !== "logs").map(([id, label]) => (
             <button
@@ -636,7 +678,7 @@ export default function App() {
           <button type="button" className="sidebar-social-link" aria-label="Twitter / X do AnimeCaos" title="Twitter / X" onClick={() => desktop().OpenLink(externalLinks.twitter)}><TwitterIcon /></button>
         </div>
       </aside>
-      <main ref={mainRef} className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
+      <main ref={mainRef} tabIndex={-1} className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
         <header>
           <SidebarToggle collapsed={sidebarCollapsed} mobile onClick={toggleSidebar} />
           <button className="header-back" aria-label="Voltar" disabled={!trail.length} onClick={back}>
@@ -761,7 +803,7 @@ export default function App() {
               queue={queue}
               report={report}
               openAnime={(a) => navigate({ name: "detail", anime: a })}
-              reader={(pages) => navigate({ name: "reader", pages })}
+              reader={(pages, file) => navigate({ name: "reader", pages, local: file })}
               onItem={(d) => setQueue((v) => upsertDownload(v, d))}
               onList={setQueue}
             />
@@ -808,6 +850,7 @@ export default function App() {
             <SettingsView
               settings={settings}
               navigate={(name) => navigate({ name })}
+              openWhatsNew={hasWhatsNew ? openWhatsNew : undefined}
               onChange={updateSettings}
               saveState={settingsSaveState}
               retrySave={retrySettingsSave}
@@ -828,6 +871,18 @@ export default function App() {
       )}
       <PlayerBar store={playerStore} run={run} autoplay={settings.autoplay} onAutoplayChange={(autoplay) => updateSettings({ autoplay })} />
       </div>
+      {whatsNew && (
+        <WhatsNewDialog
+          version={whatsNew.version}
+          since={whatsNew.since}
+          theme={settings.theme || "system"}
+          scale={settings.uiScale}
+          renderIcon={(name) => <NavIcon name={name} />}
+          openLink={(url) => void desktop().OpenLink(url).catch(report)}
+          onClose={closeWhatsNew}
+          returnFocus={returnFocusAfterWhatsNew}
+        />
+      )}
       {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
     </>
   );
@@ -1853,7 +1908,7 @@ function DownloadsView({
   queue: Download[];
   report: (e: unknown) => void;
   openAnime: (a: Anime) => void;
-  reader: (pages: string[]) => void;
+  reader: (pages: string[], file: LocalFile) => void;
   onItem: (d: Download) => void;
   onList: (items: Download[]) => void;
 }) {
@@ -1902,7 +1957,7 @@ function DownloadsView({
               title={f.kind === "manga" ? "Ler" : "Reproduzir"}
               onClick={() => {
                 if (f.kind === "manga") {
-                  api.OfflinePages(f.path).then(reader).catch(report);
+                  api.OfflinePages(f.path).then((pages) => reader(pages, f)).catch(report);
                 } else api.PlayLocal(f.path).catch(report);
               }}
             >
@@ -2521,6 +2576,21 @@ function Reader({
   useEffect(() => () => {
     if (progressRef.current) void api.SaveMangaProgress(progressRef.current).catch(() => {});
   }, []);
+  // Discord presence: the page on screen, on the same 350 ms rhythm as the
+  // progress. An offline CBZ is titled "Mangá / Cap. 12 · Título".
+  const [offlineTitle, offlineChapter = ""] = (route.local?.title || "").split(" / ");
+  const reading: ReadingActivity | null = pages.length ? {
+    title: route.manga?.title || offlineTitle || "Leitura offline",
+    chapter: route.chapter ? (route.chapter.number ? `Cap. ${route.chapter.number}` : route.chapter.title) : offlineChapter.split(" · ")[0],
+    cover: route.manga?.cover || route.local?.cover || "",
+    page: Math.min(page, pages.length - 1),
+    pages: pages.length,
+  } : null;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = window.setTimeout(() => void api.SetReading(reading).catch(() => {}), 350);
+    return () => window.clearTimeout(timer);
+  }, [reading?.title, reading?.chapter, reading?.cover, reading?.page, reading?.pages]);
   const movePage = (delta: number) => {
     const next = Math.max(0, Math.min(pages.length - 1, page + delta));
     if (next === page) return;
@@ -2755,6 +2825,7 @@ function SettingsView({
   retrySave,
   report,
   navigate,
+  openWhatsNew,
 }: {
   settings: Settings;
   onChange: (s: Partial<Settings>, immediate?: boolean) => void;
@@ -2762,6 +2833,7 @@ function SettingsView({
   retrySave: () => void;
   report: (e: unknown) => void;
   navigate: (name: string) => void;
+  openWhatsNew?: () => void;
 }) {
   const v = settings;
   const [update, setUpdate] = useState<Update>(),
@@ -2897,9 +2969,9 @@ function SettingsView({
           </div>
         </SettingsSection>
 
-        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo.">
+        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo ou lendo.">
           <div className="settings-fields">
-            <SettingsSwitch label="Discord Rich Presence" description="Mostre AnimeCaos, anime, episódio e tempo no Discord Desktop." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
+            <SettingsSwitch label="Discord Rich Presence" description="Mostre no Discord o que você assiste, lê ou explora no AnimeCaos." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
             <SettingsAccountSummary navigate={navigate} />
           </div>
         </SettingsSection>
@@ -2908,6 +2980,7 @@ function SettingsView({
           <div className="settings-tools">
             <button type="button" className="settings-secondary" onClick={() => void runTool("Cache de metadados limpo.", () => api.ClearCache())}>Limpar cache de metadados</button>
             <button type="button" className="settings-secondary" disabled={checkingUpdate} onClick={() => { setToolStatus(""); setToolError(false); setUpdate(undefined); setCheckingUpdate(true); api.CheckUpdate(op()).then((result) => { setUpdate(result); setToolStatus(result.available ? `Versão ${result.version} disponível.` : result.managed ? "As atualizações são gerenciadas pelo Flatpak." : "O app está atualizado."); }).catch((error) => { setToolError(true); setToolStatus(userMessage(message(error))); }).finally(() => setCheckingUpdate(false)); }}>{checkingUpdate ? "Verificando…" : "Verificar atualização"}</button>
+            {openWhatsNew && <button type="button" className="settings-secondary" onClick={openWhatsNew}>Novidades desta versão</button>}
             <button type="button" className="settings-secondary settings-link-button" onClick={() => navigate("logs")}>Abrir diagnóstico <NavIcon name="arrow" /></button>
           </div>
           {toolStatus && <p className={`settings-tool-status${toolError ? " is-error" : ""}`} role={toolError ? "alert" : "status"}>{toolStatus}</p>}

@@ -10,12 +10,13 @@ As assinaturas exatas de tipos estão em `frontend/src/api.ts`; os DTOs e tags J
 
 | Grupo | Métodos expostos |
 |---|---|
-| Inicialização e operação | `Initial() → {settings, version, accounts, restartable, platform}`, `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
+| Inicialização e operação | `Initial() → {settings, version, accounts, restartable, platform, whatsNew?}` (`whatsNew: {version, since}` abre o diálogo de novidades uma vez), `MarkWhatsNewSeen()` (grava a versão como vista), `Settings() → Settings`, `SaveSettings(Settings)`, `Diagnose() → Diagnosis`, `Cancel(operationID)`, `ClearCache()` |
 | Catálogo | `Search(operationID, query, page, preferred?) → SearchResult`, `Discover(operationID) → Discovery` (prateleiras e aviso quando usa fallback), `Details(operationID, Anime) → Detail`, `Preview(operationID, title, preferredAniListID) → Anime`, `Image(source) → data URL`, `SaveHistoryCover(key, cover)` |
 | Biblioteca e histórico | `Library() → Anime[]`, `Favorite(Anime, enabled)`, `History() → History[]`, `RemoveHistory(key)`, `Resume(operationID, key)` |
 | Reprodução | `Play(operationID, Anime, Episode[], index, resume)`, `PlayerCommand(command, value)`, `Adjacent(delta)`, `PlayLocal(path)`, `OfflinePages(path) → string[]` |
 | Downloads e arquivos | `Enqueue(Anime, Episode[]) → Download[]`, `Downloads() → Download[]`, `CancelDownload(id)`, `RetryDownload(id) → Download` (devolve à fila um item que falhou, foi cancelado ou interrompido), `RemoveDownload(id) → Download[]` e `ClearDownloads() → Download[]` (tiram da lista itens finalizados, sem apagar o arquivo, e devolvem a lista restante), `LocalFiles() → LocalFile[]`, `DeleteFile(path)`, `OpenDownloads()`, `OpenLocalFolder(path)` (abre a pasta do arquivo após validar que ele está dentro da biblioteca) |
 | Mangá | `MangaSearch(operationID, query) → Manga[]`, `Chapters(operationID, mangaID) → Chapter[]`, `ChaptersLanguage(operationID, mangaID, language) → Chapter[]`, `Pages(operationID, chapterID) → string[]`, `MangaHistory() → MangaProgress[]`, `SaveMangaProgress(MangaProgress)`, `DownloadManga(operationID, Manga, Chapter[])` |
+| Presença no Discord | `SetSection(route)` (rota aberta; sair de `reader` encerra a leitura), `SetReading(ReadingActivity)` (mangá, capítulo, página 0-based e total; só vale na rota `reader`; `null` encerra a leitura) |
 | Contas | `Accounts() → Account[]`, `Login(operationID, provider)` (`anilist`, `mal`, `discord`), `Logout(provider)`, `RefreshAccount(operationID, provider) → Account` |
 
 O DTO `Account` inclui `externalId` opcional para o ID Discord; tokens permanecem no cofre e não são enviados aos bindings. O login Discord abre o navegador e recebe o OAuth no loopback `127.0.0.1:9744`.

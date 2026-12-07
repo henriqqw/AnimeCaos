@@ -340,35 +340,57 @@ func (q *Queue) schedule() {
 			defer q.wg.Done()
 			defer cancel()
 			q.update(item.ID, func(x *domain.Download) { x.Status = "resolving" })
-			e := q.run(ctx, item, dir)
-			if e != nil {
-				// update skips items the user cancelled. A cancelled queue
-				// context means the app is closing.
-				q.update(item.ID, func(x *domain.Download) {
-					switch {
-					case q.ctx.Err() != nil:
-						x.Status, x.Error = "interrupted", ""
-					case ctx.Err() != nil:
-						x.Status, x.Error = "cancelled", ""
-					default:
-						x.Status, x.Error = "failed", e.Error()
-					}
-				})
-			}
-			q.mu.Lock()
-			delete(q.active, item.ID)
-			q.mu.Unlock()
+			path, e := q.run(ctx, item, dir)
+			q.finish(ctx, item.ID, path, e)
 			q.schedule()
 		}()
 	}
 }
-func (q *Queue) run(ctx context.Context, item domain.Download, dir string) error {
+
+// finish frees the worker's slot and records how the attempt ended in one
+// step, after run and its deferred cleanup have returned. Whoever sees the
+// final status can then retry or remove the item at once; when the slot was
+// freed after the event, a Retry in between was refused (Windows CI, v3.1.1).
+// An item the user cancelled keeps "cancelled": Cancel already published it,
+// and the slot held until here is what made Retry wait for the old worker.
+func (q *Queue) finish(ctx context.Context, id, path string, err error) {
+	q.mu.Lock()
+	delete(q.active, id)
+	var out domain.Download
+	for i := range q.items {
+		if q.items[i].ID != id {
+			continue
+		}
+		x := &q.items[i]
+		if x.Status != "cancelled" {
+			switch {
+			case err == nil:
+				x.Status, x.Percent, x.Path = "done", 100, path
+			case q.ctx.Err() != nil:
+				// A cancelled queue context means the app is closing.
+				x.Status, x.Error = "interrupted", ""
+			case ctx.Err() != nil:
+				x.Status, x.Error = "cancelled", ""
+			default:
+				x.Status, x.Error = "failed", err.Error()
+			}
+			out = *x
+			q.store.Put("downloads", id, out)
+		}
+		break
+	}
+	q.mu.Unlock()
+	if out.ID != "" {
+		q.emit(out)
+	}
+}
+func (q *Queue) run(ctx context.Context, item domain.Download, dir string) (string, error) {
 	if item.Kind == "manga" {
 		q.mu.Lock()
 		download := q.manga
 		q.mu.Unlock()
 		if download == nil || item.Manga == nil || item.Chapter == nil {
-			return fmt.Errorf("metadados do capítulo indisponíveis")
+			return "", fmt.Errorf("metadados do capítulo indisponíveis")
 		}
 		q.update(item.ID, func(x *domain.Download) { x.Status = "downloading" })
 		started := time.Now()
@@ -384,34 +406,33 @@ func (q *Queue) run(ctx context.Context, item domain.Download, dir string) error
 			})
 		})
 		if err != nil {
-			return err
+			return "", err
 		}
 		st, err := os.Stat(path)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if err = q.store.Put("local", path, domain.LocalFile{Path: path, Title: item.Manga.Title + " / " + item.Episode.Title, Cover: item.Manga.Cover, Kind: "manga", Size: st.Size()}); err != nil {
-			return err
+			return "", err
 		}
-		q.update(item.ID, func(x *domain.Download) { x.Status = "done"; x.Percent = 100; x.Path = path })
-		return nil
+		return path, nil
 	}
 	s, e := q.resolve(ctx, item.Anime, item.Episode)
 	if e != nil {
-		return e
+		return "", e
 	}
 	if e = media.Validate(ctx, s); e != nil {
-		return e
+		return "", e
 	}
 	s, e = media.Best(ctx, s)
 	if e != nil {
-		return e
+		return "", e
 	}
 	u, release := q.gateway.Register(s)
 	defer release()
 	folder := filepath.Join(dir, platform.SafeName(item.Anime.Title))
 	if e = os.MkdirAll(folder, 0755); e != nil {
-		return e
+		return "", e
 	}
 	ext := ".mp4"
 	if s.Kind == "hls" {
@@ -432,11 +453,10 @@ func (q *Queue) run(ctx context.Context, item domain.Download, dir string) error
 	dest := filepath.Join(folder, name)
 	if existing, statErr := os.Stat(dest); statErr == nil {
 		if existing.Size() > 0 {
-			q.update(item.ID, func(x *domain.Download) { x.Status = "done"; x.Percent = 100; x.Path = dest })
-			return nil
+			return dest, nil
 		}
 		if err := os.Remove(dest); err != nil {
-			return fmt.Errorf("não foi possível substituir um arquivo vazio existente: %w", err)
+			return "", fmt.Errorf("não foi possível substituir um arquivo vazio existente: %w", err)
 		}
 	}
 	tmp := filepath.Join(folder, "."+item.ID+".part"+ext)
@@ -448,25 +468,24 @@ func (q *Queue) run(ctx context.Context, item domain.Download, dir string) error
 		e = q.direct(ctx, item.ID, u, tmp)
 	}
 	if e != nil {
-		return e
+		return "", e
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 	st, e := os.Stat(tmp)
 	if e != nil || st.Size() == 0 {
-		return fmt.Errorf("download sem conteúdo")
+		return "", fmt.Errorf("download sem conteúdo")
 	}
 	if e = platform.Publish(tmp, dest); e != nil {
-		return e
+		return "", e
 	}
 	meta := domain.LocalFile{Path: dest, Title: item.Anime.Title, Episode: item.Episode.Number, Size: st.Size(), Cover: item.Anime.Cover, Kind: "anime"}
 	q.store.Put("local", dest, meta)
 	if b, err := json.Marshal(map[string]string{"anime": meta.Title, "cover_path": meta.Cover}); err == nil {
 		os.WriteFile(filepath.Join(folder, platform.SafeName(meta.Title)+".meta.json"), b, 0600)
 	}
-	q.update(item.ID, func(x *domain.Download) { x.Status = "done"; x.Percent = 100; x.Path = dest })
-	return nil
+	return dest, nil
 }
 func (q *Queue) direct(ctx context.Context, id, u, path string) error {
 	r, e := q.stream(ctx, u, nil)

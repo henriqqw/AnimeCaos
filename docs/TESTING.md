@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Corrida entre o fim do download e "Tentar de novo" — 07/12/2026
+
+O CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no job `Test (windows-latest)`: `TestRetryRequeuesTheSameItem` recebeu "o download anterior ainda está terminando; tente de novo em instantes". O job Linux do mesmo run e os dois workflows de release do mesmo commit passaram. O worker publicava o estado final antes de liberar o slot, e o teste, ao ver "failed", chamou `Retry` nesse intervalo. Correção na PR #40.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/downloads -run '^TestRetryRequeuesTheSameItem$' -count=300` (Windows, Go 1.27.4, antes da correção) | 300 de 300 passaram: a corrida não aparece nesta máquina. |
+| `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` com `-count=30` (Windows, antes da correção) | Falharam nas 60 execuções, com "o download anterior ainda está terminando" e "o download ainda está em andamento". Os dois testes agem dentro do próprio evento do estado final, o caso mais apertado da corrida. |
+| Os mesmos testes com `-count=50`, depois da correção | Passaram. |
+| `go vet ./internal/downloads`, `gofmt` dos arquivos alterados e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes de estado da fila com `-race -count=30` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+
 ## Preparação da v3.1.1 — 07/12/2026
 
 A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.1.1; as notas estão em `docs/release-notes/v3.1.1.md`.

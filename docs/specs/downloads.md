@@ -1,6 +1,6 @@
 # Especificação — Downloads de anime
 
-**Estado:** publicados na v3.1.1 em 07/12/2026. DL-11 entrou pela PR #34; DL-1, DL-5 a DL-8, DL-12 a DL-14 e DL-16 a DL-19, pela PR #35. As propostas P-1 a P-5 dependem de decisão. A tabela de [Validação](#validação) diz o estado de cada requisito.
+**Estado:** publicados na v3.1.1 em 07/12/2026. DL-11 entrou pela PR #34; DL-1, DL-5 a DL-8, DL-12 a DL-14 e DL-16 a DL-19, pela PR #35. Depois da publicação, a PR #40 fez a fila liberar o slot do download no mesmo passo em que grava o estado final (DL-6 e DL-7). As propostas P-1 a P-5 dependem de decisão. A tabela de [Validação](#validação) diz o estado de cada requisito.
 
 Esta especificação descreve o comportamento esperado da fila de downloads, do arquivo gerado e da interface (gaveta e tela Downloads). Ela nasceu de um relato de usuários: downloads parados em 99% com `Error during demuxing: I/O error`. A causa daquele erro está corrigida (DL-11). A revisão que veio depois baixou episódios reais, abriu a interface em todos os estados e leu o código da fila. Cada correção entra com um teste que falha antes dela.
 
@@ -55,8 +55,8 @@ A interface real (`frontend/src`) rodou no navegador com um backend simulado que
 - **DL-3 — Simultaneidade.** No máximo N downloads ativos ao mesmo tempo, com N de 1 a 5 vindo das configurações.
 - **DL-4 — Cancelar.** Cancelar para o download, apaga o temporário e deixa o item "Cancelado", sem mensagem de erro.
 - **DL-5 — Fechar o app.** Fechar o app com downloads na fila, preparando ou baixando deixa esses itens "Interrompido", sem mensagem de erro, e apaga os temporários.
-- **DL-6 — Tentar de novo.** Um item que falhou, foi cancelado ou interrompido volta para a fila pelo próprio card, com o mesmo registro: percentual, velocidade, tempo restante e erro zerados. Se o mesmo episódio já estiver na fila em outro item, a ação devolve esse item.
-- **DL-7 — Limpar a lista.** Itens finalizados (concluído, falhou, cancelado, interrompido) podem sair da lista um a um ou todos de uma vez. Itens na fila ou baixando não saem por essa ação. O arquivo baixado continua na pasta e na biblioteca.
+- **DL-6 — Tentar de novo.** Um item que falhou, foi cancelado ou interrompido volta para a fila pelo próprio card, com o mesmo registro: percentual, velocidade, tempo restante e erro zerados. Se o mesmo episódio já estiver na fila em outro item, a ação devolve esse item. A ação vale assim que o estado final aparece; enquanto o download de um item cancelado ainda está parando, a fila responde que ele ainda está terminando.
+- **DL-7 — Limpar a lista.** Itens finalizados (concluído, falhou, cancelado, interrompido) podem sair da lista um a um ou todos de uma vez. Itens na fila ou baixando não saem por essa ação. O arquivo baixado continua na pasta e na biblioteca. Um item pode sair assim que o estado final aparece, exceto um cancelado cujo download ainda está parando.
 - **DL-8 — Temporários órfãos.** Ao abrir, o app apaga os temporários dos downloads que encontrou interrompidos.
 
 ### Arquivo
@@ -130,8 +130,8 @@ Cada teste novo da tabela falhou antes da correção: os de Go, contra stubs com
 | DL-3 | `TestMangaQueueCancellationKeepsSlotUntilWorkerExits`; execução live (no máximo 3 ativos) | Comportamento atual confirmado |
 | DL-4 | Execução live (cancelado aos 15,4%) | Comportamento atual confirmado |
 | DL-5 | `TestCloseMarksRunningDownloadsInterrupted`; execução live (fechado aos 21,6%) | Implementado (PR #35) |
-| DL-6 | `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`; card "Tentar de novo" (`App.test.tsx`) | Implementado (PR #35) |
-| DL-7 | `TestRemoveDeletesOnlyFinishedItems`; ações "Remover da lista" e "Limpar finalizados" (`App.test.tsx`) | Implementado (PR #35) |
+| DL-6 | `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`, `TestRetryWorksAsSoonAsTheFailureIsPublished`; card "Tentar de novo" (`App.test.tsx`) | Implementado (PR #35); vale assim que o estado final aparece (PR #40) |
+| DL-7 | `TestRemoveDeletesOnlyFinishedItems`, `TestRemoveWorksAsSoonAsTheDownloadIsDone`; ações "Remover da lista" e "Limpar finalizados" (`App.test.tsx`) | Implementado (PR #35); vale assim que o estado final aparece (PR #40) |
 | DL-8 | `TestRestartRemovesPartialFilesOfInterruptedDownloads` | Implementado (PR #35) |
 | DL-9, DL-10 | `TestHLSDownloadThroughGatewayFinishes`; execução live | Comportamento atual confirmado |
 | DL-11 | `TestGatewayDeclaresTheLengthOfRewrittenPlaylists`, `TestHLSDownloadThroughGatewayFinishes` | Implementado (PR #34) |

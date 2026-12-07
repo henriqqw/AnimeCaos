@@ -2,7 +2,7 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
-### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na `dev`
+### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na v3.1.1
 
 - **Evidência:** a revisão de 06/12/2026 (`docs/specs/downloads.md`) baixou episódios reais e abriu a interface em todos os estados. Fechar o app durante um download deixava o item "Cancelado" com `context canceled`, embora a interface avisasse que seria interrompido. A gaveta listava do mais antigo para o mais novo, então o episódio recém-pedido ficava fora da vista. Um item que falhou em 99,9% mostrava 100%, e o erro aparecia como log cru do FFmpeg. Não havia como tentar de novo nem limpar a lista. O primeiro progresso do MP4 mostrava `+Inf MB/s`, e o HLS mostrava a velocidade como `23x`.
 - **Impacto:** quem fechava o app com downloads ativos via itens cancelados sem ter cancelado. Downloads que falhavam só podiam ser refeitos pela página do anime, deixando o registro antigo na lista para sempre.
@@ -10,13 +10,13 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Validação:** 9 testes Go e 7 de interface falharam antes e passam depois (PR #35); seis episódios reais e um fechamento no meio do download pela fila do app.
 - **Limite:** "Tentar de novo" recomeça do zero. Escolha de formato e de qualidade, fonte alternativa no download, extensão pelo contêiner e o áudio baixado no card são propostas (P-1 a P-5) que dependem de decisão. A rolagem horizontal do mascote da Início na janela mínima, fora de downloads, segue aberta.
 
-### [P1] Downloads HLS falhavam no fim com "I/O error" no Windows — corrigido na `dev`
+### [P1] Downloads HLS falhavam no fim com "I/O error" no Windows — corrigido na v3.1.1
 
 - **Evidência:** em 06/12/2026, usuários relataram downloads parados em 99% com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Com o episódio 1 de "Tempal: Item no Chikara" (HLS fMP4 da CDN do AnimeFire, 237 segmentos), o FFmpeg 9.0.2 da instalação gravou pelo gateway os 1420 s do episódio e saiu com código −5 logo depois do último segmento. O arquivo decodificava até o fim.
 - **Causa:** o gateway mandava a playlist reescrita sem `Content-Length`, e o `net/http` envia em blocos toda resposta acima de 2 KB. O FFmpeg 9.0.2 fecha a conexão no último bloco, a leitura seguinte devolve erro de E/S, e o demuxer devolve esse erro guardado no lugar do fim do arquivo. O `-xerror` da fila transforma o erro em falha, e a fila apaga o temporário completo.
 - **Impacto:** no Windows, todo download HLS cuja playlist reescrita passa de 2 KB, o que inclui qualquer episódio, falhava no fim. O FFmpeg 9.0.2 vai no pacote Windows desde a v3.0.0; não foi apurado desde quando isso atinge os usuários. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04, que devolve fim de arquivo nessa leitura.
 - **Correção:** o gateway declara `Content-Length` na playlist reescrita. O `-xerror` continua: sem ele, um erro no meio do download terminaria o arquivo antes da hora e a fila o publicaria como concluído.
-- **Validação:** `TestGatewayDeclaresTheLengthOfRewrittenPlaylists` e `TestHLSDownloadThroughGatewayFinishes`, este com o FFmpeg 9.0.2, falham antes da correção e passam depois. Um episódio real da mesma fonte falhou pela fila do app com o gateway antigo e concluiu com a correção (PR #34). O workflow de release passa a rodar o teste de ponta a ponta com o FFmpeg empacotado; a primeira execução será no próximo ensaio `-rc`.
+- **Validação:** `TestGatewayDeclaresTheLengthOfRewrittenPlaylists` e `TestHLSDownloadThroughGatewayFinishes`, este com o FFmpeg 9.0.2, falham antes da correção e passam depois. Um episódio real da mesma fonte falhou pela fila do app com o gateway antigo e concluiu com a correção (PR #34). O workflow de release passa a rodar o teste de ponta a ponta com o FFmpeg empacotado, que passou na `v3.1.1-rc1` e na `v3.1.1` no Windows (FFmpeg 9.0.2) e no Linux (FFmpeg 6.1.1).
 - **Limite:** o MPV também recebe as playlists pelo gateway, e o efeito da mudança no player não foi testado.
 
 ### [P1] MangaDex bloqueava o User-Agent com cara de navegador — corrigido na v3.1.0
@@ -70,12 +70,12 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 
 Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
 
-### [P2] Teste de fumaça do Firefox empacotado era cortado por um prazo escondido de 12 s — corrigido na `dev`; ensaio pendente
+### [P2] Teste de fumaça do Firefox empacotado era cortado por um prazo escondido de 12 s — corrigido na v3.1.1
 
 - **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s.
 - **Causa:** `startSeleniumSession` aplicava 12 s por conta própria, além dos 12 s que `renderedPlayerURLs` dá ao navegador do app. No app, o prazo de fora começa antes e sempre vencia primeiro, então o de dentro não mudava nada. No teste de fumaça, que chama a sessão direto e dava 18 s, era ele que cortava a partida a frio do Firefox no runner Windows.
 - **Correção:** a sessão herda o prazo de quem chama. O app continua com 12 s em `renderedPlayerURLs`; o teste de fumaça dá um minuto ao Firefox e registra no log o tempo ao lado do prazo do app.
-- **Validação:** `TestSeleniumSessionKeepsTheCallerDeadline` falhava antes (prazo da sessão de 12 s, contra 1 h dado por quem chamou) e passa depois. `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget` confere que o app para o navegador no prazo e falha quando o prazo é retirado de `renderedPlayerURLs`. O teste de fumaça passou nesta máquina com o Firefox 157.0.1 e o GeckoDriver 0.37.1 da instalação, em 3,9 s e 3,5 s (PR #33). No runner, a confirmação vem no próximo ensaio `-rc`.
+- **Validação:** `TestSeleniumSessionKeepsTheCallerDeadline` falhava antes (prazo da sessão de 12 s, contra 1 h dado por quem chamou) e passa depois. `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget` confere que o app para o navegador no prazo e falha quando o prazo é retirado de `renderedPlayerURLs`. O teste de fumaça passou nesta máquina com o Firefox 157.0.1 e o GeckoDriver 0.37.1 da instalação, em 3,9 s e 3,5 s (PR #33). No runner, a `v3.1.1-rc1` e a `v3.1.1` passaram na primeira tentativa, com o Firefox em 10,4 s e 6,4 s no Windows.
 - **Limite:** no app, o prazo continua 12 s, e a primeira consulta com o Firefox numa máquina lenta pode estourá-lo. Isso não foi medido em máquina de usuário.
 
 ### [P2] Windows sem Authenticode quando não há certificado configurado — risco conhecido

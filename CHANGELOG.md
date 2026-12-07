@@ -5,6 +5,7 @@
 - Leva o Rich Presence para todo o app e para o leitor de mangá, com o botão do site em toda presença (PR #42), e mostra o diálogo "O que há de novo" na primeira abertura depois de cada atualização (PR #43). Corrige também a corrida que recusava "Tentar de novo" logo depois de uma falha (PR #40).
 - O workflow de release não mudou desde a v3.1.1, então a versão sai sem ensaio `-rc`. A gravação da versão vista acontece só na primeira abertura, como os marcadores de migração, e `TestSecondLaunchOfTheSameVersionWritesNothing` cobre a comparação do `state.db` que o workflow faz.
 - Notas da versão em `docs/release-notes/v3.2.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 07/12/2026** pelo workflow `47867387378`, no commit `3fdaa7b`.
 
 ## Interface: diálogo "O que há de novo" (07/12/2026)
 

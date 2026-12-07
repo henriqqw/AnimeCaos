@@ -1,5 +1,36 @@
 # Changelog
 
+## Release Go/Wails v3.1.1
+
+- Corrige os downloads HLS que paravam em 99% no Windows (PR #34) e revisa a fila e a interface de downloads (PR #35), guiada por `docs/specs/downloads.md`. Reúne também a capa do anime no Rich Presence (PR #36) e o prazo do teste de fumaça do Firefox empacotado (PR #33).
+- O workflow de release passou a rodar o download HLS de ponta a ponta com o FFmpeg empacotado, e o teste de fumaça do Firefox mudou de prazo; por isso a versão passa antes por um ensaio `-rc`.
+- Notas da versão em `docs/release-notes/v3.1.1.md`.
+
+## Discord: capa do anime no Rich Presence (06/12/2026)
+
+- A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.
+- Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
+- O logo é o ícone `public/icon.png` do repositório, por URL. O app do Discord não tem arte de Rich Presence enviada, e a chave `logo` usada antes deixava a imagem vazia.
+
+## Downloads: revisão da fila e da interface (06/12/2026)
+
+- Fechar o app com downloads em andamento os deixa "Interrompido", sem mensagem de erro; antes viravam "Cancelado" com `context canceled`. Ao reabrir, os temporários desses downloads são apagados.
+- Novas ações nos cards: "Tentar de novo" para itens que falharam, foram cancelados ou interrompidos, com o mesmo registro; "Remover da lista" e "Limpar finalizados", que não apagam o arquivo.
+- A lista mostra primeiro o que está ativo e depois o histórico, do mais recente para o mais antigo; o episódio recém-pedido aparece no topo. O percentual não arredonda para 100% antes de terminar, a velocidade sai em MB/s também no HLS, sem `+Inf`, e o tempo restante sai como "2 min 10 s". Erros do FFmpeg e de rede viram frase curta, com o texto original em "Detalhes".
+- Cada tela abre do topo. Requisitos, diagnóstico e plano de testes em `docs/specs/downloads.md` (PR #35).
+
+## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
+
+- Downloads de episódios em HLS paravam em 99% e falhavam com `FFmpeg: … Error during demuxing: I/O error`. O FFmpeg já tinha gravado o episódio inteiro, mas terminava com erro, e a fila apagava o arquivo.
+- O gateway entregava a playlist ao FFmpeg sem `Content-Length`, em blocos. O FFmpeg 9.0.2 empacotado no Windows trata o fechamento da conexão depois do último bloco como erro de E/S e só o informa no fim do download. O gateway agora declara o tamanho da playlist. O AppImage usa o FFmpeg 6.1.1, que não tem esse comportamento.
+- Um teste de ponta a ponta baixa um episódio HLS gerado pela fila e pelo gateway; o workflow de release passa a rodá-lo com o FFmpeg empacotado no Windows e no Linux (PR #34). Comandos e resultados em `docs/TESTING.md`.
+
+## CI: prazo do teste de fumaça do Firefox empacotado (06/12/2026)
+
+- Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows do release falhou em `TestBundledFirefoxDynamicPlayerFixture`. A sessão Selenium aplicava 12 s por conta própria e cortava a partida a frio do Firefox no runner, embora o teste desse 18 s.
+- A sessão agora herda o prazo de quem chama. O app continua com 12 s por consulta, aplicados em `renderedPlayerURLs` e cobertos por um teste novo; o teste de fumaça dá um minuto ao Firefox e registra o tempo ao lado do prazo do app.
+- A confirmação no runner vem no próximo ensaio `-rc` (PR #33). Comandos e resultados em `docs/TESTING.md`.
+
 ## Release Go/Wails v3.1.0
 
 - Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23), a checagem de atualização ao reabrir o app (PR #16) e a correção do catálogo de mangás (PR #27). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.

@@ -4,6 +4,105 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Preparação da v3.1.1 — 07/12/2026
+
+A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.1.1; as notas estão em `docs/release-notes/v3.1.1.md`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run TestVersionDefaultsMatchWailsJSON -count=1 -v` (Windows) | Passou. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+
+O workflow de release mudou nesta versão (teste de download com o FFmpeg empacotado, PR #34, e prazo do teste de fumaça do Firefox, PR #33), então a publicação passa antes por um ensaio `v3.1.1-rc1`.
+
+## App compilado com as PRs #35 e #36 — 07/12/2026
+
+Executável gerado com as tags da release (`go build -trimpath -tags desktop,production`, frontend compilado numa cópia Linux), com as duas branches aplicadas, os binários de mídia da instalação (`D:\AnimeCaos\bin`, FFmpeg 9.0.2) e dados isolados por `ANIMECAOS_DATA_DIR`. A pasta de downloads foi trocada para o D: nas Configurações. A janela foi controlada com permissão do usuário.
+
+| Verificação | Resultado |
+|---|---|
+| Busca "Tempal", página do anime e download em lote dos episódios 1 a 3 | A gaveta abriu com os três itens no topo e capas reais: dois "Preparando" (limite de 2 simultâneos) e um "Na fila". |
+| Progresso | "Baixando · 5.0 MB/s · Restam 1 min 3 s" e "7.4 MB/s · Restam 9 s" no HLS, sem o múltiplo `23x` nem segundos crus. |
+| Cancelar o episódio 1 a 35% | "Cancelado", sem mensagem de erro, com "Tentar de novo", "Abrir anime" e "Remover da lista"; o episódio 3 assumiu a vaga. |
+| "Tentar de novo" no episódio 1 | O mesmo registro voltou ao topo em "Preparando" e concluiu. |
+| Fim dos três downloads | "Concluído 100%" nos três; arquivos de 288,9, 271,1 e 234,4 MB com 1420 s cada (FFprobe) e nenhum temporário na pasta. |
+| Tela Downloads | Abre do topo; a lista offline mostra os três episódios com capa, tamanho e ações. |
+| Reprodução de um episódio baixado | O MPV tocou até o fim. Reprodução local não sincroniza com AniList nem MyAnimeList (`syncWatched` só roda fora de `p.Local`), e as contas reais do usuário, que o cofre do sistema expõe também a uma pasta de dados isolada, não receberam progresso. |
+
+## Rich Presence com a capa do anime — 06/12/2026
+
+Pedido: a presença no Discord como a dos apps de música, com a capa como imagem principal e o logo do app no círculo menor. Mudança na PR #36.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run Discord` com um stub no comportamento anterior (sempre o `logo`) | Falharam `TestDiscordAssetsShowTheCoverWithTheAppLogo` e `TestDiscordPresenceSendsTheAnimeCover`: `large_image` era `logo` mesmo com capa https. |
+| O mesmo comando com a mudança | Todos passaram, inclusive os testes de pausa, relógio e reconexão que já existiam. |
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| App compilado tocando um episódio baixado, com o Rich Presence ligado; print do perfil enviado pelo usuário (Discord no celular) | "Jogando AnimeCaos", "Overgeared", "T1 · Ep. 2 · O Primeiro Passo de Um Ferreiro" e o relógio, com a capa como imagem grande; sem o logo no círculo pequeno. |
+| `GET https://discord.com/api/v10/oauth2/applications/1578955469748183052/assets` | `[]`: o app não tem nenhuma arte enviada, então a chave `logo` não existe. |
+| `TestDiscordLogoPointsToTheRepositoryIcon` com `discordLogo` ainda igual a `logo` | Falhou: o valor não é um arquivo do repositório. |
+| O mesmo teste com a URL de `public/icon.png` (PNG 640 × 640; a URL respondeu 200 com `image/png`) | Passou, junto com os demais testes do Discord. |
+| App recompilado tocando outro episódio baixado | O usuário confirmou no perfil a capa como imagem grande e o logo do AnimeCaos no círculo pequeno. |
+
+## Revisão dos downloads — 06/12/2026
+
+Plano, requisitos e evidência em [specs/downloads.md](specs/downloads.md). Correções na PR #35.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| Seis episódios reais pela fila do app (`Service.Enqueue`, dados e downloads isolados, 3 simultâneos, FFmpeg 9.0.2 de `D:\AnimeCaos\bin`, teste local descartável com a tag `repro`) | 5 concluídos em 4 min 25 s: Tempal ep. 3 a 5 (HLS AV1 1080p, 222 a 253 MB, 1420 s), Frieren ep. 1 (MP4 H.264 1080p, 340 MB, 1560 s) e ep. 3 (HLS H.264 720p, 290 MB, 1470 s). O ep. 2, cancelado aos 15,4%, ficou sem erro e sem arquivo parcial. No máximo 3 ativos; pedido repetido devolveu o mesmo item. O MP4 mostrou `+Inf MB/s` no primeiro progresso, e o HLS, a velocidade como `23x`. |
+| Serviço fechado aos 21,6% de um episódio real e aberto de novo, com a correção | Os dois episódios pedidos ficaram `interrupted`, sem erro, e nenhum arquivo parcial ficou na pasta. |
+| `go test ./internal/downloads/` com stubs no comportamento anterior | Falharam `TestCloseMarksRunningDownloadsInterrupted` (item `cancelled` com `context canceled`, item da fila ainda `queued`), `TestRestartRemovesPartialFilesOfInterruptedDownloads`, `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`, `TestRemoveDeletesOnlyFinishedItems`, `TestTransferRateWaitsForTheFirstSecond` (`+Inf`), `TestFormatETA` (`130s`) e `TestHLSProgressReportsMegabytesPerSecond`. `TestEnqueueReturnsTheItemAlreadyInProgress` passou: cobre um comportamento que já existia. |
+| O mesmo pacote com a correção | Todos passaram. |
+| Vitest do bloco "fila de downloads" antes da implementação | Os 7 testes falharam: ordem do mais antigo, `100%` arredondado, texto cru do FFmpeg, sem "Tentar de novo", sem "Remover da lista", sem tooltip e sem volta ao topo. |
+| O mesmo bloco depois | Os 7 passaram. |
+| Frontend real no navegador com backend simulado, na área útil da janela mínima (784 × 521) | Antes: "100%" ao lado de "Falhou", log cru do FFmpeg, item recém-pedido fora da vista e tela Downloads aberta no meio da lista. Depois: ativos no topo, "99%", frase curta com "Detalhes", "Tentar de novo" levando o item ao topo e "Limpar finalizados" deixando só os ativos; a tela Downloads abre do topo e sem rolagem horizontal. |
+| `go vet ./...` e `go test ./...` (Windows); `ANIMECAOS_DOWNLOAD_TEST=1` com o FFmpeg 9.0.2 | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, FFmpeg 8.0.1) | Todos passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux do frontend, Node 26) | Sem diagnósticos; 54 de 54 testes. |
+
+A interface no app compilado, com capas e downloads reais, foi conferida em 07/12/2026 (seção "App compilado com as PRs #35 e #36").
+
+## Downloads HLS que falhavam no fim com "I/O error" — 06/12/2026
+
+Relato: na versão instalada no Windows, os downloads dos episódios 1 a 3 de "Tempal: Item no Chikara" paravam em 99% e falhavam com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Pela AnimesFHD e pela Otakulogia, o episódio 1 resolveu para a mesma fonte: HLS fMP4 da CDN do AnimeFire, com segmentos de extensão `.jpg`, vídeo AV1 1080p, áudio AAC e playlist VOD de 237 segmentos com `#EXT-X-ENDLIST`. Correção na PR #34.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| FFmpeg 9.0.2 de `D:\AnimeCaos\bin` com os argumentos da fila e `-loglevel verbose`, lendo o episódio 1 pelo gateway (teste local descartável) | Saiu com `exit status 0xfffffffb` logo depois do último segmento, sem aviso antes. O arquivo ficou com 1420,1 s, a duração da playlist, e 288.944.393 bytes; os últimos 15 s decodificaram sem erro. |
+| A mesma leitura com `-loglevel debug` | A requisição da playlist terminou em `Last chunk received, closing conn`; o erro só apareceu no fim. |
+| Init e três últimos segmentos salvos em disco, lidos do arquivo, por HTTP com `Content-Length` e pelo gateway com a playlist curta (menos de 2 KB) | O FFmpeg terminou sem erro nos três casos. |
+| A mesma playlist servida em blocos (`Transfer-Encoding: chunked`) | Falhou com o mesmo `I/O error`. |
+| Uma versão da playlist com 10,5 KB, servida direto com `Content-Length` e pelo gateway | Direto, passou. Pelo gateway, que a enviou em blocos, falhou com o mesmo `I/O error`. |
+| `go test ./internal/media/ -run TestGatewayDeclaresTheLengthOfRewrittenPlaylists` antes da correção | Falhou: playlist de 21.280 bytes enviada com `Content-Length -1` e `Transfer-Encoding [chunked]`. |
+| O mesmo teste depois da correção | Passou. |
+| `ANIMECAOS_DOWNLOAD_TEST=1 go test ./internal/downloads/ -run TestHLSDownloadThroughGatewayFinishes -count=1 -v`, com `D:\AnimeCaos\bin` no PATH (FFmpeg 9.0.2), antes da correção | Falhou com a mensagem dos usuários. |
+| O mesmo teste depois da correção | Passou em 0,9 s; o arquivo baixado tem os 40 s da fixture. |
+| O mesmo teste no WSL Ubuntu 26.04, com o FFmpeg 8.0.1 do sistema | Passou antes e depois da correção. |
+| Episódio 2 real pela fila do app (`Service.Enqueue`, com dados e downloads isolados), com o gateway antigo | `failed` aos 44 s, com a mensagem dos usuários; a pasta de downloads ficou vazia. |
+| O mesmo episódio com a correção | `done` aos 44 s: `Tempal_ Item no Chikara - S01E2-legendado.mkv`, com 271.066.774 bytes. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`, FFmpeg 8.0.1) | Todos passaram. |
+
+A diferença entre versões está em `libavformat/http.c`: no 9.0.2, `http_read_stream` devolve `AVERROR(EIO)` quando a conexão já fechou e o tamanho é desconhecido, como numa resposta em blocos; no 6.1.1 e no 8.0.1, devolve `AVERROR_EOF`. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04; esse caso foi conferido pela leitura do código, sem teste com o pacote.
+
+Não verificado: o passo novo do workflow de release, que roda pela primeira vez no próximo ensaio `-rc`, e o efeito da mudança no MPV, que também lê as playlists pelo gateway.
+
+## Prazo do teste de fumaça do Firefox empacotado — 06/12/2026
+
+Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows parou em `TestBundledFirefoxDynamicPlayerFixture` com `context deadline exceeded` (seção "Ensaios `v3.1.0-rc1` e `v3.1.0-rc2` e publicação"). A sessão Selenium aplicava 12 s por conta própria, e os 18 s que o teste dava nunca chegavam a valer. Correção na PR #33.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/providers/ -run TestSeleniumSessionKeepsTheCallerDeadline` antes da correção | Falhou: prazo da sessão em 12 s, contra 1 h dado por quem chamou. |
+| O mesmo teste depois da correção | Passou. |
+| `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget`, com o prazo do app reduzido a 500 ms | Passou em 0,7 s. Com o prazo retirado de `renderedPlayerURLs` de propósito, falhou: o navegador ficou 10,2 s, até o prazo de quem chamou. |
+| `ANIMECAOS_BROWSER_TEST=1`, com o Firefox 157.0.1 e o GeckoDriver 0.37.1 de `D:\AnimeCaos\bin`: `go test ./internal/providers -run '^TestBundledFirefoxDynamicPlayerFixture$' -count=1 -v` (Windows) | Passou duas vezes, em 3,9 s e 3,5 s; o log mostra o tempo ao lado dos 12 s do app. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+Não verificado: o teste de fumaça no runner Windows com a correção. Ele só roda no workflow de release, e o próximo ensaio `-rc` é a primeira chance.
+
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 
 Relato: na v3.0.6 instalada, a tela de Mangás mostrava "Não foi possível carregar o catálogo de descoberta". Correção na PR #27.
@@ -938,6 +1037,7 @@ Os testes live são opt-in, porque dependem de sites, conta, mídia e ferramenta
 - `ANIMECAOS_LIVE=1 go test ./internal/app -run TestLivePlaybackUsesAvailableVariant -count=1 -v`: valida manifesto/stream e tentativa de episódio equivalente em outra fonte. Aceita `ANIMECAOS_LIVE_TITLE` para escolher um título; sem variável, usa Demon Slayer.
 - `ANIMECAOS_LIVE=1 go test ./internal/manga -run TestLiveMangaDex -count=1 -v`: consulta MangaDex.
 - `ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run TestMPVIntegration -count=1 -v`: exige MPV, FFmpeg e ambiente com saída audiovisual.
+- `ANIMECAOS_DOWNLOAD_TEST=1 go test ./internal/downloads -run TestHLSDownloadThroughGatewayFinishes -count=1 -v`: exige FFmpeg e FFprobe; gera um episódio HLS fMP4 e o baixa pela fila e pelo gateway. O workflow de release roda o teste com o FFmpeg empacotado.
 - `ANIMECAOS_MEDIA_TEST_FILE=<arquivo>` habilita o teste de mídia local quando suportado pelo teste.
 
 Encontrar/baixar um manifesto HLS não comprova reprodução contínua, áudio ou EOF. Reprodução e dependências precisam ser validadas no sistema que será distribuído.

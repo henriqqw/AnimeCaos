@@ -12,6 +12,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/platform"
 	"github.com/henriqqw/animecaos/internal/store"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -51,9 +52,19 @@ func New(s *store.Store, g *media.Gateway, r Resolver, dir string, n int, emit f
 		if pending(q.items[i].Status) {
 			q.items[i].Status = "interrupted"
 			s.Put("downloads", q.items[i].ID, q.items[i])
+			removePartials(dir, q.items[i].ID)
 		}
 	}
 	return q
+}
+
+// removePartials deletes the temporary files a download left when the app
+// stopped without closing the queue (run names them .<id>.part<ext>).
+func removePartials(dir, id string) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "*", "."+id+".part*"))
+	for _, path := range matches {
+		os.Remove(path)
+	}
 }
 func (q *Queue) SetStreamClient(stream func(context.Context, string, map[string]string) (*http.Response, error)) {
 	if stream != nil {
@@ -160,7 +171,121 @@ func (q *Queue) Cancel(id string) {
 	}
 	q.schedule()
 }
-func (q *Queue) Close() { q.mu.Lock(); q.cancel(); q.mu.Unlock(); q.wg.Wait() }
+
+// Close stops the workers and leaves every unfinished download interrupted:
+// the user did not cancel them, and "Tentar de novo" starts them again.
+func (q *Queue) Close() {
+	q.mu.Lock()
+	q.cancel()
+	q.mu.Unlock()
+	q.wg.Wait()
+	q.mu.Lock()
+	var stopped []domain.Download
+	for i := range q.items {
+		if pending(q.items[i].Status) {
+			q.items[i].Status = "interrupted"
+			stopped = append(stopped, q.items[i])
+		}
+	}
+	q.mu.Unlock()
+	for _, item := range stopped {
+		q.store.Put("downloads", item.ID, item)
+	}
+}
+
+// Retry puts a finished download back in the queue with the same record. If
+// the same episode or chapter is already pending in another item, it returns
+// that item instead, and a completed download whose file exists is returned
+// as it is.
+func (q *Queue) Retry(id string) (domain.Download, error) {
+	q.mu.Lock()
+	index := -1
+	for i := range q.items {
+		if q.items[i].ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		q.mu.Unlock()
+		return domain.Download{}, fmt.Errorf("download não encontrado")
+	}
+	item := q.items[index]
+	if pending(item.Status) {
+		q.mu.Unlock()
+		return item, nil
+	}
+	if q.active[id] != nil {
+		q.mu.Unlock()
+		return item, fmt.Errorf("o download anterior ainda está terminando; tente de novo em instantes")
+	}
+	for _, other := range q.items {
+		if other.ID != id && pending(other.Status) && sameWork(other, item) {
+			q.mu.Unlock()
+			return other, nil
+		}
+	}
+	if item.Status == "done" {
+		if st, err := os.Stat(item.Path); err == nil && st.Size() > 0 {
+			q.mu.Unlock()
+			return item, nil
+		}
+	}
+	x := &q.items[index]
+	x.Status, x.Percent, x.Speed, x.ETA, x.Error, x.Path = "queued", 0, "", "", "", ""
+	item = *x
+	q.mu.Unlock()
+	q.changed(item)
+	q.schedule()
+	return item, nil
+}
+
+func sameWork(a, b domain.Download) bool {
+	if a.Kind == "manga" || b.Kind == "manga" {
+		return a.Kind == b.Kind && a.Chapter != nil && b.Chapter != nil && a.Chapter.ID == b.Chapter.ID
+	}
+	return a.Episode.Key() == b.Episode.Key()
+}
+
+// Remove takes a finished download out of the list and returns the list left.
+// The downloaded file stays in the folder and in the library.
+func (q *Queue) Remove(id string) ([]domain.Download, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i, item := range q.items {
+		if item.ID != id {
+			continue
+		}
+		if pending(item.Status) || q.active[id] != nil {
+			return nil, fmt.Errorf("o download ainda está em andamento")
+		}
+		if err := q.store.Delete("downloads", id); err != nil {
+			return nil, err
+		}
+		q.items = append(q.items[:i:i], q.items[i+1:]...)
+		return append([]domain.Download{}, q.items...), nil
+	}
+	return nil, fmt.Errorf("download não encontrado")
+}
+
+// ClearFinished removes every finished download from the list and returns the
+// downloads still queued or running.
+func (q *Queue) ClearFinished() ([]domain.Download, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var kept []domain.Download
+	var failure error
+	for _, item := range q.items {
+		if failure == nil && !pending(item.Status) && q.active[item.ID] == nil {
+			if failure = q.store.Delete("downloads", item.ID); failure == nil {
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	q.items = kept
+	return append([]domain.Download{}, kept...), failure
+}
 func (q *Queue) changed(item domain.Download) {
 	q.mu.Lock()
 	for _, v := range q.items {
@@ -217,13 +342,17 @@ func (q *Queue) schedule() {
 			q.update(item.ID, func(x *domain.Download) { x.Status = "resolving" })
 			e := q.run(ctx, item, dir)
 			if e != nil {
+				// update skips items the user cancelled. A cancelled queue
+				// context means the app is closing.
 				q.update(item.ID, func(x *domain.Download) {
-					if ctx.Err() != nil {
-						x.Status = "cancelled"
-					} else {
-						x.Status = "failed"
+					switch {
+					case q.ctx.Err() != nil:
+						x.Status, x.Error = "interrupted", ""
+					case ctx.Err() != nil:
+						x.Status, x.Error = "cancelled", ""
+					default:
+						x.Status, x.Error = "failed", e.Error()
 					}
-					x.Error = e.Error()
 				})
 			}
 			q.mu.Lock()
@@ -250,7 +379,7 @@ func (q *Queue) run(ctx context.Context, item domain.Download, dir string) error
 				}
 				x.Speed = fmt.Sprintf("%d/%d páginas", n, total)
 				if n > 0 {
-					x.ETA = fmt.Sprintf("%.0fs", time.Since(started).Seconds()*float64(total-n)/float64(n))
+					x.ETA = formatETA(time.Since(started).Seconds() * float64(total-n) / float64(n))
 				}
 			})
 		})
@@ -375,10 +504,11 @@ func (q *Queue) direct(ctx context.Context, id, u, path string) error {
 					if r.ContentLength > 0 {
 						x.Percent = float64(total) * 100 / float64(r.ContentLength)
 					}
-					speed := float64(total) / time.Since(start).Seconds()
-					x.Speed = fmt.Sprintf("%.1f MB/s", speed/(1<<20))
-					if speed > 0 && r.ContentLength > 0 {
-						x.ETA = fmt.Sprintf("%.0fs", float64(r.ContentLength-total)/speed)
+					if speed, ok := transferRate(total, time.Since(start)); ok {
+						x.Speed = formatRate(speed)
+						if r.ContentLength > 0 {
+							x.ETA = formatETA(float64(r.ContentLength-total) / speed)
+						}
 					}
 				})
 			}
@@ -448,15 +578,49 @@ func directProgress(total, length int64, reported int, sinceLast time.Duration) 
 	return percent, percent != reported
 }
 
+// transferRate is the average speed in bytes per second. The first chunk
+// arrives milliseconds after the request, and dividing by that showed
+// "+Inf MB/s", so there is no rate before a second of transfer.
+func transferRate(total int64, elapsed time.Duration) (float64, bool) {
+	if total <= 0 || elapsed < time.Second {
+		return 0, false
+	}
+	return float64(total) / elapsed.Seconds(), true
+}
+
+func formatRate(bytesPerSecond float64) string {
+	return fmt.Sprintf("%.1f MB/s", bytesPerSecond/(1<<20))
+}
+
+// formatETA writes the time left as the card shows it: "45 s", "2 min 10 s",
+// "1 h 05 min".
+func formatETA(seconds float64) string {
+	total := int(math.Round(max(0, seconds)))
+	switch {
+	case total < 60:
+		return fmt.Sprintf("%d s", total)
+	case total < 3600:
+		if total%60 == 0 {
+			return fmt.Sprintf("%d min", total/60)
+		}
+		return fmt.Sprintf("%d min %d s", total/60, total%60)
+	}
+	if minutes := total % 3600 / 60; minutes > 0 {
+		return fmt.Sprintf("%d h %02d min", total/3600, minutes)
+	}
+	return fmt.Sprintf("%d h", total/3600)
+}
+
 // hlsProgress turns ffmpeg -progress output into download updates. ffmpeg
-// writes a block about twice a second, with out_time_us and speed on separate
-// lines; the queue publishes once per whole percentage, carrying the latest
-// speed, or the speed every unknownSizeProgressInterval when the duration is
-// unknown.
+// writes a block about twice a second, with total_size, out_time_us and speed
+// on separate lines. The queue publishes once per whole percentage, or every
+// unknownSizeProgressInterval when the duration is unknown. The speed comes
+// from total_size: ffmpeg's own speed= is a multiple of real time ("23x"), not
+// the MB/s that direct downloads show.
 type hlsProgress struct {
 	duration    float64
 	started     time.Time
-	speed       string
+	bytes       int64
 	reported    int
 	speedShown  time.Time
 	speedPosted bool
@@ -466,15 +630,28 @@ func newHLSProgress(duration float64, started time.Time) *hlsProgress {
 	return &hlsProgress{duration: duration, started: started, reported: -1}
 }
 
+func (p *hlsProgress) rate(now time.Time) string {
+	if speed, ok := transferRate(p.bytes, now.Sub(p.started)); ok {
+		return formatRate(speed)
+	}
+	return ""
+}
+
 func (p *hlsProgress) line(text string, now time.Time) (func(*domain.Download), bool) {
 	switch {
+	case strings.HasPrefix(text, "total_size="):
+		if n, err := strconv.ParseInt(strings.TrimPrefix(text, "total_size="), 10, 64); err == nil {
+			p.bytes = n
+		}
 	case strings.HasPrefix(text, "speed="):
-		p.speed = strings.TrimPrefix(text, "speed=")
 		if p.duration > 0 || (p.speedPosted && now.Sub(p.speedShown) < unknownSizeProgressInterval) {
 			return nil, false
 		}
+		speed := p.rate(now)
+		if speed == "" {
+			return nil, false
+		}
 		p.speedShown, p.speedPosted = now, true
-		speed := p.speed
 		return func(x *domain.Download) { x.Speed = speed }, true
 	case strings.HasPrefix(text, "out_time_us=") && p.duration > 0:
 		micros, _ := strconv.ParseFloat(strings.TrimPrefix(text, "out_time_us="), 64)
@@ -484,14 +661,14 @@ func (p *hlsProgress) line(text string, now time.Time) (func(*domain.Download), 
 			return nil, false
 		}
 		p.reported = int(percent)
-		speed, elapsed, duration := p.speed, now.Sub(p.started).Seconds(), p.duration
+		speed, elapsed, duration := p.rate(now), now.Sub(p.started).Seconds(), p.duration
 		return func(x *domain.Download) {
 			x.Percent = percent
 			if speed != "" {
 				x.Speed = speed
 			}
-			if seconds > 0 {
-				x.ETA = fmt.Sprintf("%.0fs", max(0, duration-seconds)*elapsed/seconds)
+			if seconds > 0 && elapsed >= 1 {
+				x.ETA = formatETA(max(0, duration-seconds) * elapsed / seconds)
 			}
 		}, true
 	}

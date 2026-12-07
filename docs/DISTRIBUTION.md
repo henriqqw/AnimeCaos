@@ -135,7 +135,7 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
   Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
-  `info.productVersion` do `wails.json` (3.1.0); o teste
+  `info.productVersion` do `wails.json` (3.1.1); o teste
   `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
   `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
   O atualizador verifica a release no começo
@@ -415,7 +415,9 @@ npm run build
 ```
 
 Testes externos são opt-in: `ANIMECAOS_LIVE=1` para as fontes e MangaDex,
-`ANIMECAOS_BROWSER_TEST=1` para iframe JavaScript em Firefox/GeckoDriver, e
+`ANIMECAOS_BROWSER_TEST=1` para iframe JavaScript em Firefox/GeckoDriver,
 `ANIMECAOS_PLAYER_TEST=1` para decodificação/seek MPV com mídia gerada pelo
-FFmpeg. Nos testes do pacote, os caminhos apontam para os runtimes dentro do
-stage; o usuário final não precisa de versões previamente instaladas no PATH.
+FFmpeg e `ANIMECAOS_DOWNLOAD_TEST=1` para um download HLS pela fila e pelo
+gateway com o FFmpeg empacotado. Nos testes do pacote, os caminhos apontam
+para os runtimes dentro do stage; o usuário final não precisa de versões
+previamente instaladas no PATH.

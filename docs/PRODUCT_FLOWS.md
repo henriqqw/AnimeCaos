@@ -71,6 +71,10 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - Arquivo é baixado para temporário; só é publicado no caminho definitivo depois de verificação e finalização. Cancelamento/falha não deve aparecer como arquivo concluído.
 - A biblioteca local lê arquivos já existentes e metadados, permitindo reprodução offline; excluir arquivo também remove metadado associado.
 - Capítulos de mangá baixam como CBZ; erro em página impede publicação do capítulo incompleto.
+- Fechar o app com downloads na fila, preparando ou baixando os deixa "Interrompido", sem mensagem de erro; ao reabrir, os temporários desses downloads são apagados. "Cancelado" fica só para o cancelamento pelo usuário.
+- Itens que falharam, foram cancelados ou interrompidos têm "Tentar de novo", que devolve o mesmo registro à fila; se o episódio já estiver na fila em outro item, vale esse item. Itens finalizados saem da lista por "Remover da lista" ou "Limpar finalizados", sem apagar o arquivo.
+- A gaveta e a tela Downloads mostram primeiro os ativos, na ordem em que vão rodar, e depois os finalizados, do mais recente para o mais antigo. O percentual é truncado (100% só no concluído), a velocidade sai em MB/s também no HLS e o tempo restante, como "2 min 10 s". Erros técnicos aparecem como frase curta, com o texto original em "Detalhes".
+- O formato do arquivo é automático: HLS vira MKV com cópia dos fluxos, e arquivo direto mantém os bytes da origem como `.mp4`. Não há escolha de formato nem de qualidade; as propostas estão em [specs/downloads.md](specs/downloads.md).
 
 ## Minha Lista e contas
 
@@ -80,7 +84,7 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - Após o MPV encerrar um episódio, a sincronização avança a lista se houve EOF natural ou se o vídeo chegou a pelo menos 80% da duração conhecida. Fechar antes disso não marca o episódio como assistido. A integração consulta primeiro o progresso remoto, não diminui a contagem nem reabre uma obra concluída. Apenas IDs AniList/MAL canônicos e correspondentes são aceitos; sem ID, o serviço externo não é alterado.
 - A sincronização usa `SaveMediaListEntry` no AniList e `PATCH /anime/{id}/my_list_status` no MyAnimeList. A reprodução não espera a resposta dessas chamadas; erros aparecem como erro de integração.
 - Tokens são locais e a interface recebe estado de perfil, não o segredo/token.
-- A opção Discord Rich Presence publica AnimeCaos, título, temporada/episódio e tempo no perfil enquanto o Discord Desktop está aberto. Pausa congela o contador e parar limpa a atividade; a opção é independente do login de conta. O nome, ícone e asset `logo` precisam estar configurados no Developer Portal.
+- A opção Discord Rich Presence publica AnimeCaos, título, temporada/episódio e tempo no perfil enquanto o Discord Desktop está aberto, com a capa do anime como imagem grande e o logo do app no círculo menor; sem capa https, o logo fica como imagem grande. Pausa congela o contador e parar limpa a atividade; a opção é independente do login de conta. O nome e o ícone precisam estar configurados no Developer Portal; a capa e o logo da presença vão por URL e não dependem de arte enviada lá.
 
 ## Mangás
 

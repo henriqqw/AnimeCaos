@@ -1,0 +1,237 @@
+package downloads
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/henriqqw/animecaos/internal/domain"
+	"github.com/henriqqw/animecaos/internal/store"
+)
+
+// Tests for the queue states in docs/specs/downloads.md (DL-1, DL-5 to DL-8).
+
+var reviewAnime = domain.Anime{Title: "Frieren"}
+
+func reviewEpisode(id string) domain.Episode {
+	return domain.Episode{ID: id, Provider: "test", Season: 1, Number: 1}
+}
+
+func emitTo(events chan domain.Download) func(domain.Download) {
+	return func(d domain.Download) {
+		select {
+		case events <- d:
+		default:
+		}
+	}
+}
+
+func waitStatus(t *testing.T, events <-chan domain.Download, id, status string) domain.Download {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case d := <-events:
+			if d.ID == id && d.Status == status {
+				return d
+			}
+		case <-deadline:
+			t.Fatalf("download %s did not reach %q", id, status)
+		}
+	}
+}
+
+// blockingResolver fails episodes listed in fail at once and holds the others
+// until their context ends.
+func blockingResolver(fail ...string) (Resolver, *atomic.Int32) {
+	calls := &atomic.Int32{}
+	return func(ctx context.Context, _ domain.Anime, ep domain.Episode) (domain.Stream, error) {
+		calls.Add(1)
+		for _, id := range fail {
+			if ep.ID == id {
+				return domain.Stream{}, errors.New("o servidor de vídeo não encontrou o arquivo deste episódio (HTTP 404)")
+			}
+		}
+		<-ctx.Done()
+		return domain.Stream{}, ctx.Err()
+	}, calls
+}
+
+func TestEnqueueReturnsTheItemAlreadyInProgress(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resolve, _ := blockingResolver()
+	events := make(chan domain.Download, 256)
+	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
+	defer q.Close()
+	first, err := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, events, first.ID, "resolving")
+	again, err := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	if err != nil || again.ID != first.ID || len(q.List()) != 1 {
+		t.Fatalf("second request returned %s (err %v) and the list has %d items; want the item %s alone", again.ID, err, len(q.List()), first.ID)
+	}
+}
+
+func TestCloseMarksRunningDownloadsInterrupted(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resolve, _ := blockingResolver()
+	events := make(chan domain.Download, 256)
+	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
+	running, _ := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	queued, _ := q.Enqueue(reviewAnime, reviewEpisode("2"), false)
+	waitStatus(t, events, running.ID, "resolving")
+	q.Close()
+	for _, d := range q.List() {
+		if d.Status != "interrupted" || d.Error != "" {
+			t.Errorf("after closing, %s is %q with error %q; want interrupted without error", d.ID, d.Status, d.Error)
+		}
+	}
+	reopened := New(db, nil, resolve, t.TempDir(), 1, func(domain.Download) {})
+	defer reopened.Close()
+	for _, d := range reopened.List() {
+		if (d.ID == running.ID || d.ID == queued.ID) && (d.Status != "interrupted" || d.Error != "") {
+			t.Errorf("after restart, %s is %q with error %q; want interrupted without error", d.ID, d.Status, d.Error)
+		}
+	}
+}
+
+func TestRetryRequeuesTheSameItem(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resolve, calls := blockingResolver("1")
+	events := make(chan domain.Download, 256)
+	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
+	defer q.Close()
+	item, _ := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	failed := waitStatus(t, events, item.ID, "failed")
+	if failed.Error == "" {
+		t.Fatal("failed download has no error")
+	}
+	retried, err := q.Retry(item.ID)
+	if err != nil || retried.ID != item.ID || retried.Status != "queued" || retried.Error != "" || retried.Percent != 0 {
+		t.Fatalf("Retry = %+v, %v; want the same item queued with no error", retried, err)
+	}
+	waitStatus(t, events, item.ID, "failed")
+	if calls.Load() != 2 || len(q.List()) != 1 {
+		t.Fatalf("%d attempts and %d items; want 2 attempts of one item", calls.Load(), len(q.List()))
+	}
+	if _, err := q.Retry("missing"); err == nil {
+		t.Fatal("retry of an unknown download succeeded")
+	}
+}
+
+func TestRetryReturnsTheItemAlreadyInProgress(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var first atomic.Bool
+	resolve := func(ctx context.Context, _ domain.Anime, _ domain.Episode) (domain.Stream, error) {
+		if !first.Swap(true) {
+			return domain.Stream{}, errors.New("fonte indisponível")
+		}
+		<-ctx.Done()
+		return domain.Stream{}, ctx.Err()
+	}
+	events := make(chan domain.Download, 256)
+	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
+	defer q.Close()
+	old, _ := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	waitStatus(t, events, old.ID, "failed")
+	current, _ := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	waitStatus(t, events, current.ID, "resolving")
+	got, err := q.Retry(old.ID)
+	if err != nil || got.ID != current.ID {
+		t.Fatalf("Retry of the old item = %s, %v; want the item in progress %s", got.ID, err, current.ID)
+	}
+}
+
+func TestRemoveDeletesOnlyFinishedItems(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	resolve, _ := blockingResolver("1", "3")
+	events := make(chan domain.Download, 256)
+	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
+	defer q.Close()
+	one, _ := q.Enqueue(reviewAnime, reviewEpisode("1"), false)
+	waitStatus(t, events, one.ID, "failed")
+	three, _ := q.Enqueue(reviewAnime, reviewEpisode("3"), false)
+	waitStatus(t, events, three.ID, "failed")
+	running, _ := q.Enqueue(reviewAnime, reviewEpisode("2"), false)
+	waitStatus(t, events, running.ID, "resolving")
+
+	if _, err := q.Remove(running.ID); err == nil {
+		t.Fatal("removed a download in progress")
+	}
+	left, err := q.Remove(one.ID)
+	if err != nil || len(left) != 2 {
+		t.Fatalf("Remove = %d items, %v; want 2 items left", len(left), err)
+	}
+	left, err = q.ClearFinished()
+	if err != nil || len(left) != 1 || left[0].ID != running.ID {
+		t.Fatalf("ClearFinished = %+v, %v; want only the download in progress", left, err)
+	}
+	stored, err := store.DecodeList[domain.Download](db, "downloads")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 || stored[0].ID != running.ID {
+		t.Fatalf("store keeps %d downloads; want only %s", len(stored), running.ID)
+	}
+}
+
+func TestRestartRemovesPartialFilesOfInterruptedDownloads(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	dir := t.TempDir()
+	item := domain.Download{ID: "abc123", Anime: reviewAnime, Episode: reviewEpisode("1"), Status: "downloading", Kind: "anime"}
+	if err := db.Put("downloads", item.ID, item); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "Frieren")
+	if err := os.MkdirAll(folder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	partial := filepath.Join(folder, ".abc123.part.mkv")
+	unknown := filepath.Join(folder, ".other.part.mkv")
+	episode := filepath.Join(folder, "Frieren - S01E1-legendado.mkv")
+	for _, path := range []string{partial, unknown, episode} {
+		if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := New(db, nil, nil, dir, 1, func(domain.Download) {})
+	defer q.Close()
+	if _, err := os.Stat(partial); !os.IsNotExist(err) {
+		t.Errorf("partial file of the interrupted download is still there (%v)", err)
+	}
+	for _, path := range []string{unknown, episode} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was removed: %v", filepath.Base(path), err)
+		}
+	}
+}

@@ -26,7 +26,7 @@ O detalhe por arquivo está em [CODE_MAP.md](../CODE_MAP.md).
 
 O binding é a API do aplicativo desktop, não uma API de rede. Métodos exportados presentes em `internal/app.Service`:
 
-`Initial`, `Settings`, `SaveSettings`, `Cancel`, `Search`, `Discover`, `Details`, `Preview`, `SaveHistoryCover`, `Library`, `Favorite`, `History`, `RemoveHistory`, `Resume`, `Play`, `PlayerCommand`, `Adjacent`, `Enqueue`, `Downloads`, `CancelDownload`, `LocalFiles`, `DeleteFile`, `OpenDownloads`, `OpenLocalFolder`, `PlayLocal`, `MangaSearch`, `Chapters`, `ChaptersLanguage`, `Pages`, `MangaHistory`, `SaveMangaProgress`, `DownloadManga`, `Accounts`, `Login`, `Logout`, `RefreshAccount`, `CheckUpdate`, `DownloadUpdate`, `InstallUpdate`, `ClearCache`, `Diagnose` e `OfflinePages`.
+`Initial`, `Settings`, `SaveSettings`, `Cancel`, `Search`, `Discover`, `Details`, `Preview`, `SaveHistoryCover`, `Library`, `Favorite`, `History`, `RemoveHistory`, `Resume`, `Play`, `PlayerCommand`, `Adjacent`, `Enqueue`, `Downloads`, `CancelDownload`, `RetryDownload`, `RemoveDownload`, `ClearDownloads`, `LocalFiles`, `DeleteFile`, `OpenDownloads`, `OpenLocalFolder`, `PlayLocal`, `MangaSearch`, `Chapters`, `ChaptersLanguage`, `Pages`, `MangaHistory`, `SaveMangaProgress`, `DownloadManga`, `Accounts`, `Login`, `Logout`, `RefreshAccount`, `CheckUpdate`, `DownloadUpdate`, `InstallUpdate`, `ClearCache`, `Diagnose` e `OfflinePages`.
 
 Os tipos e argumentos visíveis para o frontend estão definidos em `frontend/src/api.ts` e `frontend/src/types.ts`. Os métodos do objeto `Desktop` em `main.go` abrem diálogo para pasta/player e navegador. Para assinaturas completas, use o código como referência.
 

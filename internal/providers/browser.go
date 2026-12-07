@@ -14,7 +14,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const renderedPlayerTimeout = 12 * time.Second
+// renderedPlayerTimeout bounds one rendered-player lookup in the app. It is a
+// variable only so a test can shorten it.
+var renderedPlayerTimeout = 12 * time.Second
 
 // browserSlot allows one rendered-player browser at a time across the app. The
 // search check runs up to six lookups at once, and each browser is a whole

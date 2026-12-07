@@ -415,7 +415,9 @@ npm run build
 ```
 
 Testes externos são opt-in: `ANIMECAOS_LIVE=1` para as fontes e MangaDex,
-`ANIMECAOS_BROWSER_TEST=1` para iframe JavaScript em Firefox/GeckoDriver, e
+`ANIMECAOS_BROWSER_TEST=1` para iframe JavaScript em Firefox/GeckoDriver,
 `ANIMECAOS_PLAYER_TEST=1` para decodificação/seek MPV com mídia gerada pelo
-FFmpeg. Nos testes do pacote, os caminhos apontam para os runtimes dentro do
-stage; o usuário final não precisa de versões previamente instaladas no PATH.
+FFmpeg e `ANIMECAOS_DOWNLOAD_TEST=1` para um download HLS pela fila e pelo
+gateway com o FFmpeg empacotado. Nos testes do pacote, os caminhos apontam
+para os runtimes dentro do stage; o usuário final não precisa de versões
+previamente instaladas no PATH.

@@ -24,7 +24,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `deploy/go/verify-appimage.sh` | Testa os MPV/FFmpeg/FFprobe/Firefox/GeckoDriver extraídos do AppImage, iframe JS, abertura com `WebKitWebProcess` ativo de dentro do AppImage, aplicação do update e preservação de `state.db` |
 | `deploy/go/bootstrap-appimage-tools.sh` | Obtém ferramentas AppImage com versões e SHA-256 fixados |
 | `scripts/write-release-manifest.ps1` | Gera inventário SHA-256 e tamanho dos arquivos do stage após assinatura |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode; as notas da release começam por `docs/release-notes/<tag>.md`, e a lista gerada parte da última release final |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | CI multiplataforma em toda PR e em push para `main`, `dev` e `android-mobile`; builds de release com smoke tests, notas específicas por versão, checksums assinados com Sigstore e Authenticode Windows quando os secrets de certificado existem; a release registra explicitamente quando Windows não tem assinatura Authenticode; as notas da release começam por `docs/release-notes/<tag>.md`, e a lista gerada parte da última release final; os jobs de Windows e Linux do release rodam o download HLS de ponta a ponta com o FFmpeg empacotado |
 | `THIRD-PARTY-NOTICES.md`, `licenses/` | Avisos, textos de licença e fontes/metadados de dependências distribuídas |
 | `build/appicon.png`, `build/windows/icon.ico` | Recursos-fonte de ícone do Wails |
 | `build/windows/info.json` | Metadados de identidade usados pela integração Windows do Wails |
@@ -155,13 +155,14 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/downloads/queue.go` | Fila de anime/mangá, slots, cancelamento, persistência e `Active`, consultado pelo atualizador; progresso publicado uma vez por percentual (`directProgress`, `hlsProgress`) |
 | `internal/downloads/library.go` | Biblioteca local, descoberta e exclusão de arquivo |
 | `internal/downloads/queue_test.go` | Cancelamento/concorrência, interrupção em restart e `Active`; frequência do progresso de downloads diretos e HLS |
-| `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS; `RegisterImage` recebe os cabeçalhos da origem das páginas de mangá |
+| `internal/downloads/hls_integration_test.go` | Download HLS de ponta a ponta pela fila e pelo gateway, com FFmpeg real e fixture fMP4 de 40 segmentos; opt-in com `ANIMECAOS_DOWNLOAD_TEST=1`, rodado no workflow de release com o FFmpeg empacotado |
+| `internal/media/gateway.go` | Proxy de streams, cabeçalhos do provedor (incluindo User-Agent), ranges e rewrite de playlists HLS; `RegisterImage` recebe os cabeçalhos da origem das páginas de mangá; a playlist reescrita sai com `Content-Length`, porque o FFmpeg 9 acusa erro de E/S no fim de um download cuja playlist chegou em blocos |
 | `internal/media/hls.go` | Reconhecimento e manipulação HLS |
 | `internal/media/probe.go` | Leitura de codecs, dimensões, bitrate e duração com FFprobe opcional; configuração por `ANIMECAOS_FFPROBE_PATH` |
 | `internal/media/probe_test.go` | Parser de saída do FFprobe e rejeição de mídia sem faixas de áudio/vídeo válidas |
 | `internal/media/hls_test.go` | Diagnóstico claro de manifesto remoto ausente |
 | `internal/media/archive.go` | Conteúdo compactado offline |
-| `internal/media/gateway_test.go` | Cabeçalhos e resposta Range |
+| `internal/media/gateway_test.go` | Cabeçalhos e resposta Range; playlist reescrita longa sai com `Content-Length` e sem chunked |
 | `internal/player/player.go` | Processo MPV (argumentos em `mpvArgs`, com cache de rede limitado e `--hwdec=auto-safe`), JSON IPC, estado, sessão, posição, codecs e dimensões; `worthPublishing` publica o estado quando outro campo muda ou quando muda o segundo inteiro da posição |
 | `internal/player/ipc_windows.go`, `ipc_unix.go` | IPC por sistema operacional |
 | `internal/player/player_test.go` | EOF natural, sessão, regra de 80% para episódio assistido e integração audiovisual opt-in; argumentos do MPV; frequência de publicação do estado |

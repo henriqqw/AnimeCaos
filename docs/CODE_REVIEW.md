@@ -2,6 +2,15 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] Downloads HLS falhavam no fim com "I/O error" no Windows — corrigido na `dev`
+
+- **Evidência:** em 06/12/2026, usuários relataram downloads parados em 99% com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Com o episódio 1 de "Tempal: Item no Chikara" (HLS fMP4 da CDN do AnimeFire, 237 segmentos), o FFmpeg 9.0.2 da instalação gravou pelo gateway os 1420 s do episódio e saiu com código −5 logo depois do último segmento. O arquivo decodificava até o fim.
+- **Causa:** o gateway mandava a playlist reescrita sem `Content-Length`, e o `net/http` envia em blocos toda resposta acima de 2 KB. O FFmpeg 9.0.2 fecha a conexão no último bloco, a leitura seguinte devolve erro de E/S, e o demuxer devolve esse erro guardado no lugar do fim do arquivo. O `-xerror` da fila transforma o erro em falha, e a fila apaga o temporário completo.
+- **Impacto:** no Windows, todo download HLS cuja playlist reescrita passa de 2 KB, o que inclui qualquer episódio, falhava no fim. O FFmpeg 9.0.2 vai no pacote Windows desde a v3.0.0; não foi apurado desde quando isso atinge os usuários. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04, que devolve fim de arquivo nessa leitura.
+- **Correção:** o gateway declara `Content-Length` na playlist reescrita. O `-xerror` continua: sem ele, um erro no meio do download terminaria o arquivo antes da hora e a fila o publicaria como concluído.
+- **Validação:** `TestGatewayDeclaresTheLengthOfRewrittenPlaylists` e `TestHLSDownloadThroughGatewayFinishes`, este com o FFmpeg 9.0.2, falham antes da correção e passam depois. Um episódio real da mesma fonte falhou pela fila do app com o gateway antigo e concluiu com a correção (PR #34). O workflow de release passa a rodar o teste de ponta a ponta com o FFmpeg empacotado; a primeira execução será no próximo ensaio `-rc`.
+- **Limite:** o MPV também recebe as playlists pelo gateway, e o efeito da mudança no player não foi testado.
+
 ### [P1] MangaDex bloqueava o User-Agent com cara de navegador — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, a tela de Mangás da v3.0.6 mostrava "Não foi possível carregar o catálogo de descoberta". Com `Mozilla/5.0 AnimeCaos/3.0`, o padrão do `netx`, a API do MangaDex e o host das capas respondiam 302 para `https://mangadex.org/edge/challenge`; o Go seguia o redirecionamento e recebia HTML no lugar do JSON (`invalid character '<'`). Sem User-Agent, a API responde 400.

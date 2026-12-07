@@ -159,6 +159,10 @@ jobs:
           go test ./internal/player -run '^TestMPVIntegration$' -count=1
           if ($LASTEXITCODE -ne 0) { throw 'MPV não decodificou/fez seek na mídia de teste empacotada' }
           Remove-Item Env:ANIMECAOS_PLAYER_TEST
+          $env:ANIMECAOS_DOWNLOAD_TEST = '1'
+          go test ./internal/downloads -run '^TestHLSDownloadThroughGatewayFinishes$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'O FFmpeg empacotado não concluiu um download HLS pelo gateway' }
+          Remove-Item Env:ANIMECAOS_DOWNLOAD_TEST
           Copy-Item release/licenses "$($stage.FullName)\licenses\dependency-reports" -Recurse -Force
           $mediaDir = Join-Path $stage.FullName 'licenses/media'
           New-Item -ItemType Directory -Force $mediaDir | Out-Null
@@ -292,6 +296,7 @@ jobs:
           cp /usr/share/doc/ffmpeg/copyright "$stage/licenses/media/ffmpeg-copyright.txt"
           sha256sum "$stage/bin/mpv" "$stage/bin/ffmpeg" "$stage/bin/ffprobe" > "$stage/licenses/media/binary-sha256.txt"
           xvfb-run -a env PATH="$stage/bin:$PATH" ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run '^TestMPVIntegration$' -count=1
+          env PATH="$stage/bin:$PATH" ANIMECAOS_DOWNLOAD_TEST=1 go test ./internal/downloads -run '^TestHLSDownloadThroughGatewayFinishes$' -count=1 -v
           pwsh -File scripts/write-release-manifest.ps1 -Stage "$stage" -Version "$version" -Platform linux -Architecture x86_64
           bash deploy/go/bootstrap-appimage-tools.sh
           bash deploy/go/build-appimage.sh "$stage" "$version"

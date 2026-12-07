@@ -1,5 +1,11 @@
 # Changelog
 
+## Discord: capa do anime no Rich Presence (06/12/2026)
+
+- A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.
+- Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
+- O logo é o ícone `public/icon.png` do repositório, por URL. O app do Discord não tem arte de Rich Presence enviada, e a chave `logo` usada antes deixava a imagem vazia.
+
 ## Downloads: revisão da fila e da interface (06/12/2026)
 
 - Fechar o app com downloads em andamento os deixa "Interrompido", sem mensagem de erro; antes viravam "Cancelado" com `context canceled`. Ao reabrir, os temporários desses downloads são apagados.

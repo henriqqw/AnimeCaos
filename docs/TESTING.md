@@ -4,6 +4,35 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## App compilado com as PRs #35 e #36 — 07/12/2026
+
+Executável gerado com as tags da release (`go build -trimpath -tags desktop,production`, frontend compilado numa cópia Linux), com as duas branches aplicadas, os binários de mídia da instalação (`D:\AnimeCaos\bin`, FFmpeg 9.0.2) e dados isolados por `ANIMECAOS_DATA_DIR`. A pasta de downloads foi trocada para o D: nas Configurações. A janela foi controlada com permissão do usuário.
+
+| Verificação | Resultado |
+|---|---|
+| Busca "Tempal", página do anime e download em lote dos episódios 1 a 3 | A gaveta abriu com os três itens no topo e capas reais: dois "Preparando" (limite de 2 simultâneos) e um "Na fila". |
+| Progresso | "Baixando · 5.0 MB/s · Restam 1 min 3 s" e "7.4 MB/s · Restam 9 s" no HLS, sem o múltiplo `23x` nem segundos crus. |
+| Cancelar o episódio 1 a 35% | "Cancelado", sem mensagem de erro, com "Tentar de novo", "Abrir anime" e "Remover da lista"; o episódio 3 assumiu a vaga. |
+| "Tentar de novo" no episódio 1 | O mesmo registro voltou ao topo em "Preparando" e concluiu. |
+| Fim dos três downloads | "Concluído 100%" nos três; arquivos de 288,9, 271,1 e 234,4 MB com 1420 s cada (FFprobe) e nenhum temporário na pasta. |
+| Tela Downloads | Abre do topo; a lista offline mostra os três episódios com capa, tamanho e ações. |
+| Reprodução de um episódio baixado | O MPV tocou até o fim. Reprodução local não sincroniza com AniList nem MyAnimeList (`syncWatched` só roda fora de `p.Local`), e as contas reais do usuário, que o cofre do sistema expõe também a uma pasta de dados isolada, não receberam progresso. |
+
+## Rich Presence com a capa do anime — 06/12/2026
+
+Pedido: a presença no Discord como a dos apps de música, com a capa como imagem principal e o logo do app no círculo menor. Mudança na PR #36.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run Discord` com um stub no comportamento anterior (sempre o `logo`) | Falharam `TestDiscordAssetsShowTheCoverWithTheAppLogo` e `TestDiscordPresenceSendsTheAnimeCover`: `large_image` era `logo` mesmo com capa https. |
+| O mesmo comando com a mudança | Todos passaram, inclusive os testes de pausa, relógio e reconexão que já existiam. |
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| App compilado tocando um episódio baixado, com o Rich Presence ligado; print do perfil enviado pelo usuário (Discord no celular) | "Jogando AnimeCaos", "Overgeared", "T1 · Ep. 2 · O Primeiro Passo de Um Ferreiro" e o relógio, com a capa como imagem grande; sem o logo no círculo pequeno. |
+| `GET https://discord.com/api/v10/oauth2/applications/1578955469748183052/assets` | `[]`: o app não tem nenhuma arte enviada, então a chave `logo` não existe. |
+| `TestDiscordLogoPointsToTheRepositoryIcon` com `discordLogo` ainda igual a `logo` | Falhou: o valor não é um arquivo do repositório. |
+| O mesmo teste com a URL de `public/icon.png` (PNG 640 × 640; a URL respondeu 200 com `image/png`) | Passou, junto com os demais testes do Discord. |
+| App recompilado tocando outro episódio baixado | O usuário confirmou no perfil a capa como imagem grande e o logo do AnimeCaos no círculo pequeno. |
+
 ## Revisão dos downloads — 06/12/2026
 
 Plano, requisitos e evidência em [specs/downloads.md](specs/downloads.md). Correções na PR #35.
@@ -21,7 +50,7 @@ Plano, requisitos e evidência em [specs/downloads.md](specs/downloads.md). Corr
 | `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, FFmpeg 8.0.1) | Todos passaram. |
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux do frontend, Node 26) | Sem diagnósticos; 54 de 54 testes. |
 
-Não verificado: a interface no app compilado, com capas e downloads reais; fica para o teste antes da release.
+A interface no app compilado, com capas e downloads reais, foi conferida em 07/12/2026 (seção "App compilado com as PRs #35 e #36").
 
 ## Downloads HLS que falhavam no fim com "I/O error" — 06/12/2026
 

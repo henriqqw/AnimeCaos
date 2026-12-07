@@ -785,6 +785,7 @@ func (s *Service) onPlayer(state player.State) {
 			Season:       ep.Season,
 			Episode:      ep.Number,
 			EpisodeTitle: ep.Title,
+			Cover:        p.Anime.Cover,
 			Position:     state.Position,
 			Playing:      state.Playing,
 			Paused:       state.Paused,

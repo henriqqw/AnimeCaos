@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ type Discord struct {
 	season         int
 	episode        float64
 	epTitle        string
+	cover          string
 	started        int64
 	paused         bool
 	lastPosition   float64
@@ -80,6 +82,26 @@ type DiscordPlayback struct {
 	Position     float64
 	Playing      bool
 	Paused       bool
+	// Cover is the anime cover URL. Discord shows it as the large picture,
+	// with the app logo in the small circle.
+	Cover string
+}
+
+// discordLogo is the app icon in the public repository. The Discord app has no
+// uploaded Rich Presence art (its asset list was empty on 07/12/2026), so the
+// asset key "logo" showed nothing; Discord also takes https URLs.
+const discordLogo = "https://raw.githubusercontent.com/henriqqw/AnimeCaos/main/public/icon.png"
+
+// discordAssets puts the anime cover in the large picture and the app logo in
+// the small circle, as music apps show the album and their own logo. Discord
+// loads only https images and takes up to 256 characters for each; without a
+// usable cover (a local file, a data URL), the logo stays as the large picture.
+func discordAssets(title, cover string) map[string]string {
+	cover = strings.TrimSpace(cover)
+	if u, err := url.Parse(cover); err != nil || u.Scheme != "https" || u.Host == "" || len(cover) > 256 {
+		return map[string]string{"large_image": discordLogo, "large_text": "AnimeCaos"}
+	}
+	return map[string]string{"large_image": cover, "large_text": truncateDiscordText(title), "small_image": discordLogo, "small_text": "AnimeCaos"}
 }
 
 // UpdatePlayback maps the current MPV position to Discord's elapsed-time
@@ -96,6 +118,7 @@ func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 		d.season = 0
 		d.episode = 0
 		d.epTitle = ""
+		d.cover = ""
 		d.started = 0
 		d.paused = false
 		d.lastPositionAt = time.Time{}
@@ -103,6 +126,9 @@ func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 		now := time.Now()
 		position := math.Max(0, playback.Position)
 		sameItem := d.title == playback.Title && d.season == playback.Season && d.episode == playback.Episode && d.epTitle == playback.EpisodeTitle
+		if d.cover != playback.Cover {
+			changed = true
+		}
 		if !sameItem {
 			d.started = now.Unix() - int64(position)
 			changed = true
@@ -124,6 +150,7 @@ func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 		d.season = playback.Season
 		d.episode = playback.Episode
 		d.epTitle = playback.EpisodeTitle
+		d.cover = playback.Cover
 		d.paused = playback.Paused
 		d.lastPosition = position
 		d.lastPositionAt = now
@@ -242,7 +269,7 @@ func (d *Discord) loop(ctx context.Context, wake <-chan struct{}, done chan<- st
 			var activity any
 			if d.title != "" {
 				state := discordEpisodeState(d.season, d.episode, d.epTitle, d.paused)
-				activity = map[string]any{"details": truncateDiscordText(d.title), "state": state, "assets": map[string]string{"large_image": "logo", "large_text": "AnimeCaos"}}
+				activity = map[string]any{"details": truncateDiscordText(d.title), "state": state, "assets": discordAssets(d.title, d.cover)}
 				if !d.paused && d.started > 0 {
 					activity.(map[string]any)["timestamps"] = map[string]int64{"start": d.started}
 				}

@@ -77,7 +77,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 
 | Arquivo | Conteúdo |
 |---|---|
-| `service.go` | Composição, casos de uso, cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
+| `service.go` | Composição, casos de uso, presença do Discord por tela e página (`SetSection`, `SetReading`), cancelamento, busca com limites por fase, prévia de metadados ancorada opcionalmente no AniList ID, descoberta MangaDex com cache, filtro por categoria, reprodução, consolidação do histórico de downloads offline, abertura segura da pasta de arquivos locais, ciclo de sessão do player, sincronização com Client ID MAL interno e eventos |
 | `updater.go` | Checagem automática na inicialização e ao reabrir para Windows/AppImage (uma execução por vez, intervalo de uma hora depois de checagem sem versão nova, só anúncio com player aberto, download pendente ou reabertura pela bandeja), progresso/status da splash, validação e instalação do pacote, além do fluxo manual e saída para reinício |
 | `updater_test.go` | Cobertura das plataformas elegíveis, do comportamento de seguir com a inicialização se a checagem de release falhar, do intervalo ao reabrir, do anúncio sem download com player aberto ou pela bandeja e de `Initial().Restartable`; plataforma em `Initial()` |
 | `images.go` | Busca/cache de imagem e recuperação de capas; cada leitura do cache marca o uso para a poda |
@@ -88,6 +88,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `history_offline_test.go` | Consolidação de progresso duplicado de arquivo baixado e retomada offline pela identidade canônica |
 | `images_test.go` | Cache de falhas e imagens legadas offline |
 | `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
+| `presence_test.go` | `SetSection` e `SetReading` levam a tela e a página ao Rich Presence; sair do leitor volta à seção |
 | `maintenance_test.go` | O que a manutenção apaga e o que preserva, poda por uso e marcação de uso no cache de imagens |
 
 ## Domínio, provedores e integrações
@@ -134,10 +135,11 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/integrations/accounts.go` | OAuth AniList/MAL/Discord, perfil, logout e sync AniList/MAL. AniList usa fluxo implícito sem `redirect_uri`/`state` e página de retorno com `state` próprio; MAL usa cliente público, sem segredo na troca e no refresh, e apaga o segredo antigo no login; Discord usa PKCE e cofre seguro; abertura do navegador injetável (`NewAccountsWithCredentialsAndOpen`) e retorno opcional ao app por `animecaos://oauth/complete`; retorno local só no próprio loopback (`loopbackOnly`), recusa encerra o login, página de conclusão só mostra sucesso real e token sem perfil é apagado; `MALListenAddr` (padrão `127.0.0.1:9743`) |
 | `internal/integrations/accounts_open_desktop.go`, `accounts_open_android.go` | Abertura padrão da URL OAuth por build tag: `platform.Open` no desktop; no Android, erro até o host injetar a abertura |
 | `internal/integrations/accounts_test.go` | Fixtures HTTP para AniList (URL de autorização, página de retorno e `POST /token`), OAuth/renovação MAL como cliente público e remoção do segredo antigo, OAuth Discord/PKCE, recusa/cancelamento, atualização de progresso e validação da URL de retorno ao app |
-| `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat; capa do anime como imagem grande e ícone do repositório no círculo pequeno (`discordAssets`, `discordLogo`) |
+| `internal/integrations/discord.go` | Rich Presence baseada em estado do MPV, relógio/pausa/seek, conexão e heartbeat; capa do anime como imagem grande e ícone do repositório no círculo pequeno (`discordAssets`, `discordLogo`); presença do mangá lido (`UpdateReading`) e da seção aberta (`UpdateSection`, `discordSections`), botão do site em toda presença, no máximo um envio a cada 4 s e último erro devolvido pelo Discord (`LastError`) |
 | `internal/integrations/discord_windows.go`, `discord_unix.go` | IPC Discord por sistema operacional |
 | `internal/integrations/anilist_test.go` | Cache/coalescência, consulta de títulos em lote, parcialidade e aliases |
 | `internal/integrations/discord_test.go` | IPC simulado, atualização e reconexão; imagens da presença com e sem capa utilizável e troca de capa durante a reprodução |
+| `internal/integrations/discord_presence_test.go` | Presença da seção aberta e do mangá lido, frases por rota, leitura só na rota do leitor, prioridade entre anime, mangá e seção, botão do site, atualizações juntadas dentro do intervalo e erro devolvido pelo Discord |
 
 ## Persistência, rede e serviços
 

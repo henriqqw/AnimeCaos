@@ -18,6 +18,7 @@ import {
   type MangaDiscovery,
   type MangaProgress,
   type PlayerEvent,
+  type ReadingActivity,
   type Update,
 } from "./types";
 
@@ -30,6 +31,8 @@ type Route = {
   chapters?: Chapter[];
   pages?: string[];
   page?: number;
+  /** Offline CBZ open in the reader; its title and cover go to the Discord presence. */
+  local?: LocalFile;
 };
 const names: Record<string, string> = {
   home: "Início",
@@ -354,6 +357,12 @@ export default function App() {
   useEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [route]);
+  // The Discord presence names the open screen. The Go side ends a reading
+  // when the route leaves the reader, so a reload that skips the Reader's
+  // cleanup cannot leave an old page on the profile.
+  useEffect(() => {
+    void api.SetSection(route.name).catch(() => {});
+  }, [route.name]);
   const settingsSaveRunning = useRef(false);
   const markStartupAssetLoaded = (asset: StartupAsset) => {
     setStartupAssets((current) => current[asset] ? current : { ...current, [asset]: true });
@@ -761,7 +770,7 @@ export default function App() {
               queue={queue}
               report={report}
               openAnime={(a) => navigate({ name: "detail", anime: a })}
-              reader={(pages) => navigate({ name: "reader", pages })}
+              reader={(pages, file) => navigate({ name: "reader", pages, local: file })}
               onItem={(d) => setQueue((v) => upsertDownload(v, d))}
               onList={setQueue}
             />
@@ -1853,7 +1862,7 @@ function DownloadsView({
   queue: Download[];
   report: (e: unknown) => void;
   openAnime: (a: Anime) => void;
-  reader: (pages: string[]) => void;
+  reader: (pages: string[], file: LocalFile) => void;
   onItem: (d: Download) => void;
   onList: (items: Download[]) => void;
 }) {
@@ -1902,7 +1911,7 @@ function DownloadsView({
               title={f.kind === "manga" ? "Ler" : "Reproduzir"}
               onClick={() => {
                 if (f.kind === "manga") {
-                  api.OfflinePages(f.path).then(reader).catch(report);
+                  api.OfflinePages(f.path).then((pages) => reader(pages, f)).catch(report);
                 } else api.PlayLocal(f.path).catch(report);
               }}
             >
@@ -2521,6 +2530,21 @@ function Reader({
   useEffect(() => () => {
     if (progressRef.current) void api.SaveMangaProgress(progressRef.current).catch(() => {});
   }, []);
+  // Discord presence: the page on screen, on the same 350 ms rhythm as the
+  // progress. An offline CBZ is titled "Mangá / Cap. 12 · Título".
+  const [offlineTitle, offlineChapter = ""] = (route.local?.title || "").split(" / ");
+  const reading: ReadingActivity | null = pages.length ? {
+    title: route.manga?.title || offlineTitle || "Leitura offline",
+    chapter: route.chapter ? (route.chapter.number ? `Cap. ${route.chapter.number}` : route.chapter.title) : offlineChapter.split(" · ")[0],
+    cover: route.manga?.cover || route.local?.cover || "",
+    page: Math.min(page, pages.length - 1),
+    pages: pages.length,
+  } : null;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = window.setTimeout(() => void api.SetReading(reading).catch(() => {}), 350);
+    return () => window.clearTimeout(timer);
+  }, [reading?.title, reading?.chapter, reading?.cover, reading?.page, reading?.pages]);
   const movePage = (delta: number) => {
     const next = Math.max(0, Math.min(pages.length - 1, page + delta));
     if (next === page) return;
@@ -2897,9 +2921,9 @@ function SettingsView({
           </div>
         </SettingsSection>
 
-        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo.">
+        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo ou lendo.">
           <div className="settings-fields">
-            <SettingsSwitch label="Discord Rich Presence" description="Mostre AnimeCaos, anime, episódio e tempo no Discord Desktop." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
+            <SettingsSwitch label="Discord Rich Presence" description="Mostre no Discord o que você assiste, lê ou explora no AnimeCaos." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
             <SettingsAccountSummary navigate={navigate} />
           </div>
         </SettingsSection>

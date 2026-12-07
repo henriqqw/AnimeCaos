@@ -121,6 +121,8 @@ type Diagnosis struct {
 	DataDir      string            `json:"dataDir"`
 	Dependencies map[string]string `json:"dependencies"`
 	Discord      bool              `json:"discord"`
+	// DiscordError is the last activity Discord rejected, if any.
+	DiscordError string `json:"discordError,omitempty"`
 }
 
 func New(parent context.Context, dir string, emit func(string, any)) (*Service, error) {
@@ -1122,6 +1124,20 @@ func (s *Service) Pages(id, chapterID string) ([]string, error) {
 func (s *Service) MangaHistory() ([]domain.MangaProgress, error) {
 	return store.DecodeList[domain.MangaProgress](s.db, "manga_history")
 }
+
+// SetSection tells the Discord presence which screen is open, by frontend
+// route name. Leaving the reader route ends the reading presence.
+func (s *Service) SetSection(route string) { s.discord.UpdateSection(route) }
+
+// SetReading publishes the manga page on screen to the Discord presence; nil
+// ends the reading. It only counts while the section is the reader.
+func (s *Service) SetReading(r *domain.ReadingActivity) {
+	if r == nil {
+		s.discord.UpdateReading(integrations.DiscordReading{})
+		return
+	}
+	s.discord.UpdateReading(integrations.DiscordReading{Title: r.Title, Chapter: r.Chapter, Cover: r.Cover, Page: r.Page, Pages: r.Pages})
+}
 func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
 	p.Updated = time.Now().Unix()
 	return s.db.Put("manga_history", p.Manga.ID, p)
@@ -1175,7 +1191,7 @@ func (s *Service) DownloadUpdate(id string, info update.Info) (string, error) {
 func (s *Service) ClearCache() error { _, e := s.db.DB.Exec("DELETE FROM cache"); return e }
 
 func (s *Service) Diagnose() Diagnosis {
-	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected()}
+	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected(), DiscordError: s.discord.LastError()}
 	for _, name := range []string{"mpv", "ffmpeg", "ffprobe"} {
 		path, e := platform.Binary(name)
 		if e != nil {

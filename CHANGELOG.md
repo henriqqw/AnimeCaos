@@ -1,5 +1,11 @@
 # Changelog
 
+## Discord: presença no app e no leitor de mangá (07/12/2026)
+
+- Fora de um anime, o Rich Presence mostra a seção aberta ("Explorando mangás", "Nos downloads", "Escolhendo um anime"), com o logo do AnimeCaos como imagem e o tempo desde que você começou a navegar. Nenhuma frase cita o título de uma obra.
+- Lendo mangá, mostra o título, o capítulo e a página ("Cap. 12 · Página 5 de 20"), com a capa e o logo no círculo menor, como no anime; vale também para CBZ baixados.
+- Toda presença tem o botão "Conhecer o AnimeCaos", para o site. As atualizações saem no máximo a cada 4 s, e uma presença que o Discord recusar aparece no Diagnóstico (PR #42).
+
 ## Downloads: "Tentar de novo" logo depois da falha (07/12/2026)
 
 - A fila liberava o slot do download depois de avisar a interface do estado final. Um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado com "o download anterior ainda está terminando", e "Limpar finalizados" deixava o item na lista. Agora o slot é liberado e o estado final gravado no mesmo passo, depois da limpeza do download.

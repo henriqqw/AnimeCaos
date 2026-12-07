@@ -4,6 +4,22 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Rich Presence no app e no leitor de mangá — 07/12/2026
+
+Mudança na PR #42. O Discord foi simulado pelo IPC (`net.Pipe`), como nos testes que já existiam.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/integrations -run 'TestDiscord…'` com stubs no comportamento anterior (Windows, Go 1.27.4) | Os 8 testes novos falharam: seção e mangá sem atividade, frases das rotas ausentes, `discordReadingState` vazio, leitura fora do leitor sem a seção, presença de anime sem o botão do site, segunda atualização nunca enviada e erro do Discord não guardado. |
+| O mesmo pacote com a mudança | Os 16 testes do Discord passaram; os três que já existiam e trocam estados em sequência rápida passaram a usar intervalo de 1 ms. |
+| `go test ./internal/app -run TestReadingPresenceFollowsTheReader` | Passou. |
+| Vitest do bloco "presença no Discord" com `App.tsx`, `api.ts` e `types.ts` da `dev` (cópia Linux, Node 26) | Os 2 testes falharam: `SetSection` e `SetReading` nunca foram chamados. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` com a mudança | Sem diagnósticos; 56 de 56 testes. |
+| `go vet ./...`, `gofmt` dos arquivos alterados e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes do Discord com `-race -count=20` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+
+Ainda não conferido no Discord real: a seção, a leitura com a capa do MangaDex e o botão do site, que só outra conta enxerga.
+
 ## Corrida entre o fim do download e "Tentar de novo" — 07/12/2026
 
 O CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no job `Test (windows-latest)`: `TestRetryRequeuesTheSameItem` recebeu "o download anterior ainda está terminando; tente de novo em instantes". O job Linux do mesmo run e os dois workflows de release do mesmo commit passaram. O worker publicava o estado final antes de liberar o slot, e o teste, ao ver "failed", chamou `Retry` nesse intervalo. Correção na PR #40.

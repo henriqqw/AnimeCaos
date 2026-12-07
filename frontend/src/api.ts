@@ -12,6 +12,7 @@ import type {
   Chapter,
   MangaProgress,
   MangaDiscovery,
+  ReadingActivity,
   Update,
 } from "./types";
 export interface API {
@@ -72,6 +73,10 @@ export interface API {
   Pages(id: string, chapterId: string): Promise<string[]>;
   MangaHistory(): Promise<MangaProgress[]>;
   SaveMangaProgress(p: MangaProgress): Promise<void>;
+  /** Discord presence: the open screen, by route name. Leaving "reader" ends the reading. */
+  SetSection(route: string): Promise<void>;
+  /** Discord presence: the manga page on screen; null ends the reading. */
+  SetReading(activity: ReadingActivity | null): Promise<void>;
   DownloadManga(id: string, m: Manga, ch: Chapter[]): Promise<void>;
   Accounts(): Promise<Account[]>;
   Login(id: string, provider: string): Promise<void>;

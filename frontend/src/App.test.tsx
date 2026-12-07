@@ -41,6 +41,9 @@ vi.mock("./api", () => ({
     Pages: vi.fn(),
     MangaHistory: vi.fn(),
     SaveMangaProgress: vi.fn(),
+    SetSection: vi.fn(),
+    SetReading: vi.fn(),
+    OfflinePages: vi.fn(),
     DownloadManga: vi.fn(),
     Accounts: vi.fn(),
     Login: vi.fn(),
@@ -116,6 +119,8 @@ beforeEach(() => {
   vi.mocked(api.Pages).mockResolvedValue([]);
   vi.mocked(api.MangaHistory).mockResolvedValue([]);
   vi.mocked(api.SaveMangaProgress).mockResolvedValue();
+  vi.mocked(api.SetSection).mockResolvedValue();
+  vi.mocked(api.SetReading).mockResolvedValue();
   vi.mocked(api.DownloadManga).mockResolvedValue();
   globalThis.IntersectionObserver = class {
     observe() {}
@@ -992,5 +997,45 @@ describe("fila de downloads", () => {
     const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
     fireEvent.click(within(navigation).getByRole("button", { name: "Downloads" }));
     await waitFor(() => expect(scrolled).toHaveBeenCalledWith(0));
+  });
+});
+
+describe("presença no Discord", () => {
+  it("informa a seção aberta e a página do mangá lido", async () => {
+    const cover = "https://uploads.mangadex.org/covers/manga-1/cover.jpg.256.jpg";
+    const manga = { id: "manga-1", title: "One Piece", description: "", cover, status: "ongoing", languages: ["pt-br"] } as Manga;
+    const chapter = { id: "chapter-1", title: "Romance Dawn", number: "1", volume: "1", language: "pt-br", pages: 2 } as Chapter;
+    vi.mocked(api.MangaSearch).mockResolvedValue([manga]);
+    vi.mocked(api.Chapters).mockResolvedValue([chapter]);
+    vi.mocked(api.Pages).mockResolvedValue(["http://127.0.0.1/page-1", "http://127.0.0.1/page-2"]);
+    await renderReadyApp();
+    expect(api.SetSection).toHaveBeenLastCalledWith("home");
+    const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Mangás" }));
+    await waitFor(() => expect(api.SetSection).toHaveBeenLastCalledWith("manga"));
+    const search = screen.getByRole("searchbox", { name: "Buscar mangás" });
+    fireEvent.change(search, { target: { value: "One Piece" } });
+    fireEvent.submit(search.closest("form")!);
+    fireEvent.click(await screen.findByRole("button", { name: /One Piece/ }));
+    await waitFor(() => expect(api.SetSection).toHaveBeenLastCalledWith("chapters"));
+    fireEvent.click(await screen.findByRole("button", { name: "Ler capítulo" }));
+    expect(await screen.findByAltText("Página 1")).toBeTruthy();
+    expect(api.SetSection).toHaveBeenLastCalledWith("reader");
+    await waitFor(() => expect(api.SetReading).toHaveBeenCalledWith({ title: "One Piece", chapter: "Cap. 1", cover, page: 0, pages: 2 }));
+    fireEvent.click(screen.getByRole("button", { name: /Capítulos/ }));
+    await waitFor(() => expect(api.SetSection).toHaveBeenLastCalledWith("chapters"));
+  });
+
+  it("usa o título e a capa do arquivo na leitura offline", async () => {
+    const cover = "https://uploads.mangadex.org/covers/dandadan/cover.jpg.256.jpg";
+    const file: LocalFile = { path: "D:\\Downloads\\Dandadan\\cap-12.cbz", title: "Dandadan / Cap. 12 · O retorno", episode: 0, size: 2_000_000, cover, kind: "manga" };
+    vi.mocked(api.LocalFiles).mockResolvedValue([file]);
+    vi.mocked(api.OfflinePages).mockResolvedValue(["http://127.0.0.1/offline-1", "http://127.0.0.1/offline-2", "http://127.0.0.1/offline-3"]);
+    await renderReadyApp();
+    const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Downloads" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Ler ${file.title}` }));
+    expect(await screen.findByAltText("Página 1")).toBeTruthy();
+    await waitFor(() => expect(api.SetReading).toHaveBeenCalledWith({ title: "Dandadan", chapter: "Cap. 12", cover, page: 0, pages: 3 }));
   });
 });

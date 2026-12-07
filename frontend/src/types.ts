@@ -131,6 +131,14 @@ export type MangaProgress = {
   page: number;
   updated: number;
 };
+/** Manga page on screen in the reader, for the Discord presence. `page` is 0-based. */
+export type ReadingActivity = {
+  title: string;
+  chapter: string;
+  cover: string;
+  page: number;
+  pages: number;
+};
 export type PlayerEvent = {
   state: {
     playing: boolean;

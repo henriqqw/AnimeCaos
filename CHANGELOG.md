@@ -1,5 +1,11 @@
 # Changelog
 
+## Release Go/Wails v3.1.1
+
+- Corrige os downloads HLS que paravam em 99% no Windows (PR #34) e revisa a fila e a interface de downloads (PR #35), guiada por `docs/specs/downloads.md`. Reúne também a capa do anime no Rich Presence (PR #36) e o prazo do teste de fumaça do Firefox empacotado (PR #33).
+- O workflow de release passou a rodar o download HLS de ponta a ponta com o FFmpeg empacotado, e o teste de fumaça do Firefox mudou de prazo; por isso a versão passa antes por um ensaio `-rc`.
+- Notas da versão em `docs/release-notes/v3.1.1.md`.
+
 ## Discord: capa do anime no Rich Presence (06/12/2026)
 
 - A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.

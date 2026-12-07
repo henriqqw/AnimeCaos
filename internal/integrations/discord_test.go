@@ -3,6 +3,7 @@ package integrations
 import (
 	"encoding/json"
 	"net"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -177,11 +178,11 @@ func TestDiscordPresenceShowsAnimeEpisodePauseAndElapsedTime(t *testing.T) {
 func TestDiscordAssetsShowTheCoverWithTheAppLogo(t *testing.T) {
 	cover := "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-qQTzQnEJJ3oB.jpg"
 	got := discordAssets("Sousou no Frieren", cover)
-	want := map[string]string{"large_image": cover, "large_text": "Sousou no Frieren", "small_image": "logo", "small_text": "AnimeCaos"}
+	want := map[string]string{"large_image": cover, "large_text": "Sousou no Frieren", "small_image": discordLogo, "small_text": "AnimeCaos"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("assets = %v; want %v", got, want)
 	}
-	logo := map[string]string{"large_image": "logo", "large_text": "AnimeCaos"}
+	logo := map[string]string{"large_image": discordLogo, "large_text": "AnimeCaos"}
 	for _, unusable := range []string{"", "http://example.com/cover.jpg", "data:image/jpeg;base64,AAAA", `D:\AnimeCaos\covers\frieren.jpg`, "https://example.com/" + strings.Repeat("a", 260) + ".jpg"} {
 		if got := discordAssets("Sousou no Frieren", unusable); !reflect.DeepEqual(got, logo) {
 			t.Errorf("assets for cover %.40q = %v; want the logo alone", unusable, got)
@@ -234,7 +235,7 @@ func TestDiscordPresenceSendsTheAnimeCover(t *testing.T) {
 	d.UpdatePlayback(DiscordPlayback{Title: "Sousou no Frieren", Season: 1, Episode: 1, Cover: first, Playing: true})
 	d.Configure(true)
 	defer d.Close()
-	if got := assets(); got["large_image"] != first || got["small_image"] != "logo" || got["large_text"] != "Sousou no Frieren" {
+	if got := assets(); got["large_image"] != first || got["small_image"] != discordLogo || got["large_text"] != "Sousou no Frieren" {
 		t.Fatalf("assets = %v; want the cover with the app logo", got)
 	}
 	// The cover can arrive after playback starts (a title opened from history).
@@ -242,5 +243,20 @@ func TestDiscordPresenceSendsTheAnimeCover(t *testing.T) {
 	d.UpdatePlayback(DiscordPlayback{Title: "Sousou no Frieren", Season: 1, Episode: 1, Cover: second, Position: 1, Playing: true})
 	if got := assets(); got["large_image"] != second {
 		t.Fatalf("assets after the cover changed = %v; want %s", got, second)
+	}
+}
+
+// The Discord app has no uploaded Rich Presence art (its asset list was empty
+// on 07/12/2026), so the logo is a URL to the icon in this repository. Moving
+// or deleting the file would leave the small circle empty.
+func TestDiscordLogoPointsToTheRepositoryIcon(t *testing.T) {
+	const prefix = "https://raw.githubusercontent.com/henriqqw/AnimeCaos/main/"
+	if !strings.HasPrefix(discordLogo, prefix) {
+		t.Fatalf("discordLogo = %q; want a file of the repository's main branch", discordLogo)
+	}
+	path := "../../" + strings.TrimPrefix(discordLogo, prefix)
+	info, err := os.Stat(path)
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("%s is missing from the repository: %v", path, err)
 	}
 }

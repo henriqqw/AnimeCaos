@@ -87,6 +87,11 @@ type DiscordPlayback struct {
 	Cover string
 }
 
+// discordLogo is the app icon in the public repository. The Discord app has no
+// uploaded Rich Presence art (its asset list was empty on 07/12/2026), so the
+// asset key "logo" showed nothing; Discord also takes https URLs.
+const discordLogo = "https://raw.githubusercontent.com/henriqqw/AnimeCaos/main/public/icon.png"
+
 // discordAssets puts the anime cover in the large picture and the app logo in
 // the small circle, as music apps show the album and their own logo. Discord
 // loads only https images and takes up to 256 characters for each; without a
@@ -94,9 +99,9 @@ type DiscordPlayback struct {
 func discordAssets(title, cover string) map[string]string {
 	cover = strings.TrimSpace(cover)
 	if u, err := url.Parse(cover); err != nil || u.Scheme != "https" || u.Host == "" || len(cover) > 256 {
-		return map[string]string{"large_image": "logo", "large_text": "AnimeCaos"}
+		return map[string]string{"large_image": discordLogo, "large_text": "AnimeCaos"}
 	}
-	return map[string]string{"large_image": cover, "large_text": truncateDiscordText(title), "small_image": "logo", "small_text": "AnimeCaos"}
+	return map[string]string{"large_image": cover, "large_text": truncateDiscordText(title), "small_image": discordLogo, "small_text": "AnimeCaos"}
 }
 
 // UpdatePlayback maps the current MPV position to Discord's elapsed-time

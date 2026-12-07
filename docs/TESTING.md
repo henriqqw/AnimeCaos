@@ -14,7 +14,27 @@ A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`,
 | `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26) | Sem diagnósticos; 67 de 67 testes. |
 
-O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação sai sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação saiu sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+
+### Publicação
+
+A tag `v3.2.0`, no commit `3fdaa7b` da `main` (merge da PR #45), rodou o [workflow `47867387378`](https://github.com/henriqqw/AnimeCaos/actions/runs/47867387378); os cinco jobs passaram, inclusive as verificações do `state.db` no instalador do Windows e no AppImage.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.2.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.2.0` é a Latest. |
+| `git ls-remote` da tag | `v3.2.0` aponta para `3fdaa7b`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.1.1". A lista gerada cobre `v3.1.1...v3.2.0`, com 7 PRs (#39, #40, #41, #42, #43, #44, #45). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.1.1 | v3.2.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 584,1 MB | +0,0 MB |
+| Instalador | 415,7 MB | 415,8 MB | +0,0 MB |
+| AppImage | 273,0 MB | 273,0 MB | +0,0 MB |
 
 ## Diálogo "O que há de novo" — 07/12/2026
 

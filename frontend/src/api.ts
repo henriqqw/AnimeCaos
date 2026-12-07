@@ -53,6 +53,12 @@ export interface API {
   Enqueue(a: Anime, episodes: Episode[]): Promise<Download[]>;
   Downloads(): Promise<Download[]>;
   CancelDownload(id: string): Promise<void>;
+  /** Puts a failed, cancelled or interrupted download back in the queue; returns the item that will run. */
+  RetryDownload(id: string): Promise<Download>;
+  /** Removes a finished download from the list (the file stays) and returns the list left. */
+  RemoveDownload(id: string): Promise<Download[]>;
+  /** Removes every finished download from the list and returns the downloads still queued or running. */
+  ClearDownloads(): Promise<Download[]>;
   LocalFiles(): Promise<LocalFile[]>;
   DeleteFile(path: string): Promise<void>;
   PlayLocal(path: string): Promise<void>;

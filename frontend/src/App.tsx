@@ -60,6 +60,33 @@ const userMessage = (value: string) =>
   value
     .replace(/https?:\/\/[^\s)]+/gi, "serviço externo")
     .replace(/animefire|animesonlinecc|betteranime/gi, "fonte de conteúdo");
+// DL-16: FFmpeg logs and Go network errors become a short sentence; the
+// original text stays in "Detalhes". Messages the backend already writes in
+// Portuguese pass through unchanged.
+export function downloadError(raw: string): { message: string; details: string } {
+  const text = raw.trim();
+  const details = userMessage(text);
+  const explained = (message: string) => ({ message, details });
+  // Versions before 3.1.1 marked downloads stopped by closing the app as
+  // cancelled, with the Go context error as their message.
+  if (/^context canceled$/i.test(text)) return { message: "O download foi interrompido antes de terminar.", details: "" };
+  if (/no space left on device|not enough space on the disk/i.test(text)) return explained("Não há espaço livre no disco da pasta de downloads.");
+  if (/^FFmpeg:/.test(text)) {
+    if (/Server returned 4\d\d|HTTP error 4\d\d/i.test(text)) return explained("A fonte recusou ou não tem mais o vídeo deste episódio. Tente de novo mais tarde.");
+    return explained("O download parou antes de terminar. Tente de novo.");
+  }
+  if (/deadline exceeded|i\/o timeout|Client\.Timeout/i.test(text)) return explained("A fonte demorou demais para responder. Tente de novo.");
+  if (/connection reset|connection refused|no such host|network is unreachable|unexpected EOF|broken pipe|forcibly closed/i.test(text)) return explained("A conexão com a fonte caiu. Tente de novo.");
+  return { message: details, details: "" };
+}
+const activeDownload = (status: string) => ["queued", "resolving", "downloading"].includes(status);
+// DL-17: what will run comes first, in queue order; then the finished
+// downloads, newest first.
+const orderDownloads = (items: Download[]) => [...items.filter((x) => activeDownload(x.status)), ...items.filter((x) => !activeDownload(x.status)).reverse()];
+const upsertDownload = (items: Download[], d: Download) => {
+  const i = items.findIndex((x) => x.id === d.id);
+  return i < 0 ? [...items, d] : items.map((x) => (x.id === d.id ? d : x));
+};
 const hasStartupUpdateAPI = () => {
   const service = window.go?.app?.Service as unknown as Record<string, unknown> | undefined;
   return typeof service?.StartupUpdateStatus === "function";
@@ -321,6 +348,12 @@ export default function App() {
   const settingsRef = useRef<Settings | null>(null);
   const pendingSettingsRef = useRef<Settings | null>(null);
   const settingsSaveTimer = useRef<number | null>(null);
+  // DL-18: <main> is the scroll container of every page; without this, a new
+  // page opened at the offset where the previous one was.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [route]);
   const settingsSaveRunning = useRef(false);
   const markStartupAssetLoaded = (asset: StartupAsset) => {
     setStartupAssets((current) => current[asset] ? current : { ...current, [asset]: true });
@@ -508,11 +541,7 @@ export default function App() {
       on<StartupUpdateStatus>("startup-update", setStartupUpdate),
       on<Download>("download", (d) => {
         setQueueLoaded(true);
-        setQueue((v) => {
-          const i = v.findIndex((x) => x.id === d.id);
-          if (i < 0) return [...v, d];
-          return v.map((x) => (x.id === d.id ? d : x));
-        });
+        setQueue((v) => upsertDownload(v, d));
       }),
     ];
     return () => off.forEach((f) => f());
@@ -607,7 +636,7 @@ export default function App() {
           <button type="button" className="sidebar-social-link" aria-label="Twitter / X do AnimeCaos" title="Twitter / X" onClick={() => desktop().OpenLink(externalLinks.twitter)}><TwitterIcon /></button>
         </div>
       </aside>
-      <main className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
+      <main ref={mainRef} className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
         <header>
           <SidebarToggle collapsed={sidebarCollapsed} mobile onClick={toggleSidebar} />
           <button className="header-back" aria-label="Voltar" disabled={!trail.length} onClick={back}>
@@ -733,6 +762,8 @@ export default function App() {
               report={report}
               openAnime={(a) => navigate({ name: "detail", anime: a })}
               reader={(pages) => navigate({ name: "reader", pages })}
+              onItem={(d) => setQueue((v) => upsertDownload(v, d))}
+              onList={setQueue}
             />
           )}
           {route.name === "manga" && (
@@ -792,7 +823,7 @@ export default function App() {
             <div><h3>Downloads</h3><small>{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
             <button className="queue-close" aria-label="Fechar downloads" title="Fechar" onClick={() => setPanel(false)}>×</button>
           </header>
-          <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} />
+          <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} onItem={(d) => setQueue((v) => upsertDownload(v, d))} onList={setQueue} />
         </section>
       )}
       <PlayerBar store={playerStore} run={run} autoplay={settings.autoplay} onAutoplayChange={(autoplay) => updateSettings({ autoplay })} />
@@ -1757,36 +1788,57 @@ function Queue({
   report,
   loading = false,
   openAnime,
+  onItem,
+  onList,
 }: {
   items: Download[];
   report: (e: unknown) => void;
   loading?: boolean;
   openAnime: (a: Anime) => void;
+  /** Applies a download the backend returned (Tentar de novo). */
+  onItem: (d: Download) => void;
+  /** Replaces the list after "Remover da lista" or "Limpar finalizados". */
+  onList: (items: Download[]) => void;
 }) {
-  const active = (status: string) => ["queued", "resolving", "downloading"].includes(status);
   const statusLabel: Record<string, string> = { queued: "Na fila", resolving: "Preparando", downloading: "Baixando", done: "Concluído", failed: "Falhou", error: "Falhou", canceled: "Cancelado", cancelled: "Cancelado", interrupted: "Interrompido" };
+  const retryable = (status: string) => ["failed", "error", "canceled", "cancelled", "interrupted"].includes(status);
   if (loading) return <div className="download-skeletons" role="status" aria-label="Carregando downloads">{[0, 1, 2].map((i) => <div className="download-skeleton" key={i}><div className="skeleton download-thumb-skeleton" /><div className="download-skeleton-lines"><div className="skeleton line-skeleton" /><div className="skeleton short-skeleton" /><div className="skeleton progress-skeleton" /></div></div>)}</div>;
   if (!items.length) return <div className="queue-empty"><NavIcon name="downloads" /><strong>Nenhum download</strong><span>Os episódios que você baixar aparecerão aqui.</span></div>;
+  const finished = items.filter((x) => !activeDownload(x.status)).length;
   return (
     <div className="download-list">
-      {items.map((d) => (
-        <article className="job" key={d.id}>
-          <div className="job-main">
-            {d.anime.cover ? <Image className="job-cover" src={d.anime.cover} alt="" loading="lazy" /> : <div className="job-cover job-cover-placeholder">AC</div>}
-            <div className="job-info">
-              <strong className="job-title" title={d.anime.title}>{d.anime.title}</strong>
-              <span className="job-episode">{d.episode.season > 0 ? `Temporada ${d.episode.season} · ` : ""}{d.episode.number > 0 ? `Episódio ${d.episode.number}` : d.episode.title || "Episódio"}{d.episode.audio ? ` · ${d.episode.audio}` : ""}</span>
-              <div className="job-progress"><progress aria-label="Progresso do download" className={active(d.status) && d.status !== "downloading" ? "indeterminate" : ""} value={Math.max(0, Math.min(100, d.percent || 0))} max="100" /><span>{Math.round(d.percent || 0)}%</span></div>
-              <div className="job-meta"><span>{statusLabel[d.status] || d.status}</span>{d.speed && active(d.status) && <span>{d.speed}</span>}{d.eta && active(d.status) && <span>Restam {d.eta}</span>}</div>
+      {finished > 0 && (
+        <div className="download-list-actions">
+          <button type="button" className="job-clear" onClick={() => api.ClearDownloads().then(onList).catch(report)}>Limpar finalizados</button>
+        </div>
+      )}
+      {orderDownloads(items).map((d) => {
+        const episode = `${d.episode.season > 0 ? `Temporada ${d.episode.season} · ` : ""}${d.episode.number > 0 ? `Episódio ${d.episode.number}` : d.episode.title || "Episódio"}${d.episode.audio ? ` · ${d.episode.audio}` : ""}`;
+        // DL-12: 99.6% is not finished yet; only a completed item shows 100%.
+        const percent = d.status === "done" ? 100 : Math.floor(Math.max(0, Math.min(100, d.percent || 0)));
+        const error = d.error ? downloadError(d.error) : null;
+        return (
+          <article className="job" key={d.id}>
+            <div className="job-main">
+              {d.anime.cover ? <Image className="job-cover" src={d.anime.cover} alt="" loading="lazy" /> : <div className="job-cover job-cover-placeholder">AC</div>}
+              <div className="job-info">
+                <strong className="job-title" title={d.anime.title}>{d.anime.title}</strong>
+                <span className="job-episode" title={episode}>{episode}</span>
+                <div className="job-progress"><progress aria-label="Progresso do download" className={activeDownload(d.status) && d.status !== "downloading" ? "indeterminate" : ""} value={percent} max="100" /><span>{percent}%</span></div>
+                <div className="job-meta"><span>{statusLabel[d.status] || d.status}</span>{d.speed && activeDownload(d.status) && <span>{d.speed}</span>}{d.eta && activeDownload(d.status) && <span>Restam {d.eta}</span>}</div>
+              </div>
             </div>
-          </div>
-          {d.error && <p className="job-error" role="alert">{userMessage(d.error)}</p>}
-          <div className="job-actions">
-            {d.kind !== "manga" && d.anime.provider !== "local" && <button className="job-open" onClick={() => openAnime(d.anime)}>Abrir anime</button>}
-            {active(d.status) && <button className="job-cancel" onClick={() => api.CancelDownload(d.id).catch(report)}>Cancelar</button>}
-          </div>
-        </article>
-      ))}
+            {error && <p className="job-error" role="alert">{error.message}</p>}
+            {error?.details && <details className="job-error-details"><summary>Detalhes</summary><code>{error.details}</code></details>}
+            <div className="job-actions">
+              {retryable(d.status) && <button className="job-retry" onClick={() => api.RetryDownload(d.id).then(onItem).catch(report)}>Tentar de novo</button>}
+              {d.kind !== "manga" && d.anime.provider !== "local" && <button className="job-open" onClick={() => openAnime(d.anime)}>Abrir anime</button>}
+              {activeDownload(d.status) && <button className="job-cancel" onClick={() => api.CancelDownload(d.id).catch(report)}>Cancelar</button>}
+              {!activeDownload(d.status) && <button className="job-remove" onClick={() => api.RemoveDownload(d.id).then(onList).catch(report)}>Remover da lista</button>}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -1795,11 +1847,15 @@ function DownloadsView({
   report,
   openAnime,
   reader,
+  onItem,
+  onList,
 }: {
   queue: Download[];
   report: (e: unknown) => void;
   openAnime: (a: Anime) => void;
   reader: (pages: string[]) => void;
+  onItem: (d: Download) => void;
+  onList: (items: Download[]) => void;
 }) {
   const [files, setFiles] = useState<LocalFile[]>([]);
   const load = () => api.LocalFiles().then(setFiles).catch(report);
@@ -1828,7 +1884,7 @@ function DownloadsView({
           <NavIcon name="refresh" />
         </button>
       </div>
-      <Queue items={queue} report={report} openAnime={openAnime} />
+      <Queue items={queue} report={report} openAnime={openAnime} onItem={onItem} onList={onList} />
       <h3>Disponíveis offline</h3>
       {!files.length && <Empty>Seus downloads aparecerão nesta pasta.</Empty>}
       {files.map((f) => (

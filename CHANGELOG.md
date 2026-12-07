@@ -6,6 +6,13 @@
 - Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
 - O logo é o ícone `public/icon.png` do repositório, por URL. O app do Discord não tem arte de Rich Presence enviada, e a chave `logo` usada antes deixava a imagem vazia.
 
+## Downloads: revisão da fila e da interface (06/12/2026)
+
+- Fechar o app com downloads em andamento os deixa "Interrompido", sem mensagem de erro; antes viravam "Cancelado" com `context canceled`. Ao reabrir, os temporários desses downloads são apagados.
+- Novas ações nos cards: "Tentar de novo" para itens que falharam, foram cancelados ou interrompidos, com o mesmo registro; "Remover da lista" e "Limpar finalizados", que não apagam o arquivo.
+- A lista mostra primeiro o que está ativo e depois o histórico, do mais recente para o mais antigo; o episódio recém-pedido aparece no topo. O percentual não arredonda para 100% antes de terminar, a velocidade sai em MB/s também no HLS, sem `+Inf`, e o tempo restante sai como "2 min 10 s". Erros do FFmpeg e de rede viram frase curta, com o texto original em "Detalhes".
+- Cada tela abre do topo. Requisitos, diagnóstico e plano de testes em `docs/specs/downloads.md` (PR #35).
+
 ## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
 
 - Downloads de episódios em HLS paravam em 99% e falhavam com `FFmpeg: … Error during demuxing: I/O error`. O FFmpeg já tinha gravado o episódio inteiro, mas terminava com erro, e a fila apagava o arquivo.

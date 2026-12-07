@@ -2,6 +2,14 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na `dev`
+
+- **Evidência:** a revisão de 06/12/2026 (`docs/specs/downloads.md`) baixou episódios reais e abriu a interface em todos os estados. Fechar o app durante um download deixava o item "Cancelado" com `context canceled`, embora a interface avisasse que seria interrompido. A gaveta listava do mais antigo para o mais novo, então o episódio recém-pedido ficava fora da vista. Um item que falhou em 99,9% mostrava 100%, e o erro aparecia como log cru do FFmpeg. Não havia como tentar de novo nem limpar a lista. O primeiro progresso do MP4 mostrava `+Inf MB/s`, e o HLS mostrava a velocidade como `23x`.
+- **Impacto:** quem fechava o app com downloads ativos via itens cancelados sem ter cancelado. Downloads que falhavam só podiam ser refeitos pela página do anime, deixando o registro antigo na lista para sempre.
+- **Correção:** `Close` distingue o fechamento do cancelamento; `Retry`, `Remove` e `ClearFinished` na fila, com ações nos cards; ordem por grupo; percentual truncado; mensagens traduzidas com "Detalhes"; velocidade em MB/s e tempo restante legível; temporários de downloads interrompidos apagados ao abrir; cada tela abre do topo.
+- **Validação:** 9 testes Go e 7 de interface falharam antes e passam depois (PR #35); seis episódios reais e um fechamento no meio do download pela fila do app.
+- **Limite:** "Tentar de novo" recomeça do zero. Escolha de formato e de qualidade, fonte alternativa no download, extensão pelo contêiner e o áudio baixado no card são propostas (P-1 a P-5) que dependem de decisão. A rolagem horizontal do mascote da Início na janela mínima, fora de downloads, segue aberta.
+
 ### [P1] Downloads HLS falhavam no fim com "I/O error" no Windows — corrigido na `dev`
 
 - **Evidência:** em 06/12/2026, usuários relataram downloads parados em 99% com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Com o episódio 1 de "Tempal: Item no Chikara" (HLS fMP4 da CDN do AnimeFire, 237 segmentos), o FFmpeg 9.0.2 da instalação gravou pelo gateway os 1420 s do episódio e saiu com código −5 logo depois do último segmento. O arquivo decodificava até o fim.

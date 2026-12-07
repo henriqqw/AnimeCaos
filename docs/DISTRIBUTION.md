@@ -347,6 +347,28 @@ pacotes Windows continuam sem Authenticode, como registra
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
 
+## Release v3.1.1 publicada — 07/12/2026
+
+A [v3.1.1](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.1.1) foi publicada em 07/12/2026 às 08:52
+(horário de Brasília) pelo [workflow `47811827547`](https://github.com/henriqqw/AnimeCaos/actions/runs/47811827547).
+A tag aponta para `f8ec6ba`, o merge da PR #38 na `main`, o mesmo commit
+que a `v3.1.1-rc1` ensaiou no [workflow `47809194801`](https://github.com/henriqqw/AnimeCaos/actions/runs/47809194801).
+O ensaio era obrigatório porque o workflow mudou: o teste de fumaça do Firefox
+empacotado ganhou prazo de um minuto (PR #33), e os jobs Windows e Linux passaram
+a baixar um HLS gerado pela fila e pelo gateway com o FFmpeg empacotado (PR #34). No ensaio, o teste de download passou no Windows (FFmpeg 9.0.2) em 0,89 s e no Linux (FFmpeg 6.1.1) em 0,70 s; na publicação, em 0,94 s e 0,59 s. O teste de fumaça do Firefox levou 10,4 s e 6,4 s no Windows e 2,7 s e 2,4 s no Linux, com um minuto de prazo, e os cinco jobs passaram na primeira tentativa nas duas execuções.
+O endpoint `/releases/latest` aponta para `v3.1.1`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.1.1-windows-amd64.zip` | 612.459.793 bytes | `43d4f0f642d9cf32d42e56b10df92a3f5ccd9714114258006d474dbe889b4948` |
+| `AnimeCaos-3.1.1-windows-setup.exe` | 435.945.109 bytes | `d3c43fabea19dec57217e980d3fe4be42311d56e0636a1c4b9bc6f3e7ae24ee3` |
+| `AnimeCaos-3.1.1-x86_64.AppImage` | 286.231.032 bytes | `32b399371c571689106875e2d5b7172ec8656d03f7f3fe072307f31d27abd7cc` |
+
+Os hashes de `SHA256SUMS` conferem com os digests SHA-256 dos três pacotes
+informados pela API do GitHub, e o manifesto tem assinatura Sigstore. Os
+pacotes Windows continuam sem Authenticode. Instalações v3.0.5 a v3.1.0 recebem
+a versão pelo atualizador.
+
 ## Release v3.1.0 publicada — 06/12/2026
 
 A [v3.1.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.1.0) foi publicada em 06/12/2026 às 04:38

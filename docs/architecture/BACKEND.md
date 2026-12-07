@@ -46,7 +46,7 @@ Não há contrato de replay dos eventos; a UI consulta `Initial`, `Downloads`, `
 
 Operações de busca, descoberta, preview, detalhes e fluxo de player recebem um identificador opaco da UI. `Service.operation` substitui a operação anterior com o mesmo identificador e cria contexto com timeout. `Cancel(id)` encerra a operação associada. O código também protege a sessão de reprodução contra callbacks antigos.
 
-A fila de downloads tem concorrência configurável entre 1 e 5. Tarefas possuem estado próprio e são persistidas; ao reabrir, operações interrompidas são recuperadas como não concluídas. Cancela-se pela identidade do trabalho. A fila de mangá mantém o slot ocupado até o worker finalizar, mesmo depois do cancelamento.
+A fila de downloads tem concorrência configurável entre 1 e 5. Tarefas possuem estado próprio e são persistidas; ao reabrir, operações interrompidas são recuperadas como não concluídas. Cancela-se pela identidade do trabalho. A fila de mangá mantém o slot ocupado até o worker finalizar, mesmo depois do cancelamento. Quando o worker termina, a fila libera o slot e grava o estado final (concluído, falhou ou interrompido) no mesmo passo, depois da limpeza do download, e só então avisa a interface: quem vê o estado final já pode tentar de novo ou remover o item. Um item cancelado pelo usuário mantém o slot até o worker parar, e "Tentar de novo" nesse intervalo responde que o download anterior ainda está terminando.
 
 ## Erros e logs
 

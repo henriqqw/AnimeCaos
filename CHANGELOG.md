@@ -1,10 +1,16 @@
 # Changelog
 
+## Downloads: "Tentar de novo" logo depois da falha (07/12/2026)
+
+- A fila liberava o slot do download depois de avisar a interface do estado final. Um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado com "o download anterior ainda está terminando", e "Limpar finalizados" deixava o item na lista. Agora o slot é liberado e o estado final gravado no mesmo passo, depois da limpeza do download.
+- O CI do merge da v3.1.1 na `main` falhou no Windows por essa corrida, em `TestRetryRequeuesTheSameItem`. Dois testes novos agem dentro do próprio evento do estado final e reproduzem a falha em toda execução (PR #40).
+
 ## Release Go/Wails v3.1.1
 
 - Corrige os downloads HLS que paravam em 99% no Windows (PR #34) e revisa a fila e a interface de downloads (PR #35), guiada por `docs/specs/downloads.md`. Reúne também a capa do anime no Rich Presence (PR #36) e o prazo do teste de fumaça do Firefox empacotado (PR #33).
 - O workflow de release passou a rodar o download HLS de ponta a ponta com o FFmpeg empacotado, e o teste de fumaça do Firefox mudou de prazo; por isso a versão passa antes por um ensaio `-rc`.
 - Notas da versão em `docs/release-notes/v3.1.1.md`.
+- **Publicada em 07/12/2026** pelo workflow `47811827547`, no commit da `v3.1.1-rc1` (`f8ec6ba`).
 
 ## Discord: capa do anime no Rich Presence (06/12/2026)
 
@@ -29,7 +35,7 @@
 
 - Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows do release falhou em `TestBundledFirefoxDynamicPlayerFixture`. A sessão Selenium aplicava 12 s por conta própria e cortava a partida a frio do Firefox no runner, embora o teste desse 18 s.
 - A sessão agora herda o prazo de quem chama. O app continua com 12 s por consulta, aplicados em `renderedPlayerURLs` e cobertos por um teste novo; o teste de fumaça dá um minuto ao Firefox e registra o tempo ao lado do prazo do app.
-- A confirmação no runner vem no próximo ensaio `-rc` (PR #33). Comandos e resultados em `docs/TESTING.md`.
+- Confirmado no runner na `v3.1.1-rc1` e na `v3.1.1`: o Firefox levou 10,4 s e 6,4 s no Windows, sem repetição de job (PR #33). Comandos e resultados em `docs/TESTING.md`.
 
 ## Release Go/Wails v3.1.0
 

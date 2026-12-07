@@ -4,6 +4,18 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Corrida entre o fim do download e "Tentar de novo" — 07/12/2026
+
+O CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no job `Test (windows-latest)`: `TestRetryRequeuesTheSameItem` recebeu "o download anterior ainda está terminando; tente de novo em instantes". O job Linux do mesmo run e os dois workflows de release do mesmo commit passaram. O worker publicava o estado final antes de liberar o slot, e o teste, ao ver "failed", chamou `Retry` nesse intervalo. Correção na PR #40.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/downloads -run '^TestRetryRequeuesTheSameItem$' -count=300` (Windows, Go 1.27.4, antes da correção) | 300 de 300 passaram: a corrida não aparece nesta máquina. |
+| `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` com `-count=30` (Windows, antes da correção) | Falharam nas 60 execuções, com "o download anterior ainda está terminando" e "o download ainda está em andamento". Os dois testes agem dentro do próprio evento do estado final, o caso mais apertado da corrida. |
+| Os mesmos testes com `-count=50`, depois da correção | Passaram. |
+| `go vet ./internal/downloads`, `gofmt` dos arquivos alterados e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes de estado da fila com `-race -count=30` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+
 ## Preparação da v3.1.1 — 07/12/2026
 
 A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.1.1; as notas estão em `docs/release-notes/v3.1.1.md`.
@@ -13,7 +25,27 @@ A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `fro
 | `go test . -run TestVersionDefaultsMatchWailsJSON -count=1 -v` (Windows) | Passou. |
 | `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
 
-O workflow de release mudou nesta versão (teste de download com o FFmpeg empacotado, PR #34, e prazo do teste de fumaça do Firefox, PR #33), então a publicação passa antes por um ensaio `v3.1.1-rc1`.
+O workflow de release mudou nesta versão (teste de download com o FFmpeg empacotado, PR #34, e prazo do teste de fumaça do Firefox, PR #33), então a publicação passou antes por um ensaio `v3.1.1-rc1`.
+
+### Ensaio `v3.1.1-rc1` e publicação
+
+A tag `v3.1.1-rc1`, no commit `f8ec6ba` da `main` (merge da PR #38), rodou o [workflow `47809194801`](https://github.com/henriqqw/AnimeCaos/actions/runs/47809194801); a `v3.1.1`, no mesmo commit, o [workflow `47811827547`](https://github.com/henriqqw/AnimeCaos/actions/runs/47811827547). No ensaio, o teste de download passou no Windows (FFmpeg 9.0.2) em 0,89 s e no Linux (FFmpeg 6.1.1) em 0,70 s; na publicação, em 0,94 s e 0,59 s. O teste de fumaça do Firefox levou 10,4 s e 6,4 s no Windows e 2,7 s e 2,4 s no Linux, com um minuto de prazo, e os cinco jobs passaram na primeira tentativa nas duas execuções.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.1.1` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.1.1` é a Latest. |
+| `git ls-remote` das tags | `v3.1.1` e `v3.1.1-rc1` apontam para `f8ec6ba`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.1.0". A lista gerada cobre `v3.1.0...v3.1.1`, com 8 PRs (#30, #31, #33, #34, #35, #36, #37, #38). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.1.0 | v3.1.1 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 584,1 MB | +0,0 MB |
+| Instalador | 415,8 MB | 415,7 MB | −0,0 MB |
+| AppImage | 273,0 MB | 273,0 MB | +0,0 MB |
 
 ## App compilado com as PRs #35 e #36 — 07/12/2026
 
@@ -86,7 +118,7 @@ Relato: na versão instalada no Windows, os downloads dos episódios 1 a 3 de "T
 
 A diferença entre versões está em `libavformat/http.c`: no 9.0.2, `http_read_stream` devolve `AVERROR(EIO)` quando a conexão já fechou e o tamanho é desconhecido, como numa resposta em blocos; no 6.1.1 e no 8.0.1, devolve `AVERROR_EOF`. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04; esse caso foi conferido pela leitura do código, sem teste com o pacote.
 
-Não verificado: o passo novo do workflow de release, que roda pela primeira vez no próximo ensaio `-rc`, e o efeito da mudança no MPV, que também lê as playlists pelo gateway.
+O passo novo do workflow de release passou na `v3.1.1-rc1` e na `v3.1.1` (seção "Preparação da v3.1.1"). Não verificado: o efeito da mudança no MPV, que também lê as playlists pelo gateway.
 
 ## Prazo do teste de fumaça do Firefox empacotado — 06/12/2026
 
@@ -101,7 +133,7 @@ Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows parou em `Tes
 | `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
 | `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
 
-Não verificado: o teste de fumaça no runner Windows com a correção. Ele só roda no workflow de release, e o próximo ensaio `-rc` é a primeira chance.
+No runner Windows, o teste de fumaça passou na `v3.1.1-rc1` (10,4 s) e na `v3.1.1` (6,4 s), sem repetição de job (seção "Preparação da v3.1.1").
 
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 

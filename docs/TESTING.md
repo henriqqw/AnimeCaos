@@ -4,6 +4,25 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Revisão dos downloads — 06/12/2026
+
+Plano, requisitos e evidência em [specs/downloads.md](specs/downloads.md). Correções na PR #35.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| Seis episódios reais pela fila do app (`Service.Enqueue`, dados e downloads isolados, 3 simultâneos, FFmpeg 9.0.2 de `D:\AnimeCaos\bin`, teste local descartável com a tag `repro`) | 5 concluídos em 4 min 25 s: Tempal ep. 3 a 5 (HLS AV1 1080p, 222 a 253 MB, 1420 s), Frieren ep. 1 (MP4 H.264 1080p, 340 MB, 1560 s) e ep. 3 (HLS H.264 720p, 290 MB, 1470 s). O ep. 2, cancelado aos 15,4%, ficou sem erro e sem arquivo parcial. No máximo 3 ativos; pedido repetido devolveu o mesmo item. O MP4 mostrou `+Inf MB/s` no primeiro progresso, e o HLS, a velocidade como `23x`. |
+| Serviço fechado aos 21,6% de um episódio real e aberto de novo, com a correção | Os dois episódios pedidos ficaram `interrupted`, sem erro, e nenhum arquivo parcial ficou na pasta. |
+| `go test ./internal/downloads/` com stubs no comportamento anterior | Falharam `TestCloseMarksRunningDownloadsInterrupted` (item `cancelled` com `context canceled`, item da fila ainda `queued`), `TestRestartRemovesPartialFilesOfInterruptedDownloads`, `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`, `TestRemoveDeletesOnlyFinishedItems`, `TestTransferRateWaitsForTheFirstSecond` (`+Inf`), `TestFormatETA` (`130s`) e `TestHLSProgressReportsMegabytesPerSecond`. `TestEnqueueReturnsTheItemAlreadyInProgress` passou: cobre um comportamento que já existia. |
+| O mesmo pacote com a correção | Todos passaram. |
+| Vitest do bloco "fila de downloads" antes da implementação | Os 7 testes falharam: ordem do mais antigo, `100%` arredondado, texto cru do FFmpeg, sem "Tentar de novo", sem "Remover da lista", sem tooltip e sem volta ao topo. |
+| O mesmo bloco depois | Os 7 passaram. |
+| Frontend real no navegador com backend simulado, na área útil da janela mínima (784 × 521) | Antes: "100%" ao lado de "Falhou", log cru do FFmpeg, item recém-pedido fora da vista e tela Downloads aberta no meio da lista. Depois: ativos no topo, "99%", frase curta com "Detalhes", "Tentar de novo" levando o item ao topo e "Limpar finalizados" deixando só os ativos; a tela Downloads abre do topo e sem rolagem horizontal. |
+| `go vet ./...` e `go test ./...` (Windows); `ANIMECAOS_DOWNLOAD_TEST=1` com o FFmpeg 9.0.2 | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, FFmpeg 8.0.1) | Todos passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux do frontend, Node 26) | Sem diagnósticos; 54 de 54 testes. |
+
+Não verificado: a interface no app compilado, com capas e downloads reais; fica para o teste antes da release.
+
 ## Downloads HLS que falhavam no fim com "I/O error" — 06/12/2026
 
 Relato: na versão instalada no Windows, os downloads dos episódios 1 a 3 de "Tempal: Item no Chikara" paravam em 99% e falhavam com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Pela AnimesFHD e pela Otakulogia, o episódio 1 resolveu para a mesma fonte: HLS fMP4 da CDN do AnimeFire, com segmentos de extensão `.jpg`, vídeo AV1 1080p, áudio AAC e playlist VOD de 237 segmentos com `#EXT-X-ENDLIST`. Correção na PR #34.

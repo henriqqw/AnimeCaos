@@ -12,7 +12,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { api } from "./api";
-import type { Anime, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
+import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn() }));
 vi.mock("./api", () => ({
@@ -20,6 +20,10 @@ vi.mock("./api", () => ({
     Initial: vi.fn(),
     Library: vi.fn(),
     Downloads: vi.fn(),
+    CancelDownload: vi.fn(),
+    RetryDownload: vi.fn(),
+    RemoveDownload: vi.fn(),
+    ClearDownloads: vi.fn(),
     LocalFiles: vi.fn(),
     OpenLocalFolder: vi.fn(),
     PlayLocal: vi.fn(),
@@ -885,5 +889,108 @@ describe("interface leve", () => {
     for (const cover of covers) {
       expect(vi.mocked(api.Image).mock.calls.filter(([source]) => source === cover)).toHaveLength(1);
     }
+  });
+});
+// docs/specs/downloads.md: DL-6, DL-7, DL-12 and DL-16 to DL-19.
+describe("fila de downloads", () => {
+  const job = (id: string, status: string, extra: Partial<Download> = {}): Download => ({
+    id,
+    anime: { id: `a-${id}`, provider: "animefire", title: `Anime ${id}`, cover: "" } as Anime,
+    episode: { id: `e-${id}`, animeId: `a-${id}`, provider: "animefire", title: "", number: 1, season: 1, url: "", audio: "legendado" } as Episode,
+    status, percent: 0, speed: "", eta: "", error: "", path: "", kind: "anime",
+    ...extra,
+  });
+  const card = (title: string) => screen.getByText(title).closest("article") as HTMLElement;
+  async function openDrawer(items: Download[]) {
+    vi.mocked(api.Downloads).mockResolvedValue(items);
+    const rendered = await renderReadyApp();
+    fireEvent.click(rendered.container.querySelector<HTMLButtonElement>(".download-toggle")!);
+    return screen.findByRole("region", { name: "Downloads" });
+  }
+
+  it("mostra os ativos primeiro e os finalizados do mais recente para o mais antigo", async () => {
+    const region = await openDrawer([
+      job("1", "done", { percent: 100 }),
+      job("2", "failed", { percent: 40, error: "fonte indisponível" }),
+      job("3", "downloading", { percent: 10 }),
+      job("4", "queued"),
+    ]);
+    const titles = Array.from(region.querySelectorAll(".job-title")).map((title) => title.textContent);
+    expect(titles).toEqual(["Anime 3", "Anime 4", "Anime 2", "Anime 1"]);
+  });
+
+  it("trunca o percentual e só mostra 100% no item concluído", async () => {
+    await openDrawer([
+      job("1", "downloading", { percent: 99.6 }),
+      job("2", "failed", { percent: 99.9, error: "fonte indisponível" }),
+      job("3", "done", { percent: 100 }),
+    ]);
+    expect(within(card("Anime 1")).getByText("99%")).toBeTruthy();
+    expect(within(card("Anime 2")).getByText("99%")).toBeTruthy();
+    expect(within(card("Anime 3")).getByText("100%")).toBeTruthy();
+  });
+
+  it("explica o erro do FFmpeg e guarda o texto técnico em Detalhes", async () => {
+    const raw = "FFmpeg: [in#0/hls @ 000001812e244380] Error during demuxing: I/O error\n[in#0/hls @ 000001812e244380] Task finished with error code: -5 (I/O error) (exit status 0xfffffffb)";
+    await openDrawer([
+      job("1", "failed", { percent: 99.9, error: raw }),
+      job("2", "failed", { error: "o servidor de vídeo não encontrou o arquivo deste episódio (HTTP 404)" }),
+      job("3", "cancelled", { percent: 30, error: "context canceled" }),
+    ]);
+    expect(within(card("Anime 3")).getByRole("alert").textContent).toBe("O download foi interrompido antes de terminar.");
+    const alert = within(card("Anime 1")).getByRole("alert");
+    expect(alert.textContent).toBe("O download parou antes de terminar. Tente de novo.");
+    const details = within(card("Anime 1")).getByText("Detalhes").closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("Error during demuxing: I/O error");
+    expect(within(card("Anime 2")).getByRole("alert").textContent).toBe("o servidor de vídeo não encontrou o arquivo deste episódio (HTTP 404)");
+    expect(within(card("Anime 2")).queryByText("Detalhes")).toBeNull();
+  });
+
+  it("tenta de novo pelo próprio card", async () => {
+    vi.mocked(api.RetryDownload).mockResolvedValue(job("1", "queued"));
+    await openDrawer([
+      job("1", "failed", { percent: 50, error: "fonte indisponível" }),
+      job("2", "interrupted", { percent: 12 }),
+      job("3", "cancelled"),
+      job("4", "done", { percent: 100 }),
+    ]);
+    expect(within(card("Anime 2")).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    expect(within(card("Anime 3")).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    expect(within(card("Anime 4")).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+    fireEvent.click(within(card("Anime 1")).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(api.RetryDownload).toHaveBeenCalledWith("1"));
+    expect(await within(card("Anime 1")).findByText("Na fila")).toBeTruthy();
+  });
+
+  it("remove itens finalizados da lista, um a um ou todos", async () => {
+    const running = job("3", "downloading", { percent: 5 });
+    vi.mocked(api.RemoveDownload).mockResolvedValue([job("2", "failed", { error: "fonte indisponível" }), running]);
+    vi.mocked(api.ClearDownloads).mockResolvedValue([running]);
+    await openDrawer([job("1", "done", { percent: 100 }), job("2", "failed", { error: "fonte indisponível" }), running]);
+    expect(within(card("Anime 3")).queryByRole("button", { name: "Remover da lista" })).toBeNull();
+    fireEvent.click(within(card("Anime 1")).getByRole("button", { name: "Remover da lista" }));
+    await waitFor(() => expect(screen.queryByText("Anime 1")).toBeNull());
+    expect(api.RemoveDownload).toHaveBeenCalledWith("1");
+    fireEvent.click(screen.getByRole("button", { name: "Limpar finalizados" }));
+    await waitFor(() => expect(screen.queryByText("Anime 2")).toBeNull());
+    expect(api.ClearDownloads).toHaveBeenCalled();
+    expect(screen.getByText("Anime 3")).toBeTruthy();
+  });
+
+  it("mostra a linha completa do episódio no tooltip", async () => {
+    await openDrawer([job("1", "downloading", { episode: { id: "e-1", animeId: "a-1", provider: "animefire", title: "", number: 1, season: 1, url: "", audio: "legendado & dublado" } as Episode })]);
+    const line = within(card("Anime 1")).getByText("Temporada 1 · Episódio 1 · legendado & dublado");
+    expect(line.getAttribute("title")).toBe("Temporada 1 · Episódio 1 · legendado & dublado");
+  });
+
+  it("volta ao topo ao trocar de tela", async () => {
+    const { container } = await renderReadyApp();
+    const main = container.querySelector(".app main") as HTMLElement;
+    const scrolled = vi.fn();
+    Object.defineProperty(main, "scrollTop", { configurable: true, get: () => 0, set: scrolled });
+    const navigation = await screen.findByRole("navigation", { name: "Navegação principal" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Downloads" }));
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith(0));
   });
 });

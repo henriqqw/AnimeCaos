@@ -18,6 +18,7 @@ Este diretório descreve o aplicativo Go/Wails desktop que está na raiz do repo
 | AniList, MyAnimeList, MangaDex, Discord e atualizador | [Integrações externas](architecture/INTEGRATIONS.md) |
 | Requisitos e evidência do login OAuth das contas | [Especificação de login OAuth](specs/oauth-account-login.md) |
 | Plano, medições e requisitos da release de desempenho | [Especificação de desempenho](specs/performance.md) |
+| Requisitos, diagnóstico e testes dos downloads | [Especificação de downloads](specs/downloads.md) |
 | Testar uma alteração ou entender o que ainda falta | [Testes](TESTING.md) e [matriz de migração](GO_MIGRATION_MATRIX.md) |
 | Executar ou distribuir localmente | [Desenvolvimento e operação](OPERATIONS.md) e [distribuição](DISTRIBUTION.md) |
 | O que cada versão publicada mudou | [Notas de release](release-notes/) e [changelog](../CHANGELOG.md) |

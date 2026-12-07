@@ -15,7 +15,7 @@ Não há roteador de URL no frontend. `App.tsx` mantém o estado `Route` e o his
 | `list` | Minha Lista | Lista de animes salvos | `Library`, `Favorite` |
 | `detail` | Título selecionado | Sinopse, episódios, temporadas, seleção e ações de reprodução/download | `Details`, `Favorite`, `Play`, `Enqueue` |
 | `history` | Histórico | Assistidos recentemente em páginas fixas de 24 itens e recuperação de registros antigos sem ID confiável | `History`, `SaveHistoryCover`, `Resume`, `RemoveHistory`, `Search` |
-| `downloads` | Downloads | Arquivos locais e downloads ativos/concluídos; ações do cabeçalho para abrir a pasta de downloads e atualizar a biblioteca aparecem apenas como ícones com nome acessível e tooltip; cada arquivo offline tem ações compactas para reproduzir/ler, abrir sua pasta e excluir | `Downloads`, `LocalFiles`, `CancelDownload`, `DeleteFile`, `PlayLocal`, `OpenLocalFolder`, `OpenDownloads` |
+| `downloads` | Downloads | Arquivos locais e downloads ativos/concluídos; ações do cabeçalho para abrir a pasta de downloads e atualizar a biblioteca aparecem apenas como ícones com nome acessível e tooltip; cada arquivo offline tem ações compactas para reproduzir/ler, abrir sua pasta e excluir; a fila mostra os ativos primeiro e os finalizados do mais recente para o mais antigo, com "Tentar de novo", "Remover da lista" e "Limpar finalizados" | `Downloads`, `LocalFiles`, `CancelDownload`, `RetryDownload`, `RemoveDownload`, `ClearDownloads`, `DeleteFile`, `PlayLocal`, `OpenLocalFolder`, `OpenDownloads` |
 | `manga` | Mangás | Descoberta com banner editorial, categorias por gênero, carrosséis de ranking/atualizações/publicação, retomada e busca | `MangaDiscover`, `MangaByCategory`, `MangaSearch`, `MangaHistory` |
 | `chapters` | Capítulos do mangá | Detalhe, idioma, ordem, seleção, leitura e download em lote | `Chapters`, `ChaptersLanguage`, `DownloadManga` |
 | `reader` | Leitor | Rolagem contínua ou página única, página/capítulo anterior e seguinte, recuperação de falha e progresso persistente | `Pages`, `OfflinePages`, `ChaptersLanguage`, `SaveMangaProgress` |
@@ -44,6 +44,8 @@ Quando o backend publica o estado `pending` (versão nova encontrada ao reabrir 
 A parte inferior da sidebar traz apenas atalhos por ícone para GitHub, site oficial, Instagram e Twitter/X. Os botões usam `Desktop.OpenLink`, têm nomes acessíveis e tooltips; na sidebar recolhida, os ícones ficam em grade 2×2. Em telas de até 760 px, os links ficam ocultos para não ocupar espaço da navegação inferior.
 
 A última seção de Configurações é “Found a bug?” e apresenta uma variação ampliada da mascote detetive com cabelo mais simples e arredondado à direita do texto e das ações. Bugs e melhorias abrem o GitHub Issues; dúvidas abrem a categoria Q&A do Discussions. Os botões usam `Desktop.OpenLink` e nomes acessíveis; o cabeçalho fica sem eyebrow e sem ícone de bug ao lado do título. Em telas menores, a arte reduz gradualmente para preservar espaço para o texto e os botões.
+
+Gaveta e tela Downloads usam o mesmo componente `Queue`. `orderDownloads` põe os ativos primeiro, na ordem da fila, e os finalizados do mais recente para o mais antigo; `downloadError` troca log do FFmpeg e erros de rede por uma frase curta e guarda o original em "Detalhes". O percentual do card é truncado. Cada troca de rota volta o `<main>` ao topo.
 
 Na tela Downloads, os comandos “Abrir pasta de downloads” e “Atualizar biblioteca” aparecem apenas como ícones. `aria-label` e `title` mantêm o nome das ações disponível para tecnologia assistiva e tooltip.
 

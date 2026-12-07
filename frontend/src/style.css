@@ -815,6 +815,15 @@ main > header h2 { font-size: 1.15rem; }
 .job-open { border-color: transparent; background: transparent; color: var(--muted); }
 .job-open:hover { background: var(--surface-muted); color: var(--text); }
 .job-cancel { color: var(--muted); }
+.job-retry { border-color: var(--accent); background: var(--accent); color: #fff; }
+.job-retry:hover { background: var(--accent-hover); }
+.job-remove, .job-clear { border-color: transparent; background: transparent; color: var(--muted); }
+.job-remove:hover, .job-clear:hover { background: var(--surface-muted); color: var(--text); }
+.download-list-actions { display: flex; justify-content: flex-end; margin: -3px 0 -2px; }
+.job-clear { padding: 4px 8px; border-radius: 6px; font-size: .74rem; }
+.job-error-details { margin-top: 4px; color: var(--muted); font-size: .7rem; }
+.job-error-details summary { width: fit-content; cursor: pointer; }
+.job-error-details code { display: block; max-height: 7.5em; margin-top: 4px; overflow: auto; font-size: .68rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-empty { display: flex; min-height: 180px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 22px; text-align: center; }
 .queue-empty .nav-icon { width: 23px; height: 23px; margin-bottom: 3px; color: var(--muted); }
 .queue-empty strong { font-size: .88rem; }

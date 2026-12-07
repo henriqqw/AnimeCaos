@@ -878,6 +878,16 @@ func (s *Service) Enqueue(a domain.Anime, episodes []domain.Episode) ([]domain.D
 }
 func (s *Service) Downloads() []domain.Download { return s.queue.List() }
 func (s *Service) CancelDownload(id string)     { s.queue.Cancel(id); s.Cancel(id) }
+
+// RetryDownload puts a failed, cancelled or interrupted download back in the
+// queue with the same record.
+func (s *Service) RetryDownload(id string) (domain.Download, error) { return s.queue.Retry(id) }
+
+// RemoveDownload takes a finished download out of the list; the file stays.
+func (s *Service) RemoveDownload(id string) ([]domain.Download, error) { return s.queue.Remove(id) }
+
+// ClearDownloads removes every finished download from the list.
+func (s *Service) ClearDownloads() ([]domain.Download, error) { return s.queue.ClearFinished() }
 func (s *Service) LocalFiles() ([]domain.LocalFile, error) {
 	return downloads.Scan(s.Settings().DownloadsDir, s.db)
 }

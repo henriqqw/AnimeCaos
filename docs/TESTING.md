@@ -4,6 +4,21 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Diálogo "O que há de novo" — 07/12/2026
+
+Mudança na PR #43.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/store ./internal/app -run 'TestHasUserData\|TestWhatsNew\|TestMarkWhatsNewSeen\|TestSecondLaunch'` com stubs (Windows, Go 1.27.4) | Falharam os 2 testes de `HasUserData` e 5 dos 6 de novidades (instalação nova sem gravar, nada a mostrar depois de atualizar, ensaio que não grava a versão final, `MarkWhatsNewSeen` sem gravar). `TestSecondLaunchOfTheSameVersionWritesNothing` passou: a segunda abertura já não gravava nada, e ele precisa continuar assim. |
+| `go test . -run TestWhatsNewCoversTheCurrentVersion` antes do conteúdo | Falhou: `frontend/src/whatsNew.ts` não existia. |
+| Os mesmos testes com a mudança | Passaram. |
+| Vitest do bloco "novidades da versão" com `App.tsx` e `api.ts` da `dev` (cópia Linux, Node 26) | 5 de 8 falharam (diálogo não abre, sem botão da versão, Esc, atalhos e notas). Passaram os 2 que verificam ausência do diálogo e o que monta o componente direto. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` com a mudança | Sem diagnósticos; 67 de 67 testes (2 arquivos). O CSS não entra nos testes. |
+| `go vet ./...`, `gofmt` e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes de novidades com `-race -count=20` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+| Interface real com backend simulado no navegador (Vite no WSL) | Tema escuro em 1280 × 800 cabe sem rolagem; tema claro e escala 1,5 em 800 × 560 rolam só o corpo, com cabeçalho e "Continuar" visíveis. |
+
 ## Rich Presence no app e no leitor de mangá — 07/12/2026
 
 Mudança na PR #42. O Discord foi simulado pelo IPC (`net.Pipe`), como nos testes que já existiam.

@@ -131,7 +131,7 @@ Se houver conflito, resolva localmente num worktree da `android-mobile`: `git me
 
 ## Releases do desktop
 
-1. Na `dev`, atualize `info.productVersion` em `wails.json` e os padrões que o acompanham: `internal/update.Version`, `frontend/package.json` e `package-lock.json` e `AppVersion` em `deploy/go/windows.iss`. O teste `TestVersionDefaultsMatchWailsJSON` falha se algum ficar para trás, e o workflow de release recusa tag que não corresponda ao `wails.json` (foi isso que derrubou a `v3.0.6-rc2`). Escreva as notas da versão em `docs/release-notes/vX.Y.Z.md`; o workflow as coloca no topo da release.
+1. Na `dev`, atualize `info.productVersion` em `wails.json` e os padrões que o acompanham: `internal/update.Version`, `frontend/package.json` e `package-lock.json` e `AppVersion` em `deploy/go/windows.iss`. O teste `TestVersionDefaultsMatchWailsJSON` falha se algum ficar para trás, e o workflow de release recusa tag que não corresponda ao `wails.json` (foi isso que derrubou a `v3.0.6-rc2`). Escreva as notas da versão em `docs/release-notes/vX.Y.Z.md`; o workflow as coloca no topo da release. Escreva também a entrada da versão em `frontend/src/whatsNew.ts`, que o app mostra uma vez depois da atualização: uma frase de título, três ou quatro destaques de uma frase e as correções que valem citar, para quem usa o app; `TestWhatsNewCoversTheCurrentVersion` falha sem ela.
 2. Abra a PR `dev → main` e faça merge commit depois do CI verde. Liste `Closes #N` na descrição para as issues resolvidas.
 3. Crie a tag no commit da `main` e envie:
 

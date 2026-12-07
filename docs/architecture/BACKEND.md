@@ -54,6 +54,7 @@ Erros de métodos Wails retornam como rejeição de Promise. Erros assíncronos 
 
 ## Regras de domínio importantes
 
+- O diálogo "O que há de novo" depende da chave `app_state/whats_new_seen`, avaliada uma vez em `New`, logo depois de abrir o store (`loadWhatsNew`). Versão guardada anterior à atual mostra o diálogo, com `since`; mesma versão base (`3.2.0-rc1` para `3.2.0`) grava em silêncio; versão mais nova (downgrade) não faz nada. Sem a chave, uma instalação já usada (`Store.HasUserData`: registro fora de `migration` e `app_state`, ou cache) mostra o diálogo sem `since`, e uma instalação nova grava a versão em silêncio. A verificação da release mata o app, aplica a atualização da mesma versão e compara o hash do `state.db`; por isso só a primeira abertura de uma versão pode gravar, e `TestSecondLaunchOfTheSameVersionWritesNothing` cobre isso também para o WAL, que o hash não vê.
 - A chave de anime e episódio inclui fonte e ID: `provider:id`.
 - Um índice de episódio antigo não é identidade suficiente para retomar. A UI exige escolha quando `needsResolve` indica essa incerteza.
 - O catálogo preserva variantes de provedor; episódios de IDs diferentes não são concatenados como se fossem o mesmo conjunto.

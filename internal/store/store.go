@@ -98,6 +98,16 @@ func (s *Store) Get(bucket, key string, v any) error {
 	}
 	return json.Unmarshal(b, v)
 }
+
+// HasUserData reports whether the store holds anything a person did or
+// fetched: a record outside "migration" (written by every desktop Open) and
+// "app_state" (what the app records about itself), or a cached response. It
+// tells an install used by an older version from a fresh one.
+func (s *Store) HasUserData() (bool, error) {
+	var used bool
+	err := s.sql().QueryRow(`SELECT EXISTS(SELECT 1 FROM records WHERE bucket NOT IN ('migration', 'app_state')) OR EXISTS(SELECT 1 FROM cache)`).Scan(&used)
+	return used, err
+}
 func (s *Store) Delete(bucket, key string) error {
 	_, e := s.sql().Exec(`DELETE FROM records WHERE bucket=? AND key=?`, bucket, key)
 	return e

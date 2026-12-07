@@ -139,6 +139,17 @@ type MangaProgress struct {
 	Page    int     `json:"page"`
 	Updated int64   `json:"updated"`
 }
+
+// ReadingActivity is the manga page on screen in the reader, for the Discord
+// presence. Chapter is the label the reader shows ("Cap. 12"); Cover is the
+// https cover URL, never a data URL.
+type ReadingActivity struct {
+	Title   string `json:"title"`
+	Chapter string `json:"chapter"`
+	Cover   string `json:"cover"`
+	Page    int    `json:"page"` // 0-based, as in MangaProgress
+	Pages   int    `json:"pages"`
+}
 type Download struct {
 	Manga   *Manga   `json:"manga,omitempty"`
 	Chapter *Chapter `json:"chapter,omitempty"`

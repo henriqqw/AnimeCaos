@@ -18,7 +18,7 @@ func TestDiscordActivityPingClearAndReconnect(t *testing.T) {
 	}
 	events := make(chan event, 32)
 	var connections atomic.Int32
-	d := &Discord{}
+	d := &Discord{minInterval: time.Millisecond}
 	d.dial = func() (net.Conn, error) {
 		client, server := net.Pipe()
 		connections.Add(1)
@@ -96,7 +96,7 @@ func TestDiscordActivityPingClearAndReconnect(t *testing.T) {
 
 func TestDiscordPresenceShowsAnimeEpisodePauseAndElapsedTime(t *testing.T) {
 	activities := make(chan []byte, 8)
-	d := &Discord{}
+	d := &Discord{minInterval: time.Millisecond}
 	d.dial = func() (net.Conn, error) {
 		client, server := net.Pipe()
 		go func() {
@@ -192,7 +192,7 @@ func TestDiscordAssetsShowTheCoverWithTheAppLogo(t *testing.T) {
 
 func TestDiscordPresenceSendsTheAnimeCover(t *testing.T) {
 	activities := make(chan map[string]any, 8)
-	d := &Discord{}
+	d := &Discord{minInterval: time.Millisecond}
 	d.dial = func() (net.Conn, error) {
 		client, server := net.Pipe()
 		go func() {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -31,10 +32,22 @@ type Discord struct {
 	paused         bool
 	lastPosition   float64
 	lastPositionAt time.Time
-	wake           chan struct{}
-	cancel         context.CancelFunc
-	done           chan struct{}
-	dial           func() (net.Conn, error)
+	// section is the frontend route on screen; reading is the manga page open
+	// in the reader. Watching wins over reading, which wins over browsing.
+	section      string
+	reading      DiscordReading
+	readingStart int64
+	browsing     bool
+	browseStart  int64
+	lastError    string
+	wake         chan struct{}
+	cancel       context.CancelFunc
+	done         chan struct{}
+	dial         func() (net.Conn, error)
+	// minInterval is the shortest time between two SET_ACTIVITY frames (zero
+	// means discordUpdateInterval); now is the clock. Both exist for tests.
+	minInterval time.Duration
+	now         func() time.Time
 }
 
 func (d *Discord) Configure(enabled bool) {
@@ -68,6 +81,10 @@ func (d *Discord) Configure(enabled bool) {
 func (d *Discord) Close()          { d.Configure(false) }
 func (d *Discord) Connected() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.conn != nil }
 
+// LastError is the message of the last activity Discord rejected, empty after
+// an accepted one. Discord drops a rejected presence without any other sign.
+func (d *Discord) LastError() string { d.mu.Lock(); defer d.mu.Unlock(); return d.lastError }
+
 // Update changes desired state; network activity runs independently of playback.
 func (d *Discord) Update(title string, episode float64) error {
 	d.UpdatePlayback(DiscordPlayback{Title: title, Episode: episode, Playing: title != ""})
@@ -87,10 +104,53 @@ type DiscordPlayback struct {
 	Cover string
 }
 
+// DiscordReading is the manga page open in the reader.
+type DiscordReading struct {
+	Title   string
+	Chapter string
+	Cover   string
+	Page    int // 0-based, as in domain.MangaProgress
+	Pages   int
+}
+
 // discordLogo is the app icon in the public repository. The Discord app has no
 // uploaded Rich Presence art (its asset list was empty on 07/12/2026), so the
 // asset key "logo" showed nothing; Discord also takes https URLs.
 const discordLogo = "https://raw.githubusercontent.com/henriqqw/AnimeCaos/main/public/icon.png"
+
+// discordWebsite is the link button on every presence. Discord does not show a
+// person their own buttons; other people see it on the profile.
+const discordWebsite = "https://www.animecaos.xyz/"
+
+var discordButtons = []map[string]string{{"label": "Conhecer o AnimeCaos", "url": discordWebsite}}
+
+// discordUpdateInterval keeps SET_ACTIVITY within Discord's limit of five
+// updates every 20 seconds; page turns can come faster than that.
+const discordUpdateInterval = 4 * time.Second
+
+// discordSections names the screen open in the app, by frontend route. The
+// phrases never name a title.
+var discordSections = map[string]string{
+	"home":      "Na tela inicial",
+	"search":    "Pesquisando animes",
+	"detail":    "Escolhendo um anime",
+	"list":      "Na Minha Lista",
+	"history":   "No histórico",
+	"downloads": "Nos downloads",
+	"manga":     "Explorando mangás",
+	"chapters":  "Escolhendo um capítulo",
+	"reader":    "Lendo mangá",
+	"accounts":  "Nas contas",
+	"settings":  "Nas configurações",
+	"logs":      "No diagnóstico",
+}
+
+func discordSection(route string) string {
+	if phrase, ok := discordSections[route]; ok {
+		return phrase
+	}
+	return "Navegando no AnimeCaos"
+}
 
 // discordAssets puts the anime cover in the large picture and the app logo in
 // the small circle, as music apps show the album and their own logo. Discord
@@ -105,15 +165,14 @@ func discordAssets(title, cover string) map[string]string {
 }
 
 // UpdatePlayback maps the current MPV position to Discord's elapsed-time
-// timestamp. It sends IPC updates only when the item, pause state, or seek
-// changes; ordinary position ticks let Discord advance the clock itself.
+// timestamp. Only a change of item, pause state or a seek changes the activity;
+// ordinary position ticks let Discord advance the clock itself.
 func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	before := d.activityLocked()
 	active := strings.TrimSpace(playback.Title) != "" && (playback.Playing || playback.Paused)
-	changed := false
 	if !active {
-		changed = d.title != ""
 		d.title = ""
 		d.season = 0
 		d.episode = 0
@@ -123,27 +182,21 @@ func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 		d.paused = false
 		d.lastPositionAt = time.Time{}
 	} else {
-		now := time.Now()
+		now := d.clock()
 		position := math.Max(0, playback.Position)
 		sameItem := d.title == playback.Title && d.season == playback.Season && d.episode == playback.Episode && d.epTitle == playback.EpisodeTitle
-		if d.cover != playback.Cover {
-			changed = true
-		}
 		if !sameItem {
 			d.started = now.Unix() - int64(position)
-			changed = true
 		} else if playback.Paused != d.paused {
 			if playback.Paused {
 				d.started = 0
 			} else {
 				d.started = now.Unix() - int64(position)
 			}
-			changed = true
 		} else if playback.Playing && !playback.Paused && !d.lastPositionAt.IsZero() {
 			expected := d.lastPosition + now.Sub(d.lastPositionAt).Seconds()
 			if math.Abs(position-expected) > 6 {
 				d.started = now.Unix() - int64(position)
-				changed = true
 			}
 		}
 		d.title = playback.Title
@@ -155,13 +208,100 @@ func (d *Discord) UpdatePlayback(playback DiscordPlayback) {
 		d.lastPosition = position
 		d.lastPositionAt = now
 	}
-	if changed && d.enabled {
+	d.changedLocked(before)
+}
+
+// UpdateSection records the screen open in the app (a frontend route name).
+// Leaving the reader ends the reading: a page reload skips the reader's own
+// cleanup, and Wails runs each call on its own goroutine, so the calls can
+// arrive out of order.
+func (d *Discord) UpdateSection(route string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	before := d.activityLocked()
+	d.section = strings.TrimSpace(route)
+	if d.section != "reader" {
+		d.reading, d.readingStart = DiscordReading{}, 0
+	}
+	d.changedLocked(before)
+}
+
+// UpdateReading records the manga page on screen; an empty title ends the
+// reading. A page reported outside the reader route is a late call and is
+// ignored. Turning pages or chapters keeps the elapsed time of the manga.
+func (d *Discord) UpdateReading(reading DiscordReading) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	before := d.activityLocked()
+	reading.Title = strings.TrimSpace(reading.Title)
+	switch {
+	case reading.Title == "":
+		d.reading, d.readingStart = DiscordReading{}, 0
+	case d.section == "reader":
+		if reading.Title != d.reading.Title {
+			d.readingStart = d.clock().Unix()
+		}
+		d.reading = reading
+	}
+	d.changedLocked(before)
+}
+
+// changedLocked restarts the browsing time when the presence falls back to
+// browsing and wakes the loop when the activity to send is different.
+func (d *Discord) changedLocked(before map[string]any) {
+	browsing := d.title == "" && d.reading.Title == "" && d.section != ""
+	if browsing && !d.browsing {
+		d.browseStart = d.clock().Unix()
+	}
+	d.browsing = browsing
+	if d.enabled && !reflect.DeepEqual(before, d.activityLocked()) {
 		select {
 		case d.wake <- struct{}{}:
 		default:
 		}
 	}
 }
+
+// Activity is what the next SET_ACTIVITY carries; nil clears the presence.
+func (d *Discord) Activity() map[string]any {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.activityLocked()
+}
+
+func (d *Discord) activityLocked() map[string]any {
+	var activity map[string]any
+	switch {
+	case d.title != "":
+		activity = map[string]any{"details": truncateDiscordText(d.title), "state": discordEpisodeState(d.season, d.episode, d.epTitle, d.paused), "assets": discordAssets(d.title, d.cover)}
+		if !d.paused && d.started > 0 {
+			activity["timestamps"] = map[string]int64{"start": d.started}
+		}
+	case d.reading.Title != "":
+		activity = map[string]any{"details": truncateDiscordText(d.reading.Title), "state": discordReadingState(d.reading.Chapter, d.reading.Page, d.reading.Pages), "assets": discordAssets(d.reading.Title, d.reading.Cover), "timestamps": map[string]int64{"start": d.readingStart}}
+	case d.section != "":
+		activity = map[string]any{"details": discordSection(d.section), "assets": discordAssets("", ""), "timestamps": map[string]int64{"start": d.browseStart}}
+	default:
+		return nil
+	}
+	activity["buttons"] = discordButtons
+	return activity
+}
+
+func (d *Discord) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
+}
+
+func (d *Discord) interval() time.Duration {
+	if d.minInterval > 0 {
+		return d.minInterval
+	}
+	return discordUpdateInterval
+}
+
 func discordFrame(c net.Conn) (uint32, []byte, error) {
 	var header [8]byte
 	if _, err := io.ReadFull(c, header[:]); err != nil {
@@ -248,35 +388,71 @@ func (d *Discord) read(c net.Conn) {
 		if err != nil || op == 2 {
 			return
 		}
-		if op == 3 {
+		switch op {
+		case 1:
+			d.recordReply(b)
+		case 3:
 			if err = d.write(c, 4, json.RawMessage(b)); err != nil {
 				return
 			}
 		}
 	}
 }
+
+// recordReply keeps the message of a SET_ACTIVITY that Discord rejected.
+func (d *Discord) recordReply(b []byte) {
+	var reply struct {
+		Cmd  string `json:"cmd"`
+		Evt  string `json:"evt"`
+		Data struct {
+			Message string `json:"message"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(b, &reply) != nil || reply.Cmd != "SET_ACTIVITY" {
+		return
+	}
+	d.mu.Lock()
+	if reply.Evt == "ERROR" {
+		d.lastError = reply.Data.Message
+	} else {
+		d.lastError = ""
+	}
+	d.mu.Unlock()
+}
+
 func (d *Discord) loop(ctx context.Context, wake <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	var last time.Time
 	for {
+		// What changes inside the interval waits and goes in one update with
+		// the newest state; failed connections retry at the same pace. The wait
+		// selects on ctx because Configure(false) waits for this loop while it
+		// holds configMu.
+		if wait := d.interval() - time.Since(last); !last.IsZero() && wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
 		if ctx.Err() != nil {
 			return
 		}
-		c, err := d.connect(ctx)
-		if err == nil {
-			d.mu.Lock()
-			var activity any
-			if d.title != "" {
-				state := discordEpisodeState(d.season, d.episode, d.epTitle, d.paused)
-				activity = map[string]any{"details": truncateDiscordText(d.title), "state": state, "assets": discordAssets(d.title, d.cover)}
-				if !d.paused && d.started > 0 {
-					activity.(map[string]any)["timestamps"] = map[string]int64{"start": d.started}
-				}
-			}
-			d.mu.Unlock()
+		select {
+		case <-wake:
+		default:
+		}
+		last = time.Now()
+		if c, err := d.connect(ctx); err == nil {
+			activity := d.Activity()
 			if d.write(c, 1, map[string]any{"cmd": "SET_ACTIVITY", "args": map[string]any{"pid": os.Getpid(), "activity": activity}, "nonce": random()}) != nil {
 				d.drop(c)
+			} else {
+				ticker.Reset(15 * time.Second)
 			}
 		}
 		select {
@@ -306,6 +482,20 @@ func discordEpisodeState(season int, episode float64, title string, paused bool)
 		return "Assistindo"
 	}
 	return truncateDiscordText(strings.Join(parts, " · "))
+}
+
+// discordReadingState writes the chapter and page as "Cap. 12 · Página 5 de
+// 20"; without a total it leaves out "de 20", and without a chapter label it
+// starts at the page.
+func discordReadingState(chapter string, page, pages int) string {
+	text := fmt.Sprintf("Página %d", max(page, 0)+1)
+	if pages > 0 {
+		text += fmt.Sprintf(" de %d", pages)
+	}
+	if chapter = strings.TrimSpace(chapter); chapter != "" {
+		text = chapter + " · " + text
+	}
+	return truncateDiscordText(text)
 }
 
 func truncateDiscordText(value string) string {

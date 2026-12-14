@@ -6,7 +6,7 @@ O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os
 
 ## Registro de episódios e capítulos — 14/12/2026
 
-Mudança na branch `feat/registro-episodios`; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
 
 | Comando | Resultado |
 |---|---|

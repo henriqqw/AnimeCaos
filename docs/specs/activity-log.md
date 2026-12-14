@@ -1,6 +1,6 @@
 # Especificação — Registro de episódios e capítulos
 
-**Estado:** implementado em 14/12/2026 na branch `feat/registro-episodios`, sem tela. Os testes Go cobrem as regras abaixo; o registro ainda não foi observado numa sessão real do MPV nem do leitor.
+**Estado:** implementado em 14/12/2026 na PR #48, sem tela. Os testes Go cobrem as regras abaixo; o registro ainda não foi observado numa sessão real do MPV nem do leitor.
 
 A partir desta versão, o app guarda cada episódio assistido até o fim e cada capítulo de mangá lido até a última página. O histórico (`history` e `manga_history`) guarda só o ponto em que cada obra parou e é sobrescrito a cada episódio, então não diz quantas horas foram assistidas nem em quais dias. O registro guarda um item por episódio ou capítulo por dia, com a data e a duração, e é a base da tela de estatísticas, que ainda não existe. O passado não é estimado: os números vão contar a partir do primeiro item do registro.
 

@@ -108,9 +108,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'mpv empacotado não inicia' }
           & bin/ffmpeg.exe -version | Select-Object -First 1
           if ($LASTEXITCODE -ne 0) { throw 'FFmpeg empacotado não inicia' }
-      - name: Download and verify fixed WebView2 runtime
+      - name: Download and verify the WebView2 Evergreen Bootstrapper for the installer
         shell: pwsh
-        run: ./deploy/go/download-webview2-runtime.ps1
+        run: ./deploy/go/download-webview2-bootstrapper.ps1
       - name: Download and verify Firefox and GeckoDriver runtimes
         shell: pwsh
         env:
@@ -150,10 +150,7 @@ jobs:
           go test ./internal/providers -run '^TestBundledFirefoxDynamicPlayerFixture$' -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'Firefox/GeckoDriver empacotados não resolveram o iframe criado por JavaScript' }
           Remove-Item Env:ANIMECAOS_BROWSER_TEST, Env:ANIMECAOS_FIREFOX_PATH, Env:ANIMECAOS_GECKODRIVER_PATH
-          $env:ANIMECAOS_WEBVIEW2_PATH = Join-Path $stage.FullName 'bin/webview2'
-          go test ./internal/platform -run '^TestBundledWebView2RuntimeVersion$' -count=1 -v
-          if ($LASTEXITCODE -ne 0) { throw 'O Wails não reconheceu a versão do WebView2 empacotado' }
-          Remove-Item Env:ANIMECAOS_WEBVIEW2_PATH
+          if (Test-Path -LiteralPath (Join-Path $stage.FullName 'bin/webview2')) { throw 'O stage Windows não deve levar o runtime WebView2 fixo' }
           $env:PATH = "$($stage.FullName)\bin;$env:PATH"
           $env:ANIMECAOS_PLAYER_TEST = '1'
           go test ./internal/player -run '^TestMPVIntegration$' -count=1

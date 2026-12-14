@@ -6,7 +6,7 @@ O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os
 
 ## Backup e restauração — 14/12/2026
 
-Mudança na branch `feat/backup-restauracao`; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+Mudança na PR #47; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
 
 | Comando | Resultado |
 |---|---|

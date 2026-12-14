@@ -4,7 +4,7 @@
 
 - Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, e restaura esse arquivo em outra instalação. Contas conectadas, downloads, a pasta de downloads, o player e a janela ficam de fora.
 - Restaurar junta o backup ao que já existe: entra o que falta e, quando um item existe nos dois lados, fica o mais recente (no histórico, o progresso mais recente); nada é apagado. "Desfazer restauração" devolve o que a última restauração mudou, menos o que mudou de novo depois dela.
-- O arquivo é escolhido no diálogo nativo e gravado e lido em Go; a interface não passa caminhos ao backend. Regras e limites em `docs/specs/backup.md`.
+- O arquivo é escolhido no diálogo nativo e gravado e lido em Go; a interface não passa caminhos ao backend. Regras e limites em `docs/specs/backup.md` (PR #47).
 - **Ainda não lançado:** entra na versão seguinte à v3.2.0.
 
 ## Release Go/Wails v3.2.0

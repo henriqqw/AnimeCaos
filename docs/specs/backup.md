@@ -1,6 +1,6 @@
 # Especificação — Backup e restauração
 
-**Estado:** implementado em 14/12/2026 na branch `feat/backup-restauracao`. Os testes Go e Vitest cobrem as regras abaixo, e a tela passou por uma conferência num navegador com backend simulado. Os diálogos nativos de salvar e abrir e um backup real entre duas instalações ainda não foram exercitados no app compilado.
+**Estado:** implementado em 14/12/2026 na PR #47. Os testes Go e Vitest cobrem as regras abaixo, e a tela passou por uma conferência num navegador com backend simulado. Os diálogos nativos de salvar e abrir e um backup real entre duas instalações ainda não foram exercitados no app compilado.
 
 O backup guarda num arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, para levar a outro computador ou recuperar depois de reinstalar. A restauração junta o arquivo ao que já existe na instalação e pode ser desfeita.
 

@@ -94,8 +94,11 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
 | `whatsnew.go` | Estado do diálogo de novidades (`loadWhatsNew`, `WhatsNew`, `MarkWhatsNewSeen`) na chave `app_state/whats_new_seen` |
 | `whatsnew_test.go` | Instalação nova, instalação usada sem chave, versão anterior, ensaio da mesma versão, downgrade, `MarkWhatsNewSeen` e segunda abertura sem gravação |
-| `backup.go` | Backup e restauração (`docs/specs/backup.md`): `ExportBackup` e `RestoreBackup` (funções chamadas só pelo `Desktop`, fora dos bindings), `LastRestore` e `UndoRestore`; checagem de cada registro, preferências que viajam no backup, regra de qual cópia fica e registro `restore-undo.json` |
-| `backup_test.go` | Exportar e restaurar entre duas instalações, cópia mais nova, histórico comparado pelo progresso, arquivos recusados, registros deixados de fora, desfazer, registro para desfazer que não pode ser salvo e classificação de toda configuração |
+| `backup.go` | Backup e restauração (`docs/specs/backup.md`): `ExportBackup` e `RestoreBackup` (funções chamadas só pelo `Desktop`, fora dos bindings), `LastRestore` e `UndoRestore`; checagem de cada registro (inclusive do registro de episódios e capítulos), preferências que viajam no backup, regra de qual cópia fica e registro `restore-undo.json` |
+| `backup_test.go` | Exportar e restaurar entre duas instalações, cópia mais nova, histórico comparado pelo progresso, arquivos recusados, registros deixados de fora, desfazer, registro para desfazer que não pode ser salvo, classificação de toda configuração e registro de episódios e capítulos no backup |
+| `activity.go` | Registro de episódios e capítulos (`docs/specs/activity-log.md`): quando um episódio (`watchedEntry`) ou capítulo (`readEntry`) entra, gravação por dia com `PutIfAbsent` e checagem dos itens que vêm de um backup |
+| `activity_test.go` | Episódio assistido entra uma vez por dia, 80% conta e metade não, episódio baixado entra com a identidade do anime, arquivo local sem anime fica de fora, última página do capítulo, capas que não são endereço web |
+| `main_test.go` | `TestMain` troca `newAccounts` por contas com cofre vazio, para que nenhum teste do pacote alcance as contas do cofre do computador; `TestServiceAccountsUseTheEmptyVault` confere |
 | `presence_test.go` | `SetSection` e `SetReading` levam a tela e a página ao Rich Presence; sair do leitor volta à seção |
 | `maintenance_test.go` | O que a manutenção apaga e o que preserva (inclusive o WebView2 fixo de pacotes antigos), poda por uso e marcação de uso no cache de imagens |
 
@@ -153,7 +156,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 
 | Caminho | Conteúdo |
 |---|---|
-| `internal/store/store.go` | SQLite, records, cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada); `HasUserData` separa uma instalação usada de uma nova |
+| `internal/store/store.go` | SQLite, records (`Put`, e `PutIfAbsent`, que só grava numa chave vazia), cache TTL e cópia de backup; `Open` (desktop, com importação legada) e `OpenMobile` (sem importação legada); `HasUserData` separa uma instalação usada de uma nova |
 | `internal/store/user_data_test.go` | `HasUserData` ignora os marcadores de migração e o `app_state` e conta registros e cache |
 | `internal/store/driver_desktop.go`, `driver_android.go` | Driver SQLite por build tag: `modernc.org/sqlite` no desktop e `github.com/mattn/go-sqlite3` (CGO/NDK) no Android |
 | `internal/store/mobile_open_test.go` | Garante que `OpenMobile` não importe `config.json` legado nem altere o arquivo de origem |
@@ -162,6 +165,7 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
 | `internal/store/backup.go` | `Records` (linhas de alguns buckets com o `updated`), `Merge` (junta registros numa transação, mantém o `updated` de cada um e entrega as mudanças antes do commit) e `Undo` (devolve o estado anterior do que não mudou depois) |
 | `internal/store/backup_test.go` | Filtro por bucket, cópia mais nova e ordem da lista, transação desfeita quando o registro das mudanças falha, desfazer que respeita mudanças posteriores e chave gravada duas vezes |
+| `internal/store/records_test.go` | `PutIfAbsent` não sobrescreve o que já está na chave |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
 | `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ; User-Agent próprio em todos os pedidos, levado pelas páginas (`Page.Headers`) ao gateway e ao CBZ |
 | `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in; descoberta e download atrás de uma borda que imita o desafio anti-bot do MangaDex |

@@ -172,6 +172,8 @@ export type BackupSummary = {
   library: number;
   history: number;
   manga: number;
+  /** Episodes watched and chapters read in the activity log, one per day. */
+  activity: number;
   skipped: number;
 };
 /** Entries of one list a restore added, replaced with the backup's newer copy, or kept because the copy here was as new or newer. */
@@ -182,6 +184,8 @@ export type RestoreSummary = {
   library: RestoreCount;
   history: RestoreCount;
   manga: RestoreCount;
+  /** Activity log: episodes watched and chapters read, one per day. */
+  activity: RestoreCount;
   /** Entries this version does not restore. */
   ignored: number;
   preferences: "applied" | "unchanged" | "ignored";

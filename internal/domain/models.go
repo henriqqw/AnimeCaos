@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
 type Anime struct {
 	ID            string                `json:"id"`
@@ -177,11 +180,12 @@ type LocalFile struct {
 // of each list went into it. Skipped counts entries that could not be read and
 // stayed out.
 type BackupSummary struct {
-	Path    string `json:"path"`
-	Library int    `json:"library"`
-	History int    `json:"history"`
-	Manga   int    `json:"manga"`
-	Skipped int    `json:"skipped"`
+	Path     string `json:"path"`
+	Library  int    `json:"library"`
+	History  int    `json:"history"`
+	Manga    int    `json:"manga"`
+	Activity int    `json:"activity"`
+	Skipped  int    `json:"skipped"`
 }
 
 // RestoreCount says how many entries of a list a restore added, replaced with
@@ -202,6 +206,7 @@ type RestoreSummary struct {
 	Library     RestoreCount `json:"library"`
 	History     RestoreCount `json:"history"`
 	Manga       RestoreCount `json:"manga"`
+	Activity    RestoreCount `json:"activity"`
 	Ignored     int          `json:"ignored"`
 	Preferences string       `json:"preferences"`
 	Settings    Settings     `json:"settings"`
@@ -221,4 +226,37 @@ type UndoSummary struct {
 type LastRestore struct {
 	Undoable   bool   `json:"undoable"`
 	RestoredAt string `json:"restoredAt"`
+}
+
+// ActivityEntry is one line of the activity log: an episode watched to the end
+// or to 80% of its duration, or a manga chapter read to its last page. The log
+// keeps one entry per episode or chapter per day. Day is the local date it
+// happened on (YYYY-MM-DD) and At the Unix time of the first time that day.
+// Work is the anime's Key() or the MangaDex manga ID. Seconds is the episode's
+// duration, when the player knew it.
+type ActivityEntry struct {
+	Kind      string  `json:"kind"` // "anime" or "manga"
+	Day       string  `json:"day"`
+	At        int64   `json:"at"`
+	Work      string  `json:"work"`
+	Title     string  `json:"title"`
+	Cover     string  `json:"cover,omitempty"`
+	AniListID int     `json:"anilistId,omitempty"`
+	MALID     int     `json:"malId,omitempty"`
+	Season    int     `json:"season,omitempty"`
+	Episode   float64 `json:"episode,omitempty"`
+	Seconds   int     `json:"seconds,omitempty"`
+	Chapter   string  `json:"chapter,omitempty"` // MangaDex chapter ID
+	Number    string  `json:"number,omitempty"`  // chapter number, as MangaDex gives it
+	Language  string  `json:"language,omitempty"`
+	Pages     int     `json:"pages,omitempty"`
+}
+
+// Key names the entry in the log by its episode (season and number) or its
+// chapter, and its day.
+func (e ActivityEntry) Key() string {
+	if e.Kind == "manga" {
+		return "manga|" + e.Work + "|" + e.Chapter + "|" + e.Day
+	}
+	return "anime|" + e.Work + "|" + strconv.Itoa(e.Season) + "|" + strconv.FormatFloat(e.Episode, 'f', -1, 64) + "|" + e.Day
 }

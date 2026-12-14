@@ -1159,7 +1159,7 @@ describe("backup e restauração", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   };
   it("exporta pelo diálogo do sistema e diz o que o arquivo leva", async () => {
-    desktopMock.ExportBackup.mockResolvedValueOnce(null).mockResolvedValueOnce({ path: "D:\\Backups\\animecaos.json", library: 3, history: 40, manga: 1, skipped: 0 });
+    desktopMock.ExportBackup.mockResolvedValueOnce(null).mockResolvedValueOnce({ path: "D:\\Backups\\animecaos.json", library: 3, history: 40, manga: 1, activity: 120, skipped: 0 });
     await openSettings();
     const exportButton = screen.getByRole("button", { name: "Exportar backup" }) as HTMLButtonElement;
     fireEvent.click(exportButton);
@@ -1167,7 +1167,7 @@ describe("backup e restauração", () => {
     await waitFor(() => expect(exportButton.disabled).toBe(false));
     expect(screen.queryByText(/Backup salvo/)).toBeNull();
     fireEvent.click(exportButton);
-    expect(await screen.findByText("Backup salvo em D:\\Backups\\animecaos.json, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura e as preferências.")).toBeTruthy();
+    expect(await screen.findByText("Backup salvo em D:\\Backups\\animecaos.json, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura, 120 episódios e capítulos concluídos e as preferências.")).toBeTruthy();
   });
   it("restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer", async () => {
     const restored = { ...settings, theme: "dark" as const, audio: "dublado" };
@@ -1176,6 +1176,7 @@ describe("backup e restauração", () => {
       library: { added: 2, updated: 0, kept: 1 },
       history: { added: 5, updated: 1, kept: 3 },
       manga: { added: 0, updated: 0, kept: 0 },
+      activity: { added: 15, updated: 0, kept: 2 },
       ignored: 0,
       preferences: "applied",
       settings: restored,
@@ -1189,7 +1190,7 @@ describe("backup e restauração", () => {
     // A theme change still waiting to be saved holds the settings from before the restore.
     fireEvent.click(screen.getByRole("button", { name: "Claro" }));
     fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
-    expect(await screen.findByText("Backup de 10/12/2026 restaurado. Novos: 2 animes da Minha Lista e 5 entradas do histórico. Atualizados pelo backup: 1 entrada do histórico. Já em dia: 4 itens. Preferências aplicadas.")).toBeTruthy();
+    expect(await screen.findByText("Backup de 10/12/2026 restaurado. Novos: 2 animes da Minha Lista, 5 entradas do histórico e 15 episódios e capítulos concluídos. Atualizados pelo backup: 1 entrada do histórico. Já em dia: 6 itens. Preferências aplicadas.")).toBeTruthy();
     expect(app.getAttribute("data-theme")).toBe("dark");
     expect(localStorage.getItem("animecaos-theme")).toBe("dark");
     expect((screen.getByLabelText("Áudio preferido") as HTMLSelectElement).value).toBe("dublado");

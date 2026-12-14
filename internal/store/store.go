@@ -90,6 +90,21 @@ func (s *Store) Put(bucket, key string, v any) error {
 	_, e = s.sql().Exec(`INSERT INTO records VALUES(?,?,?,?) ON CONFLICT(bucket,key) DO UPDATE SET value=excluded.value,updated=excluded.updated`, bucket, key, b, time.Now().Unix())
 	return e
 }
+
+// PutIfAbsent writes v under bucket and key only when nothing is there yet,
+// and reports whether it wrote.
+func (s *Store) PutIfAbsent(bucket, key string, v any) (bool, error) {
+	b, e := json.Marshal(v)
+	if e != nil {
+		return false, e
+	}
+	result, e := s.sql().Exec(`INSERT INTO records VALUES(?,?,?,?) ON CONFLICT(bucket,key) DO NOTHING`, bucket, key, b, time.Now().Unix())
+	if e != nil {
+		return false, e
+	}
+	n, e := result.RowsAffected()
+	return n == 1, e
+}
 func (s *Store) Get(bucket, key string, v any) error {
 	var b []byte
 	e := s.sql().QueryRow(`SELECT value FROM records WHERE bucket=? AND key=?`, bucket, key).Scan(&b)

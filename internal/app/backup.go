@@ -18,8 +18,8 @@ import (
 	"github.com/henriqqw/animecaos/internal/update"
 )
 
-// A backup file carries Minha Lista, the anime and manga history and the
-// preferences, so they can move to another install. docs/specs/backup.md
+// A backup file carries Minha Lista, the anime and manga history, the activity
+// log and the preferences, so they can move to another install. docs/specs/backup.md
 // describes the format and the rules of restore and undo.
 const (
 	backupFormat   = "animecaos-backup"
@@ -55,6 +55,9 @@ var backupBuckets = map[string]func(key string, value json.RawMessage) (json.Raw
 	},
 	"manga_history": func(key string, value json.RawMessage) (json.RawMessage, error) {
 		return cleanRecord(key, value, func(p *domain.MangaProgress) (string, error) { return p.Manga.ID, nil })
+	},
+	activityBucket: func(key string, value json.RawMessage) (json.RawMessage, error) {
+		return cleanRecord(key, value, checkActivity)
 	},
 }
 
@@ -205,6 +208,8 @@ func ExportBackup(s *Service, path string) (domain.BackupSummary, error) {
 			summary.History++
 		case "manga_history":
 			summary.Manga++
+		case activityBucket:
+			summary.Activity++
 		}
 	}
 	prefs, err := json.Marshal(preferencesOf(s.Settings()))
@@ -289,6 +294,7 @@ func RestoreBackup(s *Service, path string) (domain.RestoreSummary, error) {
 	summary.Library = domain.RestoreCount(counts["watchlist"])
 	summary.History = domain.RestoreCount(counts["history"])
 	summary.Manga = domain.RestoreCount(counts["manga_history"])
+	summary.Activity = domain.RestoreCount(counts[activityBucket])
 	summary.Settings = s.Settings()
 	return summary, nil
 }

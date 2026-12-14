@@ -103,9 +103,15 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - O aplicativo mantém os créditos ao MangaDex e ao grupo de tradução quando fornecido. A política do MangaDex exige atender pedidos de remoção dos grupos e proíbe monetizar o cliente por anúncios/serviços pagos.
 - Download individual/em lote é registrado na mesma fila de atividade. Cada imagem tenta qualidade original e alternativa data-saver; capítulos incompletos não são publicados. Leitura offline usa páginas do CBZ sem pedir lista de páginas à API.
 
+## Registro de episódios e capítulos
+
+- Cada episódio assistido até o fim (fim natural ou 80% da duração, a mesma regra da sincronização com AniList e MyAnimeList) e cada capítulo lido até a última página entram num registro, com a data e a duração do episódio. O registro guarda um item por episódio ou capítulo por dia: retomar o fim de um episódio no mesmo dia não conta duas vezes, e rever em outro dia conta.
+- Episódios baixados entram com a identidade do anime enquanto o download está na lista. Arquivos locais sem anime e a leitura offline de CBZ ficam de fora.
+- Ainda não há tela: o registro é a base das estatísticas. Regras em [specs/activity-log.md](specs/activity-log.md).
+
 ## Backup e restauração
 
-- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências. Contas conectadas, a fila e os arquivos baixados, a pasta de downloads, o player, a janela, o cache e as entradas do histórico de arquivos locais sem anime ficam de fora.
+- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás, os episódios e capítulos concluídos e as preferências. Contas conectadas, a fila e os arquivos baixados, a pasta de downloads, o player, a janela, o cache e as entradas do histórico de arquivos locais sem anime ficam de fora.
 - O arquivo é escolhido no diálogo nativo do sistema, tanto para salvar quanto para restaurar; a interface não informa caminhos ao backend.
 - Restaurar junta o backup ao que já está aqui. Uma entrada que só existe no backup é adicionada; quando ela existe nos dois lados, fica a mais nova (o progresso mais recente no histórico de animes e mangás, a data de inclusão na Minha Lista) e, no empate, a daqui. Nada é apagado. As entradas mantêm a data do backup, então "Continuar assistindo" mantém a ordem.
 - As preferências do backup substituem as daqui, menos o player, a pasta de downloads e a janela. Preferências inválidas para esta versão são ignoradas inteiras e o resumo avisa.

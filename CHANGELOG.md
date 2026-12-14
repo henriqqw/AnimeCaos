@@ -1,5 +1,12 @@
 # Changelog
 
+## Registro de episódios e capítulos (14/12/2026)
+
+- O app passa a guardar cada episódio assistido até o fim (fim natural ou 80% da duração, a regra da sincronização com AniList e MyAnimeList) e cada capítulo lido até a última página, um item por episódio ou capítulo por dia, com a data e a duração. Ainda não há tela: o registro é a base das estatísticas. Regras em `docs/specs/activity-log.md` (PR #48).
+- O backup leva o registro, e os resumos de exportação e restauração contam os "episódios e capítulos concluídos".
+- Os testes do pacote `app` passam a usar um cofre de credenciais vazio. Na primeira execução, um teste novo disparou a sincronização com as contas conectadas no cofre do Windows; ela falhou antes de qualquer requisição (`docs/CODE_REVIEW.md`).
+- **Ainda não lançado:** entra na versão seguinte à v3.2.0.
+
 ## Backup e restauração (14/12/2026)
 
 - Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, e restaura esse arquivo em outra instalação. Contas conectadas, downloads, a pasta de downloads, o player e a janela ficam de fora.

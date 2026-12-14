@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/app"
+	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/platform"
 	"github.com/henriqqw/animecaos/internal/update"
 	"github.com/wailsapp/wails/v2"
@@ -28,7 +29,10 @@ var assets embed.FS
 //go:embed assets/icons/icon.ico
 var trayIcon []byte
 
-type Desktop struct{ ctx context.Context }
+type Desktop struct {
+	ctx     context.Context
+	service *app.Service
+}
 
 var quitRequested atomic.Bool
 var restartRequested atomic.Bool
@@ -181,6 +185,38 @@ func (d *Desktop) ChooseDirectory() (string, error) {
 func (d *Desktop) ChoosePlayer() (string, error) {
 	return wr.OpenFileDialog(d.ctx, wr.OpenDialogOptions{Title: "Executável do player"})
 }
+
+var backupFilter = []wr.FileFilter{{DisplayName: "Backup do AnimeCaos (*.json)", Pattern: "*.json"}}
+
+// ExportBackup asks where to save a backup and writes it there. The path never
+// comes from the interface: it is the one picked in the dialog. Cancelling the
+// dialog returns nil.
+func (d *Desktop) ExportBackup() (*domain.BackupSummary, error) {
+	path, err := wr.SaveFileDialog(d.ctx, wr.SaveDialogOptions{Title: "Salvar backup do AnimeCaos", DefaultFilename: "animecaos-backup-" + time.Now().Format("2006-01-02") + ".json", Filters: backupFilter})
+	if err != nil || path == "" {
+		return nil, err
+	}
+	summary, err := app.ExportBackup(d.service, path)
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
+// RestoreBackup asks for a backup file and merges it into this install.
+// Cancelling the dialog returns nil.
+func (d *Desktop) RestoreBackup() (*domain.RestoreSummary, error) {
+	path, err := wr.OpenFileDialog(d.ctx, wr.OpenDialogOptions{Title: "Restaurar backup do AnimeCaos", Filters: backupFilter})
+	if err != nil || path == "" {
+		return nil, err
+	}
+	summary, err := app.RestoreBackup(d.service, path)
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
 func (d *Desktop) OpenLink(url string) error { wr.BrowserOpenURL(d.ctx, url); return nil }
 func (d *Desktop) StartupSplashToken() uint64 {
 	startupTopmostMu.Lock()
@@ -252,6 +288,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, e)
 		return
 	}
+	desktop.service = service
 	defer func() {
 		service.Close()
 		if restartRequested.Load() {

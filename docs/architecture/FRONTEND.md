@@ -2,7 +2,7 @@
 
 ## Como a interface conversa com Go
 
-`frontend/src/main.tsx` monta o React. `api.ts` é um proxy tipado sobre `window.go.app.Service`; fora do runtime Wails, as chamadas rejeitam com uma mensagem que explica que a interface precisa ser aberta pelo aplicativo. O objeto `window.go.main.Desktop` expõe diálogos nativos, `RestartApp` (o mesmo reinício da bandeja), um token de geração da splash e `StartupSplashFinished`, que remove o estado always-on-top depois do fade da splash sem aceitar uma resposta atrasada de uma geração anterior. `EventsOn` é encapsulado por `on` para assinar eventos Wails e obter função de limpeza.
+`frontend/src/main.tsx` monta o React. `api.ts` é um proxy tipado sobre `window.go.app.Service`; fora do runtime Wails, as chamadas rejeitam com uma mensagem que explica que a interface precisa ser aberta pelo aplicativo. O objeto `window.go.main.Desktop` expõe diálogos nativos (os de backup gravam e leem o arquivo em Go, sem passar o caminho pela interface), `RestartApp` (o mesmo reinício da bandeja), um token de geração da splash e `StartupSplashFinished`, que remove o estado always-on-top depois do fade da splash sem aceitar uma resposta atrasada de uma geração anterior. `EventsOn` é encapsulado por `on` para assinar eventos Wails e obter função de limpeza.
 
 Não há roteador de URL no frontend. `App.tsx` mantém o estado `Route` e o histórico de navegação local, incluindo objetos selecionados. O botão Voltar e o botão lateral do mouse retornam pelo histórico interno.
 
@@ -20,12 +20,12 @@ Não há roteador de URL no frontend. `App.tsx` mantém o estado `Route` e o his
 | `chapters` | Capítulos do mangá | Detalhe, idioma, ordem, seleção, leitura e download em lote | `Chapters`, `ChaptersLanguage`, `DownloadManga` |
 | `reader` | Leitor | Rolagem contínua ou página única, página/capítulo anterior e seguinte, recuperação de falha e progresso persistente | `Pages`, `OfflinePages`, `ChaptersLanguage`, `SaveMangaProgress`, `SetReading` |
 | `accounts` | Contas | Conexão/desconexão Discord, AniList e MyAnimeList, status do perfil e estatísticas com ícones locais | `Accounts`, `Login`, `RefreshAccount`, `Logout` |
-| `settings` | Configurações | Seções abertas com índice contextual, switches acessíveis, resumo das contas e salvamento automático | `SaveSettings`, diálogos nativos, cache e atualização |
+| `settings` | Configurações | Seções abertas com índice contextual, switches acessíveis, resumo das contas, backup e salvamento automático | `SaveSettings`, diálogos nativos, `Desktop.ExportBackup`, `Desktop.RestoreBackup`, `LastRestore`, `UndoRestore`, cache e atualização |
 | `logs` | Diagnóstico | Dependências e logs técnicos | `Diagnose`, estado de logs recebido pela UI |
 
 Quando a AniList está indisponível, a Home pode receber as prateleiras do catálogo público do MyAnimeList. O aviso usa o mesmo visual do alerta de erro 403, com a chibi `unexpectedError` e a barra de destaque, mas mantém `role="status"` por informar um fallback já disponível; os cards continuam levando à busca local por título.
 
-Contas e Diagnóstico não aparecem como item primário da navegação; Configurações resume o estado das integrações e abre a rota Contas para gerenciá-las. O ícone de Configurações é uma engrenagem. Configurações é uma coluna contínua com índice que navega por Aparência, Reprodução, Downloads, Integrações, Manutenção e Feedback. Os grupos mantêm controles relacionados em duas colunas quando há largura suficiente e empilham em janelas compactas. O índice indica a seção visível durante a rolagem; links quebram linha sem cortar rótulos. Rotas são estado interno, não caminhos HTTP.
+Contas e Diagnóstico não aparecem como item primário da navegação; Configurações resume o estado das integrações e abre a rota Contas para gerenciá-las. O ícone de Configurações é uma engrenagem. Configurações é uma coluna contínua com índice que navega por Aparência, Reprodução, Downloads, Integrações, Backup, Manutenção e Feedback. Os grupos mantêm controles relacionados em duas colunas quando há largura suficiente e empilham em janelas compactas. O índice indica a seção visível durante a rolagem; links quebram linha sem cortar rótulos. Rotas são estado interno, não caminhos HTTP.
 
 ## Componentes definidos hoje
 
@@ -48,6 +48,8 @@ A última seção de Configurações é “Found a bug?” e apresenta uma varia
 Gaveta e tela Downloads usam o mesmo componente `Queue`. `orderDownloads` põe os ativos primeiro, na ordem da fila, e os finalizados do mais recente para o mais antigo; `downloadError` troca log do FFmpeg e erros de rede por uma frase curta e guarda o original em "Detalhes". O percentual do card é truncado. Cada troca de rota volta o `<main>` ao topo.
 
 Na tela Downloads, os comandos “Abrir pasta de downloads” e “Atualizar biblioteca” aparecem apenas como ícones. `aria-label` e `title` mantêm o nome das ações disponível para tecnologia assistiva e tooltip.
+
+A seção Backup tem "Exportar backup", "Restaurar backup" e, quando `LastRestore` diz que há o que desfazer, "Desfazer restauração". O resultado aparece junto aos botões, e uma nota diz o que o arquivo leva e como a junção funciona. Depois de restaurar ou desfazer, `App` aplica as configurações devolvidas pelo backend, descarta a alteração de preferência que ainda esperava o salvamento automático (ela guardava os valores de antes) e recarrega a Minha Lista; Histórico e Mangás buscam os dados ao abrir. Regras em [specs/backup.md](../specs/backup.md).
 
 Configurações mostra um resumo compacto do estado Discord, AniList e MyAnimeList e o botão “Gerenciar contas” abre a rota Contas, onde login, atualização e desconexão são realizados. O navegador do sistema conduz OAuth; falhas e cancelamento aparecem junto às contas. Rich Presence, autoplay e fechamento automático usam switches acessíveis com estado anunciado; Rich Presence também identifica Discord pelo ícone. A cada troca de rota, `App` informa a seção ao Rich Presence (`SetSection`); o leitor informa a página na tela (`SetReading`), e a rota de leitura offline leva o `LocalFile` aberto para dar título e capa à presença. O progresso só é enviado ao AniList/MAL ao fim natural do episódio ou depois de 80% da duração conhecida; os serviços precisam ter IDs canônicos para o título. Configurações explica essa regra e não tenta autenticar em intervalos de polling.
 

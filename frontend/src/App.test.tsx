@@ -14,9 +14,9 @@ import App from "./App";
 import WhatsNewDialog from "./WhatsNewDialog";
 import type { WhatsNewRelease } from "./whatsNew";
 import { api } from "./api";
-import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
+import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account, RestoreSummary } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
-const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn() }));
+const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn(), ExportBackup: vi.fn(), RestoreBackup: vi.fn() }));
 vi.mock("./api", () => ({
   api: {
     Initial: vi.fn(),
@@ -57,6 +57,8 @@ vi.mock("./api", () => ({
     Resume: vi.fn(),
     SaveSettings: vi.fn(),
     ClearCache: vi.fn(),
+    LastRestore: vi.fn(),
+    UndoRestore: vi.fn(),
     StartupUpdateStatus: vi.fn(),
   },
   desktop: () => desktopMock,
@@ -100,6 +102,7 @@ beforeEach(() => {
   vi.mocked(api.Resume).mockResolvedValue();
   vi.mocked(api.SaveSettings).mockResolvedValue();
   vi.mocked(api.ClearCache).mockResolvedValue();
+  vi.mocked(api.LastRestore).mockResolvedValue({ undoable: false, restoredAt: "" });
   vi.mocked(api.Accounts).mockResolvedValue([]);
   vi.mocked(api.Login).mockResolvedValue();
   vi.mocked(api.Logout).mockResolvedValue();
@@ -1147,5 +1150,63 @@ describe("novidades da versão", () => {
     const skipped = within(dialog).getByText("Versão pulada").closest("details");
     expect(skipped?.open).toBe(false);
     expect(within(dialog).queryByText("Versão já vista")).toBeNull();
+  });
+});
+
+describe("backup e restauração", () => {
+  const openSettings = async () => {
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  };
+  it("exporta pelo diálogo do sistema e diz o que o arquivo leva", async () => {
+    desktopMock.ExportBackup.mockResolvedValueOnce(null).mockResolvedValueOnce({ path: "D:\\Backups\\animecaos.json", library: 3, history: 40, manga: 1, skipped: 0 });
+    await openSettings();
+    const exportButton = screen.getByRole("button", { name: "Exportar backup" }) as HTMLButtonElement;
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(desktopMock.ExportBackup).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    expect(screen.queryByText(/Backup salvo/)).toBeNull();
+    fireEvent.click(exportButton);
+    expect(await screen.findByText("Backup salvo em D:\\Backups\\animecaos.json, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura e as preferências.")).toBeTruthy();
+  });
+  it("restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer", async () => {
+    const restored = { ...settings, theme: "dark" as const, audio: "dublado" };
+    desktopMock.RestoreBackup.mockResolvedValue({
+      createdAt: "2026-12-10T12:00:00Z",
+      library: { added: 2, updated: 0, kept: 1 },
+      history: { added: 5, updated: 1, kept: 3 },
+      manga: { added: 0, updated: 0, kept: 0 },
+      ignored: 0,
+      preferences: "applied",
+      settings: restored,
+    } satisfies RestoreSummary);
+    vi.mocked(api.LastRestore).mockResolvedValueOnce({ undoable: false, restoredAt: "" }).mockResolvedValue({ undoable: true, restoredAt: "2026-12-14T15:04:00Z" });
+    vi.mocked(api.UndoRestore).mockResolvedValue({ restored: 7, kept: 1, preferences: true, settings });
+    await openSettings();
+    const app = (await screen.findByRole("main")).closest(".app")!;
+    expect(screen.queryByRole("button", { name: "Desfazer restauração" })).toBeNull();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    // A theme change still waiting to be saved holds the settings from before the restore.
+    fireEvent.click(screen.getByRole("button", { name: "Claro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
+    expect(await screen.findByText("Backup de 10/12/2026 restaurado. Novos: 2 animes da Minha Lista e 5 entradas do histórico. Atualizados pelo backup: 1 entrada do histórico. Já em dia: 4 itens. Preferências aplicadas.")).toBeTruthy();
+    expect(app.getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("animecaos-theme")).toBe("dark");
+    expect((screen.getByLabelText("Áudio preferido") as HTMLSelectElement).value).toBe("dublado");
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls + 1);
+    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 400)));
+    expect(api.SaveSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desfazer restauração" }));
+    expect(await screen.findByText("Restauração desfeita. 7 itens voltaram ao que eram antes. 1 item mudou depois da restauração e ficou como está. As preferências que vieram do backup voltaram ao que eram.")).toBeTruthy();
+    expect(app.getAttribute("data-theme")).toBe("system");
+    expect(screen.queryByRole("button", { name: "Desfazer restauração" })).toBeNull();
+    expect(api.SaveSettings).not.toHaveBeenCalled();
+  });
+  it("diz por que um arquivo não foi restaurado", async () => {
+    desktopMock.RestoreBackup.mockRejectedValue("este arquivo não é um backup do AnimeCaos");
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
+    expect((await screen.findByText("este arquivo não é um backup do AnimeCaos")).getAttribute("role")).toBe("alert");
   });
 });

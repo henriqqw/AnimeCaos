@@ -22,6 +22,10 @@ import {
   type PlayerEvent,
   type ReadingActivity,
   type Update,
+  type BackupSummary,
+  type RestoreSummary,
+  type UndoSummary,
+  type LastRestore,
 } from "./types";
 
 type Route = {
@@ -523,6 +527,19 @@ export default function App() {
     setHeaderQuery(route.name === "search" || route.name === "manga" ? route.query || route.anime?.title || "" : "");
   }, [route.name, route.query, route.anime?.id]);
   const refreshLibrary = () => api.Library().then(setLibrary).catch(report);
+  // A restore, or its undo, changed the settings and Minha Lista in the
+  // backend. An edit still waiting to be saved holds the settings from before
+  // and would write them back over the restore, so it is dropped.
+  const applyRestoredData = (next: Settings) => {
+    if (settingsSaveTimer.current) window.clearTimeout(settingsSaveTimer.current);
+    settingsSaveTimer.current = null;
+    pendingSettingsRef.current = null;
+    settingsRef.current = next;
+    setSettings(next);
+    setSettingsSaveState("idle");
+    localStorage.setItem("animecaos-theme", next.theme || "system");
+    refreshLibrary();
+  };
   const favorite = async (a: Anime) => {
     const enabled = !library.some((v) => key(v) === key(a));
     await api.Favorite(a, enabled);
@@ -852,6 +869,7 @@ export default function App() {
               navigate={(name) => navigate({ name })}
               openWhatsNew={hasWhatsNew ? openWhatsNew : undefined}
               onChange={updateSettings}
+              onRestored={applyRestoredData}
               saveState={settingsSaveState}
               retrySave={retrySettingsSave}
               report={report}
@@ -2818,9 +2836,49 @@ function SettingsSwitch({
   </label>;
 }
 
+const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const listPt = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
+const backupItems = (library: number, history: number, manga: number) => [
+  library ? countOf(library, "anime da Minha Lista", "animes da Minha Lista") : "",
+  history ? countOf(history, "entrada do histórico", "entradas do histórico") : "",
+  manga ? countOf(manga, "mangá em leitura", "mangás em leitura") : "",
+].filter(Boolean);
+const backupDate = (value: string, withTime = false) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" });
+};
+function exportedMessage(r: BackupSummary) {
+  const text = `Backup salvo em ${r.path}, com ${listPt([...backupItems(r.library, r.history, r.manga), "as preferências"])}.`;
+  return r.skipped ? `${text} ${countOf(r.skipped, "item ilegível ficou", "itens ilegíveis ficaram")} de fora.` : text;
+}
+function restoredMessage(r: RestoreSummary) {
+  const added = listPt(backupItems(r.library.added, r.history.added, r.manga.added));
+  const updated = listPt(backupItems(r.library.updated, r.history.updated, r.manga.updated));
+  const kept = r.library.kept + r.history.kept + r.manga.kept;
+  const date = backupDate(r.createdAt);
+  const from = date ? `Backup de ${date}` : "Backup";
+  const changed = Boolean(added || updated) || r.preferences === "applied";
+  const parts = [changed ? `${from} restaurado.` : `${from} lido: nada mudou.`];
+  if (added) parts.push(`Novos: ${added}.`);
+  if (updated) parts.push(`Atualizados pelo backup: ${updated}.`);
+  if (kept) parts.push(`Já em dia: ${countOf(kept, "item", "itens")}.`);
+  if (r.preferences === "applied") parts.push("Preferências aplicadas.");
+  if (r.preferences === "ignored") parts.push("As preferências do backup não valem nesta versão e ficaram como estavam.");
+  if (r.ignored) parts.push(`Ficaram de fora ${countOf(r.ignored, "item", "itens")} que esta versão não restaura.`);
+  return parts.join(" ");
+}
+function undoneMessage(r: UndoSummary) {
+  const parts = ["Restauração desfeita."];
+  if (r.restored) parts.push(r.restored === 1 ? "1 item voltou ao que era antes." : `${r.restored} itens voltaram ao que eram antes.`);
+  if (r.kept) parts.push(r.kept === 1 ? "1 item mudou depois da restauração e ficou como está." : `${r.kept} itens mudaram depois da restauração e ficaram como estão.`);
+  if (r.preferences) parts.push("As preferências que vieram do backup voltaram ao que eram.");
+  return parts.join(" ");
+}
 function SettingsView({
   settings,
   onChange,
+  onRestored,
   saveState,
   retrySave,
   report,
@@ -2829,6 +2887,8 @@ function SettingsView({
 }: {
   settings: Settings;
   onChange: (s: Partial<Settings>, immediate?: boolean) => void;
+  /** A restore or its undo changed the settings and lists in the backend. */
+  onRestored: (s: Settings) => void;
   saveState: "idle" | "saving" | "saved" | "error";
   retrySave: () => void;
   report: (e: unknown) => void;
@@ -2842,15 +2902,22 @@ function SettingsView({
     [toolError, setToolError] = useState(false),
     [checkingUpdate, setCheckingUpdate] = useState(false),
     [downloadsDraft, setDownloadsDraft] = useState(v.downloadsDir),
-    [activeSection, setActiveSection] = useState("settings-appearance");
+    [activeSection, setActiveSection] = useState("settings-appearance"),
+    [backupStatus, setBackupStatus] = useState(""),
+    [backupError, setBackupError] = useState(false),
+    [backupBusy, setBackupBusy] = useState(false),
+    [lastRestore, setLastRestore] = useState<LastRestore>({ undoable: false, restoredAt: "" });
   const patch = (x: Partial<Settings>) => onChange(x);
   useEffect(() => setDownloadsDraft(v.downloadsDir), [v.downloadsDir]);
+  useEffect(() => {
+    api.LastRestore().then(setLastRestore).catch(() => {});
+  }, []);
   useEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
     const updateActive = () => {
       const threshold = main.getBoundingClientRect().top + 150;
-      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-maintenance", "settings-feedback"];
+      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-backup", "settings-maintenance", "settings-feedback"];
       let current = sections[0];
       for (const id of sections) {
         const element = document.getElementById(id);
@@ -2864,7 +2931,7 @@ function SettingsView({
     return () => { main.removeEventListener("scroll", updateActive); window.removeEventListener("resize", updateActive); };
   }, []);
   const sectionLinks = [
-    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
+    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-backup", "Backup"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
   ] as const;
   const scrollToSection = (id: string) => {
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -2877,6 +2944,38 @@ function SettingsView({
     try { await action(); setToolStatus(success); }
     catch (error) { setToolError(true); setToolStatus(userMessage(message(error))); }
   };
+  // The action returns the status to show, or null when the user cancelled the file dialog.
+  const runBackup = async (action: () => Promise<string | null>) => {
+    setBackupBusy(true);
+    setBackupStatus("");
+    setBackupError(false);
+    try {
+      const status = await action();
+      if (status) setBackupStatus(status);
+    } catch (error) {
+      setBackupError(true);
+      setBackupStatus(userMessage(message(error)));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+  const exportBackup = () => runBackup(async () => {
+    const result = await desktop().ExportBackup();
+    return result && exportedMessage(result);
+  });
+  const restoreBackup = () => runBackup(async () => {
+    const result = await desktop().RestoreBackup();
+    if (!result) return null;
+    onRestored(result.settings);
+    api.LastRestore().then(setLastRestore).catch(() => {});
+    return restoredMessage(result);
+  });
+  const undoRestore = () => runBackup(async () => {
+    const result = await api.UndoRestore();
+    onRestored(result.settings);
+    setLastRestore({ undoable: false, restoredAt: "" });
+    return undoneMessage(result);
+  });
   return (
     <div className="settings-page">
       <div className="settings-intro">
@@ -2973,6 +3072,22 @@ function SettingsView({
           <div className="settings-fields">
             <SettingsSwitch label="Discord Rich Presence" description="Mostre no Discord o que você assiste, lê ou explora no AnimeCaos." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
             <SettingsAccountSummary navigate={navigate} />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection id="settings-backup" icon="folder" title="Backup" description="Leve sua lista, seu histórico e suas preferências para outro computador.">
+          <div className="settings-backup">
+            <div className="settings-tools">
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void exportBackup()}>Exportar backup</button>
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void restoreBackup()}>Restaurar backup</button>
+              {lastRestore.undoable && <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void undoRestore()}>Desfazer restauração</button>}
+            </div>
+            {backupStatus && <p className={`settings-tool-status${backupError ? " is-error" : ""}`} role={backupError ? "alert" : "status"}>{backupStatus}</p>}
+            <p className="settings-backup-note">
+              O arquivo leva Minha Lista, o histórico de animes e mangás e as preferências. Contas conectadas, arquivos baixados, a pasta de downloads e o player ficam de fora.
+              {" "}Restaurar junta o backup ao que já está aqui: nada é apagado e, quando um item existe nos dois lados, fica o mais recente.
+              {lastRestore.undoable && ` A restauração de ${backupDate(lastRestore.restoredAt, true) || "antes"} pode ser desfeita; o que você mudou depois dela fica como está.`}
+            </p>
           </div>
         </SettingsSection>
 

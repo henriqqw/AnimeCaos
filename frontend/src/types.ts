@@ -166,4 +166,34 @@ export type Update = {
   available: boolean;
   managed: boolean;
 };
+/** What Desktop.ExportBackup wrote. `skipped` counts entries that could not be read and stayed out. */
+export type BackupSummary = {
+  path: string;
+  library: number;
+  history: number;
+  manga: number;
+  skipped: number;
+};
+/** Entries of one list a restore added, replaced with the backup's newer copy, or kept because the copy here was as new or newer. */
+export type RestoreCount = { added: number; updated: number; kept: number };
+export type RestoreSummary = {
+  /** When the backup was made (RFC 3339); "" when the file does not say. */
+  createdAt: string;
+  library: RestoreCount;
+  history: RestoreCount;
+  manga: RestoreCount;
+  /** Entries this version does not restore. */
+  ignored: number;
+  preferences: "applied" | "unchanged" | "ignored";
+  /** Settings in force after the restore. */
+  settings: Settings;
+};
+export type UndoSummary = {
+  restored: number;
+  /** Entries left as they are because they changed after the restore. */
+  kept: number;
+  preferences: boolean;
+  settings: Settings;
+};
+export type LastRestore = { undoable: boolean; restoredAt: string };
 export const key = (a: Anime) => a.provider + ":" + a.id;

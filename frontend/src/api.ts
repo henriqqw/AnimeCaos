@@ -14,6 +14,10 @@ import type {
   MangaDiscovery,
   ReadingActivity,
   Update,
+  BackupSummary,
+  RestoreSummary,
+  UndoSummary,
+  LastRestore,
 } from "./types";
 export interface API {
   Image(source: string): Promise<string>;
@@ -88,6 +92,10 @@ export interface API {
   RefreshAccount(id: string, provider: string): Promise<Account>;
   SaveSettings(v: Settings): Promise<void>;
   ClearCache(): Promise<void>;
+  /** Whether the last restore can still be undone. Export and restore are Desktop methods: they open the file dialog. */
+  LastRestore(): Promise<LastRestore>;
+  /** Puts back what the last restore changed, except what changed again after it. */
+  UndoRestore(): Promise<UndoSummary>;
   CheckUpdate(id: string): Promise<Update>;
   DownloadUpdate(id: string, info: Update): Promise<string>;
   StartupUpdateStatus(): Promise<StartupUpdateStatus>;
@@ -112,6 +120,10 @@ declare global {
         Desktop: {
           ChooseDirectory(): Promise<string>;
           ChoosePlayer(): Promise<string>;
+          /** Opens the save dialog and writes the backup there; null when the dialog is cancelled. */
+          ExportBackup(): Promise<BackupSummary | null>;
+          /** Opens the open dialog and merges the chosen backup; null when the dialog is cancelled. */
+          RestoreBackup(): Promise<RestoreSummary | null>;
           OpenLink(url: string): Promise<void>;
           StartupSplashToken(): Promise<number>;
           StartupSplashFinished(token: number): Promise<void>;

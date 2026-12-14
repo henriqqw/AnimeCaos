@@ -103,6 +103,15 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - O aplicativo mantém os créditos ao MangaDex e ao grupo de tradução quando fornecido. A política do MangaDex exige atender pedidos de remoção dos grupos e proíbe monetizar o cliente por anúncios/serviços pagos.
 - Download individual/em lote é registrado na mesma fila de atividade. Cada imagem tenta qualidade original e alternativa data-saver; capítulos incompletos não são publicados. Leitura offline usa páginas do CBZ sem pedir lista de páginas à API.
 
+## Backup e restauração
+
+- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências. Contas conectadas, a fila e os arquivos baixados, a pasta de downloads, o player, a janela, o cache e as entradas do histórico de arquivos locais sem anime ficam de fora.
+- O arquivo é escolhido no diálogo nativo do sistema, tanto para salvar quanto para restaurar; a interface não informa caminhos ao backend.
+- Restaurar junta o backup ao que já está aqui. Uma entrada que só existe no backup é adicionada; quando ela existe nos dois lados, fica a mais nova (o progresso mais recente no histórico de animes e mangás, a data de inclusão na Minha Lista) e, no empate, a daqui. Nada é apagado. As entradas mantêm a data do backup, então "Continuar assistindo" mantém a ordem.
+- As preferências do backup substituem as daqui, menos o player, a pasta de downloads e a janela. Preferências inválidas para esta versão são ignoradas inteiras e o resumo avisa.
+- Um arquivo que não é backup, de versão mais nova ou corrompido é recusado sem mudar nada. Entradas que esta versão não restaura (credenciais, buckets desconhecidos, chave que não bate com o conteúdo) ficam de fora e são contadas.
+- "Desfazer restauração" devolve o que a última restauração mudou, menos o que mudou de novo depois dela (um episódio assistido, uma preferência alterada). Só a última restauração que mudou alguma coisa pode ser desfeita. As regras completas estão na [especificação de backup e restauração](specs/backup.md).
+
 ## Interface e acessibilidade observadas
 
 - Pesquisa no cabeçalho é compartilhada; `Ctrl+K` leva o foco ao campo.
@@ -110,7 +119,7 @@ Estas regras descrevem o comportamento implementado. Para a hierarquia visual e 
 - Prévia de anime é montada fora do carrossel para não ser cortada por overflow; no layout compacto fica oculta, pois depende de hover.
 - Capas podem falhar sem bloquear cards; mantém-se placeholder.
 - Tema aceita `system`, `light`, `dark`; escala de UI é validada entre 1 e 1,5.
-- Configurações apresenta Aparência, Reprodução, Downloads, Integrações, Manutenção e Feedback em seções abertas numa coluna. Um índice navegável acompanha a seção visível; controles relacionados usam duas colunas quando cabe e empilham em larguras menores. Tema, escala, player, autoplay, downloads e Discord Rich Presence atualizam o estado da interface imediatamente. O ícone de navegação da tela é uma engrenagem.
+- Configurações apresenta Aparência, Reprodução, Downloads, Integrações, Backup, Manutenção e Feedback em seções abertas numa coluna. Um índice navegável acompanha a seção visível; controles relacionados usam duas colunas quando cabe e empilham em larguras menores. Tema, escala, player, autoplay, downloads e Discord Rich Presence atualizam o estado da interface imediatamente. O ícone de navegação da tela é uma engrenagem.
 - Uma fila central com debounce de 350 ms serializa `SaveSettings` e mantém apenas o snapshot mais recente pendente. Se uma gravação falhar, a escolha visual é preservada e há ação para tentar novamente. Limpeza de cache e operações de atualização têm feedback próprio e não passam pelo autosave.
 - Aparência oferece opções segmentadas Sistema/Claro/Escuro; autoplay, fechamento do painel e Rich Presence usam switches com semântica `role="switch"`, foco visível e movimento reduzido respeitado. O caminho customizado só aparece para player personalizado; o atraso do fechamento só aparece se a opção estiver ativa.
 - O botão da hero continua iniciando a pesquisa pelo anime destacado; texto/ícone apresentados são “Assistir” com play.

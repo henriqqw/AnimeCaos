@@ -6,7 +6,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 
 | Caminho | Responsabilidade |
 |---|---|
-| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos, ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, nova checagem ao reabrir pela segunda instância ou pela bandeja, `Desktop.RestartApp`, single-instance e helper de atualização |
+| `main.go` | Entry point Wails, embed do frontend/ícone, janela com fundo preto para evitar flash antes da splash, prioridade em primeiro plano sincronizada com a splash, reexibição da splash na segunda instância, geometria visível, diálogos (inclusive `Desktop.ExportBackup` e `Desktop.RestoreBackup`, que levam o caminho escolhido a `app.ExportBackup` e `app.RestoreBackup`), ciclo da bandeja Windows, reinício por reload no modo dev e relançamento visível no pacote, início do auto-update em builds instaladas, nova checagem ao reabrir pela segunda instância ou pela bandeja, `Desktop.RestartApp`, single-instance e helper de atualização |
 | `build_identity_dev.go`, `build_identity_production.go` | IDs de mutex e seleção do comportamento de reinício conforme os build tags dev/produção |
 | `build_identity_dev_test.go`, `build_identity_production_test.go` | Testes dos IDs de instância e da estratégia de reinício selecionados pelos build tags |
 | `assets_budget_test.go` | Exige que todo arquivo de `frontend/public` seja referenciado pela interface, que toda referência exista e que cada imagem, o vídeo e o total caibam no orçamento (256 KiB, 3 MiB e 4 MiB), porque o `dist` vai embutido no executável |
@@ -73,7 +73,7 @@ Mapa conferido em 06/12/2026. Atualize junto com mudanças de responsabilidade, 
 | `frontend/src/whatsNew.test.ts` | Versão base dos ensaios, URL das notas e formato do conteúdo (três ou quatro destaques curtos, versões únicas) |
 | `frontend/src/Image.tsx` | Imagens com carregamento via backend e fallback; cache das 96 imagens resolvidas mais recentes e requisição compartilhada entre quem mostra a mesma imagem |
 | `frontend/src/style.css` | Temas, splash responsiva com fade-in/fade-out sincronizado entre vídeo e wordmark, barra de progresso espessa com percentual e estado de retry, componentes, layout responsivo, sidebar com atalhos sociais, carrosséis, previews, tiles monocromáticos responsivos de categorias, selo de qualidade, reações da mascote e atalhos iconográficos de links externos, descoberta de mangás e Configurações com switches, autosave e feedback; regras `:root[data-platform="linux"]` que desligam o desfoque de fundo e o brilho dos skeletons no Linux |
-| `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas); isolamento da barra do player e medição das prateleiras só quando muda o número de cards; fila de downloads (ordem, percentual, erro, tentar de novo, limpar, tooltip) e rolagem ao trocar de tela |
+| `frontend/src/App.test.tsx` | Testes DOM da interface; splash (fade, retry, falha do vídeo e WebView sem VP9), busca, CTA das capas na Home, prévia de sinopse MangaDex, leitor, integrações e configurações (autosave, debounce, serialização, retry, índice e navegação Contas); backup (exportar, cancelar o diálogo, restaurar sem salvar por cima a alteração pendente, desfazer e erro); isolamento da barra do player e medição das prateleiras só quando muda o número de cards; fila de downloads (ordem, percentual, erro, tentar de novo, limpar, tooltip) e rolagem ao trocar de tela |
 
 As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atualmente, várias telas ainda vivem no mesmo `App.tsx`.
 
@@ -94,6 +94,8 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `manga_test.go` | Leitor de mangá atrás do desafio anti-bot do MangaDex: lista de páginas pela API e página servida pelo gateway |
 | `whatsnew.go` | Estado do diálogo de novidades (`loadWhatsNew`, `WhatsNew`, `MarkWhatsNewSeen`) na chave `app_state/whats_new_seen` |
 | `whatsnew_test.go` | Instalação nova, instalação usada sem chave, versão anterior, ensaio da mesma versão, downgrade, `MarkWhatsNewSeen` e segunda abertura sem gravação |
+| `backup.go` | Backup e restauração (`docs/specs/backup.md`): `ExportBackup` e `RestoreBackup` (funções chamadas só pelo `Desktop`, fora dos bindings), `LastRestore` e `UndoRestore`; checagem de cada registro, preferências que viajam no backup, regra de qual cópia fica e registro `restore-undo.json` |
+| `backup_test.go` | Exportar e restaurar entre duas instalações, cópia mais nova, histórico comparado pelo progresso, arquivos recusados, registros deixados de fora, desfazer, registro para desfazer que não pode ser salvo e classificação de toda configuração |
 | `presence_test.go` | `SetSection` e `SetReading` levam a tela e a página ao Rich Presence; sair do leitor volta à seção |
 | `maintenance_test.go` | O que a manutenção apaga e o que preserva (inclusive o WebView2 fixo de pacotes antigos), poda por uso e marcação de uso no cache de imagens |
 
@@ -158,6 +160,8 @@ As telas e suas chamadas estão em [FRONTEND.md](architecture/FRONTEND.md). Atua
 | `internal/securestore/store.go`, `keyring.go`, `system_android.go` | Contrato `Store` e erros `ErrNotFound`/`ErrUnavailable`; `keyring.go` (build `!android`) usa Windows Credential Manager e Linux Secret Service; no Android, `System` devolve indisponível e o host injeta o cofre Keystore; `keyring_normalize_test.go` cobre a normalização de `ErrNotFound` |
 | `internal/store/migrate.go` | Importação de JSON/cache da instalação antiga |
 | `internal/store/migrate_test.go` | Idempotência, cache legado, imagens e arquivos inválidos |
+| `internal/store/backup.go` | `Records` (linhas de alguns buckets com o `updated`), `Merge` (junta registros numa transação, mantém o `updated` de cada um e entrega as mudanças antes do commit) e `Undo` (devolve o estado anterior do que não mudou depois) |
+| `internal/store/backup_test.go` | Filtro por bucket, cópia mais nova e ordem da lista, transação desfeita quando o registro das mudanças falha, desfazer que respeita mudanças posteriores e chave gravada duas vezes |
 | `internal/netx/client.go` | Cliente HTTP, JSON, streaming, erros e rate gate |
 | `internal/manga/service.go` | MangaDex: descoberta de prateleiras e tags, busca de títulos, capítulos/grupo de tradução, fontes de página validadas e CBZ; User-Agent próprio em todos os pedidos, levado pelas páginas (`Page.Headers`) ao gateway e ao CBZ |
 | `internal/manga/service_test.go` | CBZ, falha parcial, atribuição de grupo, páginas somente data-saver e live opt-in; descoberta e download atrás de uma borda que imita o desafio anti-bot do MangaDex |

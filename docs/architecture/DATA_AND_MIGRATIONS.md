@@ -10,7 +10,7 @@
 
 O store cria o diretório com permissão restrita no sistema Unix. MPV, FFmpeg e FFprobe são localizados primeiro ao lado do executável em `bin/`, depois na pasta do executável, no diretório `bin/` relativo à execução e, por fim, no `PATH`.
 
-Dentro do diretório de dados, `images/` guarda as capas baixadas, com o SHA-256 da URL como nome. O cache tem teto de 150 MB: dois minutos depois de abrir, `StartMaintenance` apaga as imagens usadas há mais tempo até 120 MB, e cada leitura do cache atualiza a data do arquivo uma vez por dia. `updates/` recebe o pacote e a cópia do helper de cada atualização, e a mesma manutenção apaga os que não servem mais.
+Dentro do diretório de dados, `images/` guarda as capas baixadas, com o SHA-256 da URL como nome. O cache tem teto de 150 MB: dois minutos depois de abrir, `StartMaintenance` apaga as imagens usadas há mais tempo até 120 MB, e cada leitura do cache atualiza a data do arquivo uma vez por dia. `updates/` recebe o pacote e a cópia do helper de cada atualização, e a mesma manutenção apaga os que não servem mais. `restore-undo.json` existe depois de uma restauração de backup que mudou alguma coisa e guarda o necessário para desfazê-la; desfazer apaga o arquivo.
 
 ## SQLite
 
@@ -44,6 +44,10 @@ O histórico antigo de reprodução offline é consolidado sob a chave canônica
 `Store.Defaults` usa tema `system`, escala 1, MPV, diretório `Downloads/AnimeCaos`, 2 downloads simultâneos, autoplay habilitado e geometria inicial 1280 × 820. Há opções de fechamento automático da fila e intervalo de 3.000 ms. `SaveSettings` valida tema (system/light/dark), escala 1–1,5, concorrência 1–5, modo de player (`mpv`, `custom`, `system`), caminho absoluto de downloads e intervalo 0–60.000 ms. Não confundir defaults de código com uma preferência já salva.
 
 O token da sidebar fica em `localStorage`; preferências de tema também são refletidas nessa camada pelo frontend. A configuração de aplicação é persistida no bucket `settings` do SQLite.
+
+## Backup e restauração
+
+O backup leva as linhas dos buckets `watchlist`, `history` e `manga_history` com o `updated` de cada uma, mais as preferências de `settings` que não dependem do computador. `Store.Records` lê essas linhas; `Store.Merge` as grava numa transação, mantendo o `updated` do backup, e entrega as mudanças (estado anterior de cada linha e o `updated` gravado) antes do commit, para que o app salve `restore-undo.json`; `Store.Undo` devolve o estado anterior das linhas que ainda têm o `updated` gravado pela restauração. A coluna `updated` passa assim a marcar também o que a restauração escreveu: qualquer gravação posterior usa o horário atual. O formato do arquivo, as regras de qual cópia fica e os limites estão em [specs/backup.md](../specs/backup.md).
 
 ## Credenciais de contas
 

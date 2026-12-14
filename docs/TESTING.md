@@ -4,6 +4,23 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Backup e restauração — 14/12/2026
+
+Mudança na branch `feat/backup-restauracao`; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/app/ -run TestRestoreComparesHistoryByProgress -count=1` com `Merge(records, nil, …)` no lugar de `newerRecord` (Windows, Go 1.27.4) | Falhou: `history count = {Added:0 Updated:0 Kept:2}`. Sem a regra do progresso, a linha regravada por uma capa recuperada segura o episódio mais antigo. |
+| O mesmo teste com `newerRecord` | Passou. |
+| Vitest "restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer" sem as linhas que descartam o salvamento pendente em `applyRestoredData` (cópia Linux, Node 26.13.1) | Falhou: `SaveSettings` foi chamado uma vez, com as preferências de antes da restauração. |
+| `go vet . ./internal/app/ ./internal/store/ ./internal/domain/` e `gofmt -d` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos depois de uma linha em branco acrescentada em `main.go`. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram; os 10 testes novos de `internal/app` e os 5 de `internal/store` estão entre eles. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, inclusive o teste do registro para desfazer que não pode ser salvo, que no Linux depende do erro de `rename` sobre uma pasta. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes (2 arquivos), 3 deles novos. |
+| Interface real com backend simulado no navegador (Vite 6.4.4 no WSL, `mock.html`) | Configurações › Backup entre Integrações e Manutenção. Exportar mostra o caminho e as contagens; restaurar troca o tema para escuro e o áudio para dublado, recarrega a Minha Lista sem chamar `SaveSettings` e mostra "Desfazer restauração" com a data; desfazer volta tema e áudio e esconde o botão; o erro do backend aparece com `role="alert"`; em 375 px os botões empilham. |
+
+Não verificado: os diálogos nativos de salvar e abrir no Windows e no Linux e um backup real levado entre duas instalações com dados de uso. O app não foi compilado nem empacotado.
+
 ## Preparação da v3.2.0 — 07/12/2026
 
 A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.2.0; as notas estão em `docs/release-notes/v3.2.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.

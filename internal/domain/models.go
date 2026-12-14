@@ -172,3 +172,53 @@ type LocalFile struct {
 	Cover   string  `json:"cover"`
 	Kind    string  `json:"kind"`
 }
+
+// BackupSummary says what a backup export wrote: the file and how many entries
+// of each list went into it. Skipped counts entries that could not be read and
+// stayed out.
+type BackupSummary struct {
+	Path    string `json:"path"`
+	Library int    `json:"library"`
+	History int    `json:"history"`
+	Manga   int    `json:"manga"`
+	Skipped int    `json:"skipped"`
+}
+
+// RestoreCount says how many entries of a list a restore added, replaced with
+// the backup's newer copy, and kept because the copy here was as new or newer.
+type RestoreCount struct {
+	Added   int `json:"added"`
+	Updated int `json:"updated"`
+	Kept    int `json:"kept"`
+}
+
+// RestoreSummary says what a restore changed. CreatedAt is when the backup was
+// made (RFC 3339, empty when the file does not say). Ignored counts entries
+// this version does not restore. Preferences is "applied", "unchanged" or
+// "ignored" (the backup's preferences are not valid here). Settings are the
+// settings in force after the restore.
+type RestoreSummary struct {
+	CreatedAt   string       `json:"createdAt"`
+	Library     RestoreCount `json:"library"`
+	History     RestoreCount `json:"history"`
+	Manga       RestoreCount `json:"manga"`
+	Ignored     int          `json:"ignored"`
+	Preferences string       `json:"preferences"`
+	Settings    Settings     `json:"settings"`
+}
+
+// UndoSummary says what undoing a restore put back. Kept counts entries left as
+// they are because they changed after the restore.
+type UndoSummary struct {
+	Restored    int      `json:"restored"`
+	Kept        int      `json:"kept"`
+	Preferences bool     `json:"preferences"`
+	Settings    Settings `json:"settings"`
+}
+
+// LastRestore says whether the last restore can still be undone, and when it
+// ran (RFC 3339).
+type LastRestore struct {
+	Undoable   bool   `json:"undoable"`
+	RestoredAt string `json:"restoredAt"`
+}

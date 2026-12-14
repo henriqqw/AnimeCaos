@@ -1,5 +1,12 @@
 # Changelog
 
+## Backup e restauração (14/12/2026)
+
+- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, e restaura esse arquivo em outra instalação. Contas conectadas, downloads, a pasta de downloads, o player e a janela ficam de fora.
+- Restaurar junta o backup ao que já existe: entra o que falta e, quando um item existe nos dois lados, fica o mais recente (no histórico, o progresso mais recente); nada é apagado. "Desfazer restauração" devolve o que a última restauração mudou, menos o que mudou de novo depois dela.
+- O arquivo é escolhido no diálogo nativo e gravado e lido em Go; a interface não passa caminhos ao backend. Regras e limites em `docs/specs/backup.md`.
+- **Ainda não lançado:** entra na versão seguinte à v3.2.0.
+
 ## Release Go/Wails v3.2.0
 
 - Leva o Rich Presence para todo o app e para o leitor de mangá, com o botão do site em toda presença (PR #42), e mostra o diálogo "O que há de novo" na primeira abertura depois de cada atualização (PR #43). Corrige também a corrida que recusava "Tentar de novo" logo depois de uma falha (PR #40).

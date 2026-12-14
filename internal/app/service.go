@@ -78,6 +78,7 @@ type Service struct {
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
 	availabilityCache map[string]availabilityCacheEntry
+	backupMu          sync.Mutex // one export, restore or undo at a time
 }
 
 type availabilityCacheEntry struct {
@@ -201,14 +202,8 @@ func (s *Service) Initial() Initial {
 	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS, WhatsNew: whatsNew}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
-	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {
-		return fmt.Errorf("tema inválido")
-	}
-	if v.UIScale < 1 || v.UIScale > 1.5 {
-		return fmt.Errorf("escala deve ficar entre 1 e 1,5")
-	}
-	if v.Concurrent < 1 || v.Concurrent > 5 {
-		return fmt.Errorf("downloads simultâneos: 1 a 5")
+	if e := validatePreferences(preferencesOf(v)); e != nil {
+		return e
 	}
 	if v.PlayerMode != "mpv" && v.PlayerMode != "custom" && v.PlayerMode != "system" {
 		return fmt.Errorf("player inválido")
@@ -216,12 +211,33 @@ func (s *Service) SaveSettings(v domain.Settings) error {
 	if !filepath.IsAbs(v.DownloadsDir) {
 		return fmt.Errorf("escolha uma pasta absoluta para downloads")
 	}
-	if v.AutoCloseMS < 0 || v.AutoCloseMS > 60000 {
-		return fmt.Errorf("tempo de fechamento inválido")
-	}
 	if e := os.MkdirAll(v.DownloadsDir, 0755); e != nil {
 		return e
 	}
+	return s.storeSettings(v)
+}
+
+// validatePreferences checks the settings a backup carries, with the rules
+// SaveSettings applies to them.
+func validatePreferences(p preferences) error {
+	if p.Theme != "system" && p.Theme != "light" && p.Theme != "dark" {
+		return fmt.Errorf("tema inválido")
+	}
+	if p.UIScale < 1 || p.UIScale > 1.5 {
+		return fmt.Errorf("escala deve ficar entre 1 e 1,5")
+	}
+	if p.Concurrent < 1 || p.Concurrent > 5 {
+		return fmt.Errorf("downloads simultâneos: 1 a 5")
+	}
+	if p.AutoCloseMS < 0 || p.AutoCloseMS > 60000 {
+		return fmt.Errorf("tempo de fechamento inválido")
+	}
+	return nil
+}
+
+// storeSettings saves v and puts it in force without checking it: callers
+// check what they change.
+func (s *Service) storeSettings(v domain.Settings) error {
 	if e := s.db.Put("settings", "app", v); e != nil {
 		return e
 	}

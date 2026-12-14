@@ -1596,6 +1596,8 @@ aside nav .active { border-color: transparent; background: color-mix(in srgb, va
 .settings-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-tool-status { margin: 10px 0 0; color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
 .settings-tool-status.is-error { color: var(--danger, #f07070); }
+.settings-backup { min-width: 0; }
+.settings-backup-note { max-width: 72ch; margin: 10px 0 0; color: var(--muted); font-size: .74rem; line-height: 1.5; }
 .settings-update { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: .79rem; }
 .settings-update pre { max-height: 140px; overflow: auto; margin: 0; color: var(--muted); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings-package-path { min-width: 0; overflow-wrap: anywhere; }

@@ -495,3 +495,54 @@ func TestPreferencesUndoKeepsWhatChangedSince(t *testing.T) {
 		t.Fatalf("undo = %+v; want %+v", got, want)
 	}
 }
+
+func TestBackupCarriesTheActivityLog(t *testing.T) {
+	src := newBackupService(t)
+	evening := time.Date(2026, 12, 10, 21, 0, 0, 0, time.Local)
+	watched := domain.ActivityEntry{Kind: "anime", Work: "animefire:frieren", Title: "Frieren", Season: 1, Episode: 3, Seconds: 1420}
+	read := domain.ActivityEntry{Kind: "manga", Work: "a1c7c817", Title: "One Piece", Chapter: "ch-1100", Number: "1100", Pages: 17}
+	for _, e := range []domain.ActivityEntry{watched, read} {
+		if err := src.recordActivity(e, evening); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "backup.json")
+	exported, err := ExportBackup(src, path)
+	if err != nil || exported.Activity != 2 {
+		t.Fatalf("export = %+v, %v", exported, err)
+	}
+	dst := newBackupService(t)
+	restored, err := RestoreBackup(dst, path)
+	if err != nil || restored.Activity != (domain.RestoreCount{Added: 2}) {
+		t.Fatalf("restore = %+v, %v", restored, err)
+	}
+	if got, want := activityLog(t, dst), activityLog(t, src); !reflect.DeepEqual(got, want) {
+		t.Fatalf("log after restore = %+v, want %+v", got, want)
+	}
+
+	// Entries this version would never write stay out; a cover that is not a
+	// web address is dropped from an entry that is otherwise fine.
+	entry := func(key string, e domain.ActivityEntry) store.Record {
+		return record(t, activityBucket, key, evening.Unix(), e)
+	}
+	local := domain.ActivityEntry{Kind: "anime", Work: `local:D:\Videos\ep1.mkv`, Day: "2026-12-10", Episode: 1}
+	noDay := watched
+	noDay.Day = "ontem"
+	music := watched
+	music.Kind, music.Day = "music", "2026-12-10"
+	moved := watched
+	moved.Day, moved.Episode = "2026-12-10", 4
+	covered := watched
+	covered.Day, covered.Episode, covered.Cover = "2026-12-10", 5, "data:image/png;base64,AAAA"
+	file := writeBackupFile(t, map[string]any{"format": "animecaos-backup", "version": 1, "records": []store.Record{
+		entry(local.Key(), local), entry(noDay.Key(), noDay), entry(music.Key(), music), entry("anime|animefire:frieren|1|3|2026-12-10", moved), entry(covered.Key(), covered),
+	}})
+	summary, err := RestoreBackup(dst, file)
+	if err != nil || summary.Ignored != 4 || summary.Activity != (domain.RestoreCount{Added: 1}) {
+		t.Fatalf("restore of a crafted log = %+v, %v", summary, err)
+	}
+	log := activityLog(t, dst)
+	if e, ok := log[covered.Key()]; !ok || e.Cover != "" || len(log) != 3 {
+		t.Fatalf("log = %+v", log)
+	}
+}

@@ -2,7 +2,7 @@
 
 **Estado:** implementado em 14/12/2026 na PR #47. Os testes Go e Vitest cobrem as regras abaixo, e a tela passou por uma conferência num navegador com backend simulado. Os diálogos nativos de salvar e abrir e um backup real entre duas instalações ainda não foram exercitados no app compilado.
 
-O backup guarda num arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, para levar a outro computador ou recuperar depois de reinstalar. A restauração junta o arquivo ao que já existe na instalação e pode ser desfeita.
+O backup guarda num arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás, os episódios e capítulos concluídos e as preferências, para levar a outro computador ou recuperar depois de reinstalar. A restauração junta o arquivo ao que já existe na instalação e pode ser desfeita.
 
 ## O que o arquivo leva
 
@@ -11,6 +11,7 @@ O backup guarda num arquivo JSON a Minha Lista, o histórico de animes, o progre
 | Minha Lista | bucket `watchlist` |
 | Histórico de animes | bucket `history`, menos as entradas de arquivos locais que não estão ligadas a um anime (`provider` igual a `local`) |
 | Progresso dos mangás | bucket `manga_history` |
+| Episódios e capítulos concluídos | bucket `activity_log`, o [registro de episódios e capítulos](activity-log.md), menos os episódios de arquivos locais sem anime |
 | Preferências | tema, escala da interface, downloads simultâneos, fechar o painel ao concluir e o tempo de espera, próximo episódio automático, áudio preferido e Discord Rich Presence |
 
 Fica de fora o que é credencial, o que pertence ao computador e o que se reconstrói sozinho:
@@ -47,10 +48,11 @@ Cada item de `records` é uma linha da tabela `records` do SQLite, com o `update
 `Desktop.RestoreBackup` abre o diálogo de abrir e entrega o caminho a `app.RestoreBackup`.
 
 1. **Cabeçalho.** Um arquivo que não é JSON ou não tem `format` igual a `animecaos-backup` é recusado ("este arquivo não é um backup do AnimeCaos"). `version` maior que 1 pede para atualizar o app; `version` ausente ou um `records` que não é lista dão "o backup está corrompido". Uma marca de ordem de bytes no início é ignorada. Nada é escrito quando o cabeçalho falha.
-2. **Registros.** Só entram os três buckets da tabela acima. Cada valor precisa decodificar como o app o grava e estar na chave que o app daria a ele: `provider:id` do anime na Minha Lista e no histórico, o ID do mangá no progresso. Entradas de arquivo local, buckets desconhecidos ou proibidos e valores ilegíveis ficam de fora e entram na contagem `ignored`. Um `updated` no futuro vira o horário atual, para que um relógio adiantado no outro computador não prenda a entrada no topo da lista.
+2. **Registros.** Só entram os buckets da tabela acima. Cada valor precisa decodificar como o app o grava e estar na chave que o app daria a ele: `provider:id` do anime na Minha Lista e no histórico, o ID do mangá no progresso, o episódio ou capítulo e o dia no registro. Entradas de arquivo local, buckets desconhecidos ou proibidos e valores ilegíveis ficam de fora e entram na contagem `ignored`. Um `updated` no futuro vira o horário atual, para que um relógio adiantado no outro computador não prenda a entrada no topo da lista.
 3. **Junção.** Uma entrada que não existe aqui é adicionada. Quando existe nos dois lados, fica a mais nova:
    - no histórico de animes e mangás, vale o horário do progresso (o campo `updated` da entrada). A linha também é regravada quando o app salva uma capa recuperada (`SaveHistoryCover`), o que não é progresso novo. Entradas sem esse horário, como as que vieram da versão Python, comparam o horário da linha;
    - na Minha Lista, vale o horário da linha, que é quando o anime foi salvo;
+   - no registro de episódios e capítulos, vale o horário da linha. Como a chave inclui o dia, o mesmo episódio nos dois lados é o mesmo item;
    - no empate, fica a entrada daqui.
 
    Nada é apagado: um item removido aqui depois do backup volta. A entrada gravada mantém o `updated` do backup, e "Continuar assistindo" mantém a ordem que tinha.
@@ -84,7 +86,7 @@ Configurações › Backup fica entre Integrações e Manutenção e tem "Export
 
 | Ação | Mensagem |
 |---|---|
-| Exportar | "Backup salvo em `<caminho>`, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura e as preferências." |
+| Exportar | "Backup salvo em `<caminho>`, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura, 120 episódios e capítulos concluídos e as preferências." |
 | Restaurar | "Backup de 10/12/2026 restaurado. Novos: … Atualizados pelo backup: … Já em dia: 4 itens. Preferências aplicadas." Sem mudanças: "Backup de 10/12/2026 lido: nada mudou." |
 | Desfazer | "Restauração desfeita. 7 itens voltaram ao que eram antes. 1 item mudou depois da restauração e ficou como está. As preferências que vieram do backup voltaram ao que eram." |
 | Erro | A mensagem do backend, com `role="alert"` |
@@ -97,6 +99,7 @@ Cancelar o diálogo não mostra nada. Depois de restaurar ou desfazer, `App` apl
 |---|---|
 | `internal/store/backup_test.go` | `Records` por bucket; `Merge` mantém a cópia mais nova e o `updated` dela; `save` com erro desfaz a transação; `Undo` respeita o que mudou depois e desfaz uma chave gravada duas vezes |
 | `TestBackupMovesListsAndPreferencesToAnotherInstall` | Exportar e restaurar entre duas instalações: contagens, ordem do histórico, preferências aplicadas sem trocar player, pasta e janela, credenciais e caminhos fora do arquivo, segunda restauração sem mudanças |
+| `TestBackupCarriesTheActivityLog` | O registro de episódios e capítulos vai e volta com as contagens; itens de arquivo local, sem data, de tipo desconhecido ou com chave trocada ficam de fora |
 | `TestRestoreKeepsWhatIsNewerHere` e `TestRestoreComparesHistoryByProgress` | A entrada mais nova vence; o histórico compara o progresso, e entradas sem progresso comparam a linha |
 | `TestRestoreRefusesFilesThatAreNotBackups` | Arquivo ausente, binário, de outro app, de versão mais nova, sem versão, com `records` inválido e acima de 64 MiB |
 | `TestRestoreLeavesOutWhatABackupMustNotCarry` | Credenciais, marcadores, bucket desconhecido, chave trocada, valor ilegível, arquivo local, chave vazia, data no futuro e preferências inválidas |

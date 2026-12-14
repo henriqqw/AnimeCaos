@@ -23,7 +23,7 @@ O esquema atual é pequeno e flexível:
 | `records` | `bucket`, `key`, JSON `value`, `updated` | Preferências e registros duráveis, chaveados por grupo e identidade |
 | `cache` | `key`, JSON `value`, `soft`, `hard`, `accessed` | Cache com janela de validade suave e limite rígido |
 
-Buckets usados pelo código incluem `settings`, `watchlist`, `history`, `downloads`, `local`, `manga_history`, `accounts`, `auth`, `legacy_config`, `migration` e `verified_updates`. Não são tabelas SQL separadas; são valores da coluna `records.bucket`. `auth` é somente origem legada de migração: tokens OAuth e Client Secret MAL novos ficam fora do SQLite, no cofre de credenciais do sistema.
+Buckets usados pelo código incluem `settings`, `watchlist`, `history`, `downloads`, `local`, `manga_history`, `activity_log`, `accounts`, `auth`, `legacy_config`, `migration` e `verified_updates`. Não são tabelas SQL separadas; são valores da coluna `records.bucket`. `auth` é somente origem legada de migração: tokens OAuth e Client Secret MAL novos ficam fora do SQLite, no cofre de credenciais do sistema. `activity_log` é o registro de episódios assistidos e capítulos lidos, um item por episódio ou capítulo por dia, gravado com `Store.PutIfAbsent` ([specs/activity-log.md](../specs/activity-log.md)).
 
 `CacheGet` informa se o item existe e se passou do TTL suave; itens após o TTL rígido são considerados ausentes. `Prune` remove vencidos e limita o cache aos 5.000 mais recentemente acessados.
 
@@ -47,7 +47,7 @@ O token da sidebar fica em `localStorage`; preferências de tema também são re
 
 ## Backup e restauração
 
-O backup leva as linhas dos buckets `watchlist`, `history` e `manga_history` com o `updated` de cada uma, mais as preferências de `settings` que não dependem do computador. `Store.Records` lê essas linhas; `Store.Merge` as grava numa transação, mantendo o `updated` do backup, e entrega as mudanças (estado anterior de cada linha e o `updated` gravado) antes do commit, para que o app salve `restore-undo.json`; `Store.Undo` devolve o estado anterior das linhas que ainda têm o `updated` gravado pela restauração. A coluna `updated` passa assim a marcar também o que a restauração escreveu: qualquer gravação posterior usa o horário atual. O formato do arquivo, as regras de qual cópia fica e os limites estão em [specs/backup.md](../specs/backup.md).
+O backup leva as linhas dos buckets `watchlist`, `history`, `manga_history` e `activity_log` com o `updated` de cada uma, mais as preferências de `settings` que não dependem do computador. `Store.Records` lê essas linhas; `Store.Merge` as grava numa transação, mantendo o `updated` do backup, e entrega as mudanças (estado anterior de cada linha e o `updated` gravado) antes do commit, para que o app salve `restore-undo.json`; `Store.Undo` devolve o estado anterior das linhas que ainda têm o `updated` gravado pela restauração. A coluna `updated` passa assim a marcar também o que a restauração escreveu: qualquer gravação posterior usa o horário atual. O formato do arquivo, as regras de qual cópia fica e os limites estão em [specs/backup.md](../specs/backup.md).
 
 ## Credenciais de contas
 

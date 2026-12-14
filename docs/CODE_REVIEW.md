@@ -2,6 +2,13 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P2] Testes do pacote `app` usavam o cofre de credenciais do computador — corrigido na `dev`
+
+- **Evidência:** em 14/12/2026, a primeira execução de `TestWatchedEpisodeEntersTheLogOncePerDay` terminou episódios com os IDs reais de Frieren (AniList 154587, MAL 52991). `New` montava as contas com `securestore.System{}`, o cofre do sistema, que é do computador e não da pasta de dados do teste; na máquina de desenvolvimento ele tem contas AniList e MyAnimeList conectadas. Cada episódio assistido disparou `syncWatched`, e a sincronização tentou as duas contas seis vezes.
+- **Impacto:** as seis tentativas falharam ao pedir o token, porque o banco do teste já estava fechado (`sql: database is closed`). Em `Accounts.Sync`, o token é pedido antes de qualquer requisição, então nada chegou ao AniList nem ao MyAnimeList. Com o banco ainda aberto, a sincronização usaria o token real e poderia acrescentar Frieren à lista de quem roda os testes.
+- **Correção:** `New` monta as contas por `newAccounts`, e o `TestMain` do pacote `app` troca o construtor por um com cofre vazio. `TestServiceAccountsUseTheEmptyVault` falha se um serviço de teste vir uma conta conectada.
+- **Limite:** esse teste só distingue numa máquina com contas conectadas; no CI o cofre já está vazio. Um `Service` criado em testes de outro pacote não passa por esse `TestMain`; hoje nenhum outro pacote cria.
+
 ### [P3] Verificação do `state.db` na release não enxerga gravações no WAL — coberto por teste
 
 - **Evidência:** `deploy/go/verify-windows-install.ps1` e `deploy/go/verify-appimage.sh` calculam o hash só do `state.db`, com o app morto à força; o banco roda em WAL, então uma gravação da segunda abertura pode ficar no `state.db-wal` e passar sem mudar o hash.

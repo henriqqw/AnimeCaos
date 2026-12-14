@@ -4,6 +4,23 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Registro de episódios e capítulos — 14/12/2026
+
+Mudança na branch `feat/registro-episodios`; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| Primeira execução dos testes novos: `go test ./internal/app/ ./internal/store/ -run 'Activity\|PutIfAbsent\|LastPage\|OfflineEpisode\|WatchedEpisode\|Backup\|Restore\|Undo' -count=1 -v` (Windows, Go 1.27.4) | Falhou `TestWatchedEpisodeEntersTheLogOncePerDay`: o teste recebeu seis "Sincronização: credencial da conta indisponível: … sql: database is closed". O serviço do teste lia as contas do cofre do Windows, e os episódios tinham os IDs reais de Frieren. Nenhuma requisição saiu ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| Os mesmos testes com o cofre vazio e, depois, com o `TestMain` | Passaram. |
+| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `recordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
+| `TestOfflineEpisodeEntersTheLogUnderItsAnime` sem a exclusão de `provider` `local` em `watchedEntry` | Falhou: o arquivo local entrou no registro, com o caminho na chave. |
+| `go vet ./...` e `gofmt -l` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos, depois de dois ajustes de formatação. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, antes e depois do `TestMain`. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes. Uma execução, em paralelo com `go vet` e `go test` no Windows, falhou 1 de 70; a saída estava filtrada para o resumo, e o teste não foi identificado. As seis execuções seguintes passaram 70 de 70: três seguidas, duas com o cache do Vitest apagado e uma de novo em paralelo com `go test`. |
+
+Não verificado: o registro numa sessão real do MPV e do leitor e o caminho do player no Android. O app não foi compilado.
+
 ## Backup e restauração — 14/12/2026
 
 Mudança na PR #47; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.

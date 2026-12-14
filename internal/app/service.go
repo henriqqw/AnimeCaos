@@ -129,6 +129,12 @@ type Diagnosis struct {
 	DiscordError string `json:"discordError,omitempty"`
 }
 
+// newAccounts builds the account integrations. The package's tests replace it
+// with one that uses an empty vault: the credential vault is the computer's,
+// not the data folder's, and a test that ends a watched episode starts the
+// AniList and MyAnimeList sync.
+var newAccounts = integrations.NewAccounts
+
 func New(parent context.Context, dir string, emit func(string, any)) (*Service, error) {
 	db, e := store.Open(dir)
 	if e != nil {
@@ -149,7 +155,7 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}, whatsNew: whatsNew}
 	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{providers.NewAnimeFire(c), providers.NewSushiAnimes(c), providers.NewOnlineCC(c), providers.NewOtakulogia(c), providers.NewAnimesFHD(c)}, Store: db}
 	s.metadata = integrations.NewMetadata(c, db)
-	s.accounts = integrations.NewAccounts(db, s.metadata)
+	s.accounts = newAccounts(db, s.metadata)
 	s.manga = manga.New(c)
 	s.updater = update.New(c)
 	s.player = player.New(s.onPlayer)
@@ -828,6 +834,11 @@ func (s *Service) onPlayer(state player.State) {
 		if p.Release != nil {
 			p.Release()
 		}
+		if entry, ok := watchedEntry(p.Anime, ep, state.Duration); state.Watched && ok {
+			if e := s.recordActivity(entry, time.Now()); e != nil {
+				s.emit("error", "Registro de atividade: "+e.Error())
+			}
+		}
 		if state.Watched && !p.Local {
 			go s.syncWatched(p.Anime, ep)
 		}
@@ -1163,8 +1174,15 @@ func (s *Service) SetReading(r *domain.ReadingActivity) {
 	s.discord.UpdateReading(integrations.DiscordReading{Title: r.Title, Chapter: r.Chapter, Cover: r.Cover, Page: r.Page, Pages: r.Pages})
 }
 func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
-	p.Updated = time.Now().Unix()
-	return s.db.Put("manga_history", p.Manga.ID, p)
+	now := time.Now()
+	p.Updated = now.Unix()
+	if e := s.db.Put("manga_history", p.Manga.ID, p); e != nil {
+		return e
+	}
+	if entry, ok := readEntry(p); ok {
+		return s.recordActivity(entry, now)
+	}
+	return nil
 }
 func (s *Service) DownloadManga(id string, m domain.Manga, chapters []domain.Chapter) error {
 	for _, ch := range chapters {

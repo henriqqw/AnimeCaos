@@ -2838,10 +2838,11 @@ function SettingsSwitch({
 
 const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const listPt = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
-const backupItems = (library: number, history: number, manga: number) => [
+const backupItems = (library: number, history: number, manga: number, activity: number) => [
   library ? countOf(library, "anime da Minha Lista", "animes da Minha Lista") : "",
   history ? countOf(history, "entrada do histórico", "entradas do histórico") : "",
   manga ? countOf(manga, "mangá em leitura", "mangás em leitura") : "",
+  activity ? countOf(activity, "episódio ou capítulo concluído", "episódios e capítulos concluídos") : "",
 ].filter(Boolean);
 const backupDate = (value: string, withTime = false) => {
   const date = new Date(value);
@@ -2849,13 +2850,13 @@ const backupDate = (value: string, withTime = false) => {
   return date.toLocaleString("pt-BR", withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" });
 };
 function exportedMessage(r: BackupSummary) {
-  const text = `Backup salvo em ${r.path}, com ${listPt([...backupItems(r.library, r.history, r.manga), "as preferências"])}.`;
+  const text = `Backup salvo em ${r.path}, com ${listPt([...backupItems(r.library, r.history, r.manga, r.activity), "as preferências"])}.`;
   return r.skipped ? `${text} ${countOf(r.skipped, "item ilegível ficou", "itens ilegíveis ficaram")} de fora.` : text;
 }
 function restoredMessage(r: RestoreSummary) {
-  const added = listPt(backupItems(r.library.added, r.history.added, r.manga.added));
-  const updated = listPt(backupItems(r.library.updated, r.history.updated, r.manga.updated));
-  const kept = r.library.kept + r.history.kept + r.manga.kept;
+  const added = listPt(backupItems(r.library.added, r.history.added, r.manga.added, r.activity.added));
+  const updated = listPt(backupItems(r.library.updated, r.history.updated, r.manga.updated, r.activity.updated));
+  const kept = r.library.kept + r.history.kept + r.manga.kept + r.activity.kept;
   const date = backupDate(r.createdAt);
   const from = date ? `Backup de ${date}` : "Backup";
   const changed = Boolean(added || updated) || r.preferences === "applied";
@@ -3084,7 +3085,7 @@ function SettingsView({
             </div>
             {backupStatus && <p className={`settings-tool-status${backupError ? " is-error" : ""}`} role={backupError ? "alert" : "status"}>{backupStatus}</p>}
             <p className="settings-backup-note">
-              O arquivo leva Minha Lista, o histórico de animes e mangás e as preferências. Contas conectadas, arquivos baixados, a pasta de downloads e o player ficam de fora.
+              O arquivo leva Minha Lista, o histórico de animes e mangás, os episódios e capítulos concluídos e as preferências. Contas conectadas, arquivos baixados, a pasta de downloads e o player ficam de fora.
               {" "}Restaurar junta o backup ao que já está aqui: nada é apagado e, quando um item existe nos dois lados, fica o mais recente.
               {lastRestore.undoable && ` A restauração de ${backupDate(lastRestore.restoredAt, true) || "antes"} pode ser desfeita; o que você mudou depois dela fica como está.`}
             </p>

@@ -42,6 +42,8 @@ func TestRemoveUpdateLeftoversDeletesOnlyOwnBackupsAndOldPackages(t *testing.T) 
 	removed := []string{
 		filepath.Join(root, "AnimeCaos.previous-20261206-014122"),
 		filepath.Join(root, "AnimeCaos.failed"),
+		filepath.Join(root, "AnimeCaos.failed-20261214-101500"),
+		filepath.Join(root, "AnimeCaos.failed-20261214-101500-2"),
 	}
 	for _, dir := range removed {
 		writeFile(t, filepath.Join(dir, "AnimeCaos.exe"), "old build", old)

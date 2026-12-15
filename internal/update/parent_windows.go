@@ -178,3 +178,9 @@ func stopBundledWebViewProcesses(runtimeDir string) error {
 	}
 	return nil
 }
+
+// transientRenameError reports the errors of a short lock, such as an
+// antivirus that still scans a freshly extracted file under the folder.
+func transientRenameError(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}

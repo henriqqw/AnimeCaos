@@ -267,6 +267,71 @@ func launchUpdatedApp(path string) error {
 	}
 }
 
+// rename is os.Rename; tests replace it to make one step of the swap fail.
+var rename = os.Rename
+
+// renameRetries and renameRetryDelay let a rename outlast a short lock: on
+// Windows an antivirus or the search indexer may still hold a freshly
+// extracted file when the swap starts (transientRenameError).
+var (
+	renameRetries    = 20
+	renameRetryDelay = 500 * time.Millisecond
+)
+
+func renameWithRetry(from, to string) error {
+	err := rename(from, to)
+	for attempt := 1; err != nil && attempt < renameRetries && transientRenameError(err); attempt++ {
+		time.Sleep(renameRetryDelay)
+		err = rename(from, to)
+	}
+	return err
+}
+
+// freePath returns path, or path with -2, -3… when that name is taken: the
+// names carry the time to the second, and two failures in the same second
+// must not collide.
+func freePath(path string) string {
+	candidate := path
+	for n := 2; n <= 100; n++ {
+		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s-%d", path, n)
+	}
+	return candidate
+}
+
+// swapInstall moves target aside, puts next in its place and opens exe. When
+// the new version does not open, it moves it to <target>.failed-<time> and
+// puts the previous version back. Every rename is checked: the helper up to
+// v3.2.0 ignored them and used one fixed .failed name, so the second failed
+// update left the version that does not open installed.
+func swapInstall(target, next, exe string, launch func(string) error) error {
+	stamp := time.Now().Format("20060102-150405")
+	backup := freePath(target + ".previous-" + stamp)
+	if err := renameWithRetry(target, backup); err != nil {
+		return err
+	}
+	if err := renameWithRetry(next, target); err != nil {
+		if restoreErr := renameWithRetry(backup, target); restoreErr != nil {
+			return fmt.Errorf("%w; a versão anterior ficou em %s: %w", err, backup, restoreErr)
+		}
+		return err
+	}
+	launchErr := launch(exe)
+	if launchErr == nil {
+		return nil
+	}
+	failed := freePath(target + ".failed-" + stamp)
+	if err := renameWithRetry(target, failed); err != nil {
+		return fmt.Errorf("%w; a versão nova continua em %s porque não pôde ser movida: %w", launchErr, target, err)
+	}
+	if err := renameWithRetry(backup, target); err != nil {
+		return fmt.Errorf("%w; a versão anterior ficou em %s: %w", launchErr, backup, err)
+	}
+	return launchErr
+}
+
 func runHelper(packagePath, target string, pid int, launch func(string) error) error {
 	if !filepath.IsAbs(target) || filepath.Clean(target) == filepath.VolumeName(target)+string(os.PathSeparator) {
 		return fmt.Errorf("destino de atualização inválido")
@@ -274,57 +339,52 @@ func runHelper(packagePath, target string, pid int, launch func(string) error) e
 	if e := waitParent(pid, 60*time.Second); e != nil {
 		return e
 	}
-	if e := prepareInstallDirectory(target); e != nil {
+	if strings.HasSuffix(packagePath, ".AppImage") {
+		return replaceAppImage(packagePath, target, launch)
+	}
+	return replaceInstallFolder(packagePath, target, launch)
+}
+
+func replaceAppImage(packagePath, target string, launch func(string) error) error {
+	// Stream the copy: an AppImage has hundreds of MB, and reading it whole
+	// would hold all of it in memory during the update.
+	src, e := os.Open(packagePath)
+	if e != nil {
 		return e
 	}
-	var e error
-	backup := target + ".previous-" + time.Now().Format("20060102-150405")
-	if strings.HasSuffix(packagePath, ".AppImage") {
-		// Stream the copy: an AppImage has hundreds of MB, and reading it whole
-		// would hold all of it in memory during the update.
-		src, e := os.Open(packagePath)
-		if e != nil {
-			return e
-		}
-		defer src.Close()
-		header := make([]byte, 4)
-		if _, e = io.ReadFull(src, header); e != nil || string(header) != "\x7fELF" {
-			return fmt.Errorf("AppImage inválido")
-		}
-		if _, e = src.Seek(0, io.SeekStart); e != nil {
-			return e
-		}
-		f, err := os.CreateTemp(filepath.Dir(target), ".animecaos-new-*")
-		if err != nil {
-			return err
-		}
-		tmp := f.Name()
-		defer os.Remove(tmp)
-		if _, e = io.Copy(f, src); e != nil {
-			f.Close()
-			return e
-		}
-		if e = f.Close(); e != nil {
-			return e
-		}
-		if e = os.Chmod(tmp, 0755); e != nil {
-			return e
-		}
-		if e = os.Rename(target, backup); e != nil {
-			return e
-		}
-		if e = os.Rename(tmp, target); e != nil {
-			os.Rename(backup, target)
-			return e
-		}
-		if e = launch(target); e != nil {
-			os.Rename(target, target+".failed")
-			os.Rename(backup, target)
-			return e
-		}
-		return nil
+	defer src.Close()
+	header := make([]byte, 4)
+	if _, e = io.ReadFull(src, header); e != nil || string(header) != "\x7fELF" {
+		return fmt.Errorf("AppImage inválido")
 	}
-	if _, e = os.Stat(filepath.Join(target, "AnimeCaos.exe")); e != nil {
+	if _, e = src.Seek(0, io.SeekStart); e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(filepath.Dir(target), ".animecaos-new-*")
+	if e != nil {
+		return e
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, e = io.Copy(f, src); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if e = os.Chmod(tmp, 0755); e != nil {
+		return e
+	}
+	if e = prepareInstallDirectory(target); e != nil {
+		return e
+	}
+	return swapInstall(target, tmp, target, launch)
+}
+
+func replaceInstallFolder(packagePath, target string, launch func(string) error) error {
+	exe := filepath.Join(target, "AnimeCaos.exe")
+	if _, e := os.Stat(exe); e != nil {
 		return fmt.Errorf("pasta de aplicativo não reconhecida: %w", e)
 	}
 	stage, e := os.MkdirTemp(filepath.Dir(target), ".animecaos-update-*")
@@ -369,20 +429,10 @@ func runHelper(packagePath, target string, pid int, launch func(string) error) e
 			return ce
 		}
 	}
-	if _, e := os.Stat(backup); e == nil {
-		return fmt.Errorf("backup de atualização já existe: %s", backup)
-	}
-	if e = os.Rename(target, backup); e != nil {
+	// Right before the swap, not before the extraction: extracting can take a
+	// minute, and the person may open the app again in the meantime.
+	if e = prepareInstallDirectory(target); e != nil {
 		return e
 	}
-	if e = os.Rename(stage, target); e != nil {
-		os.Rename(backup, target)
-		return e
-	}
-	if e = launch(filepath.Join(target, "AnimeCaos.exe")); e != nil {
-		os.Rename(target, target+".failed")
-		os.Rename(backup, target)
-		return e
-	}
-	return nil
+	return swapInstall(target, stage, exe, launch)
 }

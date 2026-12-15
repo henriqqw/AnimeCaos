@@ -218,6 +218,34 @@ func TestUpdateHelperRollsBackWhenUpdatedAppCannotStart(t *testing.T) {
 	}
 }
 
+// The first failed start left <target>.failed behind. The next failure could
+// not move the new version onto that name, the error was ignored, and the
+// version that does not open stayed installed.
+func TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "installed")
+	if err := os.MkdirAll(target, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "AnimeCaos.exe"), []byte("old-app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	launchErr := errors.New("o aplicativo atualizado encerrou durante a inicialização")
+	for attempt := 1; attempt <= 3; attempt++ {
+		err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+		if !errors.Is(err, launchErr) {
+			t.Fatalf("tentativa %d: erro = %v, want a falha de inicialização", attempt, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
+			t.Fatalf("tentativa %d deixou instalada a versão que não abre: %q, err=%v", attempt, got, err)
+		}
+	}
+}
+
 // smallReads hands the response body over in 1000-byte reads, as a slow
 // connection does, so progress is exercised once per read.
 type smallReads struct{ io.ReadCloser }

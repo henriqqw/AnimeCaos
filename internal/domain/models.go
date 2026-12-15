@@ -229,6 +229,19 @@ type LastRestore struct {
 	RestoredAt string `json:"restoredAt"`
 }
 
+// ListImport says what importing the AniList or MyAnimeList list did to Minha
+// Lista. Added counts the anime that went in and Existing the ones that were
+// already there. Adult counts adult titles left out, as search and discovery
+// leave them out. Unmatched has the MyAnimeList titles that have no AniList
+// entry, which the app cannot open.
+type ListImport struct {
+	Provider  string   `json:"provider"`
+	Added     int      `json:"added"`
+	Existing  int      `json:"existing"`
+	Adult     int      `json:"adult"`
+	Unmatched []string `json:"unmatched"`
+}
+
 // ActivityEntry is one line of the activity log: an episode watched to the end
 // or to 80% of its duration, or a manga chapter read to its last page. The log
 // keeps one entry per episode or chapter per day. Day is the local date it

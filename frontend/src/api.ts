@@ -18,6 +18,7 @@ import type {
   RestoreSummary,
   UndoSummary,
   LastRestore,
+  ListImport,
 } from "./types";
 export interface API {
   Image(source: string): Promise<string>;
@@ -90,6 +91,8 @@ export interface API {
   Login(id: string, provider: string): Promise<void>;
   Logout(provider: string): Promise<void>;
   RefreshAccount(id: string, provider: string): Promise<Account>;
+  /** Adds to Minha Lista the anime the AniList or MyAnimeList account has as watching or planning; removes nothing. */
+  ImportList(id: string, provider: string): Promise<ListImport>;
   SaveSettings(v: Settings): Promise<void>;
   ClearCache(): Promise<void>;
   /** Whether the last restore can still be undone. Export and restore are Desktop methods: they open the file dialog. */

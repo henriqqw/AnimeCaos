@@ -954,6 +954,7 @@ aside nav .active { border-color: transparent; background: color-mix(in srgb, va
 .account-provider-note { margin: 0; color: var(--muted); font-size: .68rem; line-height: 1.4; }
 .account-provider-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .account-provider-actions .settings-secondary { min-height: 32px; padding: 5px 8px; font-size: .7rem; }
+.account-import-result { margin: 0; color: var(--muted); font-size: .7rem; line-height: 1.45; }
 .account-connect-button { width: 100%; }
 .account-connection-error { margin: 0; color: var(--danger, #f07070); font-size: .78rem; }
 .account-cancel-login { justify-self: start; }

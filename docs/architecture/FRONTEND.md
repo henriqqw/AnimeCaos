@@ -12,14 +12,14 @@ Não há roteador de URL no frontend. `App.tsx` mantém o estado `Route` e o his
 |---|---|---|---|
 | `home` | Início | Destaque, Continuar assistindo, Em alta e Temporada atual | `Discover`, `History`, `Preview` |
 | `search` | Pesquisar | Busca e paginação de opções disponíveis; mostra skeletons no primeiro carregamento e indicador discreto ao carregar mais, com cancelamento | `Search`, `Cancel`, `Details` |
-| `list` | Minha Lista | Lista de animes salvos | `Library`, `Favorite` |
+| `list` | Minha Lista | Lista de animes salvos; vazia, aponta para a importação com o botão "Abrir Contas" | `Library`, `Favorite` |
 | `detail` | Título selecionado | Sinopse, episódios, temporadas, seleção e ações de reprodução/download | `Details`, `Favorite`, `Play`, `Enqueue` |
 | `history` | Histórico | Assistidos recentemente em páginas fixas de 24 itens e recuperação de registros antigos sem ID confiável | `History`, `SaveHistoryCover`, `Resume`, `RemoveHistory`, `Search` |
 | `downloads` | Downloads | Arquivos locais e downloads ativos/concluídos; ações do cabeçalho para abrir a pasta de downloads e atualizar a biblioteca aparecem apenas como ícones com nome acessível e tooltip; cada arquivo offline tem ações compactas para reproduzir/ler, abrir sua pasta e excluir; a fila mostra os ativos primeiro e os finalizados do mais recente para o mais antigo, com "Tentar de novo", "Remover da lista" e "Limpar finalizados" | `Downloads`, `LocalFiles`, `CancelDownload`, `RetryDownload`, `RemoveDownload`, `ClearDownloads`, `DeleteFile`, `PlayLocal`, `OpenLocalFolder`, `OpenDownloads` |
 | `manga` | Mangás | Descoberta com banner editorial, categorias por gênero, carrosséis de ranking/atualizações/publicação, retomada e busca | `MangaDiscover`, `MangaByCategory`, `MangaSearch`, `MangaHistory` |
 | `chapters` | Capítulos do mangá | Detalhe, idioma, ordem, seleção, leitura e download em lote | `Chapters`, `ChaptersLanguage`, `DownloadManga` |
 | `reader` | Leitor | Rolagem contínua ou página única, página/capítulo anterior e seguinte, recuperação de falha e progresso persistente | `Pages`, `OfflinePages`, `ChaptersLanguage`, `SaveMangaProgress`, `SetReading` |
-| `accounts` | Contas | Conexão/desconexão Discord, AniList e MyAnimeList, status do perfil e estatísticas com ícones locais | `Accounts`, `Login`, `RefreshAccount`, `Logout` |
+| `accounts` | Contas | Conexão/desconexão Discord, AniList e MyAnimeList, status do perfil e estatísticas com ícones locais; "Importar lista" no AniList e no MyAnimeList, com o resumo no cartão e a Minha Lista recarregada quando algo entra | `Accounts`, `Login`, `RefreshAccount`, `Logout`, `ImportList`, `Library` |
 | `settings` | Configurações | Seções abertas com índice contextual, switches acessíveis, resumo das contas, backup e salvamento automático | `SaveSettings`, diálogos nativos, `Desktop.ExportBackup`, `Desktop.RestoreBackup`, `LastRestore`, `UndoRestore`, cache e atualização |
 | `logs` | Diagnóstico | Dependências e logs técnicos | `Diagnose`, estado de logs recebido pela UI |
 

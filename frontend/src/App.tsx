@@ -26,6 +26,7 @@ import {
   type RestoreSummary,
   type UndoSummary,
   type LastRestore,
+  type ListImport,
 } from "./types";
 
 type Route = {
@@ -793,7 +794,8 @@ export default function App() {
               />
               {!library.length && (
                 <Empty mascot="listEmpty">
-                  Adicione animes à Minha Lista na tela de detalhes.
+                  Adicione animes à Minha Lista na tela de detalhes ou importe sua lista do AniList ou do MyAnimeList.{" "}
+                  <button onClick={() => navigate({ name: "accounts" })}>Abrir Contas</button>
                 </Empty>
               )}
             </>
@@ -862,7 +864,7 @@ export default function App() {
               }
             />
           )}
-          {route.name === "accounts" && <AccountsView />}
+          {route.name === "accounts" && <AccountsView onLibraryChange={refreshLibrary} />}
           {route.name === "settings" && (
             <SettingsView
               settings={settings}
@@ -2667,11 +2669,14 @@ function Reader({
     </section>
   );
 }
-function AccountsPanel({ compact = false }: { compact?: boolean }) {
+function AccountsPanel({ compact = false, onLibraryChange }: { compact?: boolean; onLibraryChange?: () => void }) {
+  // busy is the provider of the action in progress, or "import:<provider>"
+  // while that list is imported; any of them disables every button.
   const [accounts, setAccounts] = useState<Account[]>([]),
     [busy, setBusy] = useState(""),
     [loginInProgress, setLoginInProgress] = useState(false),
     [accountsLoaded, setAccountsLoaded] = useState(false),
+    [imported, setImported] = useState<ListImport>(),
     [error, setError] = useState("");
   const load = async () => {
     try {
@@ -2723,6 +2728,20 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
       setBusy("");
     }
   };
+  const importList = async (provider: string) => {
+    setBusy(`import:${provider}`);
+    setImported(undefined);
+    setError("");
+    try {
+      const result = await api.ImportList(op(), provider);
+      setImported(result);
+      if (result.added) onLibraryChange?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
   const providers = [
     { id: "discord", name: "Discord", icon: "/discord.svg", description: "Vincule sua conta para identificar seu perfil no AnimeCaos.", tracksProgress: false },
     { id: "anilist", name: "AniList", icon: "/anilist.ico", description: "Sincronize seu progresso com o AniList.", tracksProgress: true },
@@ -2735,7 +2754,7 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
           const account = accounts.find((item) => item.provider === provider.id);
           const connected = !!account?.connected;
           return (
-            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id}>
+            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id || busy === `import:${provider.id}`}>
               <header className="account-provider-heading">
                 <img className={`account-provider-icon${provider.id === "discord" ? " discord-provider-icon" : ""}`} src={provider.icon} alt={`${provider.name} logo`} />
                 <div className="account-provider-brand">
@@ -2757,8 +2776,14 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void refresh(provider.id)}>
                       {busy === provider.id ? "Atualizando…" : "Atualizar perfil"}
                     </button>
+                    {provider.tracksProgress && (
+                      <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void importList(provider.id)}>
+                        {busy === `import:${provider.id}` ? "Importando…" : "Importar lista"}
+                      </button>
+                    )}
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void disconnect(provider.id)}>Desconectar</button>
                   </div>
+                  {imported?.provider === provider.id && <p className="account-import-result" role="status">{listImportText(imported)}</p>}
                 </>
               ) : (
                 <button type="button" className="settings-secondary account-connect-button" disabled={!!busy || !accountsLoaded} onClick={() => void connect(provider.id)}>
@@ -2772,13 +2797,13 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
       </div>
       {error && <p className="account-connection-error" role="alert">{error}</p>}
       {loginInProgress && <button type="button" className="account-cancel-login" onClick={() => api.Cancel("login").catch((e) => setError(String(e)))}>Cancelar login</button>}
-      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
+      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. Importar lista acrescenta à Minha Lista os animes de Assistindo e Planejo assistir, sem remover nada. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
     </div>
   );
 }
 
-function AccountsView() {
-  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos e capítulos lidos no AniList ou MyAnimeList.</p></header><AccountsPanel /></section>;
+function AccountsView({ onLibraryChange }: { onLibraryChange: () => void }) {
+  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos e capítulos lidos no AniList ou MyAnimeList.</p></header><AccountsPanel onLibraryChange={onLibraryChange} /></section>;
 }
 
 function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void }) {
@@ -2838,6 +2863,19 @@ function SettingsSwitch({
 
 const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const listPt = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
+// What a list import did, in sentences: what went in, what was already there
+// and what stayed out, naming up to five titles without an AniList entry.
+const listImportText = (r: ListImport) => {
+  const service = r.provider === "mal" ? "MyAnimeList" : "AniList";
+  if (!r.added && !r.existing && !r.adult && !r.unmatched.length) return `Nada em Assistindo ou Planejo assistir no ${service}.`;
+  const names = r.unmatched.length > 5 ? `${r.unmatched.slice(0, 5).join(", ")} e mais ${r.unmatched.length - 5}` : listPt(r.unmatched);
+  return [
+    r.added ? `${countOf(r.added, "anime entrou", "animes entraram")} na Minha Lista.` : "Nenhum anime novo entrou na Minha Lista.",
+    r.existing ? `${countOf(r.existing, "já estava", "já estavam")} lá.` : "",
+    r.adult ? `${countOf(r.adult, "título adulto ficou", "títulos adultos ficaram")} de fora.` : "",
+    r.unmatched.length ? `${countOf(r.unmatched.length, "título ficou", "títulos ficaram")} sem correspondência no AniList: ${names}.` : "",
+  ].filter(Boolean).join(" ");
+};
 const backupItems = (library: number, history: number, manga: number, activity: number) => [
   library ? countOf(library, "anime da Minha Lista", "animes da Minha Lista") : "",
   history ? countOf(history, "entrada do histórico", "entradas do histórico") : "",

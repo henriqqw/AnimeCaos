@@ -17,6 +17,12 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Impacto:** quem marca uma releitura no AniList e lê ou assiste pelo app perde a marca; a entrada parece uma primeira leitura e, no fim, fica `COMPLETED` sem somar a releitura. Reler mangá é mais comum que rever anime.
 - **Correção possível:** manter `REPEATING` enquanto o progresso sobe, ou não tocar em entradas `REPEATING`. Não foi verificado como o AniList conta a releitura quando recebe `COMPLETED` pela API numa entrada `REPEATING`.
 
+### [P3] Importar a lista pode repetir um anime salvo de uma fonte sem ID — em aberto
+
+- **Evidência:** `Service.ImportList` (`internal/app/listimport.go`) reconhece um anime que já está na Minha Lista pela chave `provider:id` ou pelo ID do AniList ou do MyAnimeList do item. Um item de fonte salvo sem nenhum dos dois IDs (`AniListID` e `MALID` zerados, o que acontece quando a busca não associou a obra a um anime do AniList) não é comparado por título, e o anime entra de novo como item `anilist:<id>`. Comportamento lido no código, desde 14/12/2026; não há medição de quantos itens salvos estão sem ID.
+- **Impacto:** o mesmo anime aparece duas vezes na Minha Lista, um cartão da fonte e um do AniList; remover um não remove o outro.
+- **Correção possível:** comparar também os títulos com a regra de `providers.SameTitle`, que a tela de detalhes já usa para abrir itens do AniList, contando o caso como "já estava".
+
 ### [P3] Tempos errados do AniSkip pulam parte do episódio com "Pular sozinho" — em aberto
 
 - **Evidência:** em 14/12/2026, três trechos que passaram pelo filtro de duração foram conferidos quadro a quadro nos arquivos da AnimeFire ([specs/skip-intro.md](specs/skip-intro.md#os-tempos-no-lugar-certo)). A abertura de Chainsaw Man ep. 1 (363,9 s a 453,9 s) cobre cenas do episódio com diálogo; o "encerramento" de Kaiju No. 8 ep. 1 (2,5 s a 92,5 s) é a cena inicial do episódio; a abertura de Frieren ep. 1 está cerca de 3 s atrasada.

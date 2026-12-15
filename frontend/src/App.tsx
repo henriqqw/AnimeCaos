@@ -2765,7 +2765,7 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
                   {busy === provider.id ? "Aguardando autorização…" : `Conectar ${provider.name}`}
                 </button>
               )}
-              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios assistidos são sincronizados pelo AniList/MAL.</p>}
+              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios e capítulos são sincronizados pelo AniList/MAL.</p>}
             </article>
           );
         })}
@@ -2778,7 +2778,7 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
 }
 
 function AccountsView() {
-  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos no AniList ou MyAnimeList.</p></header><AccountsPanel /></section>;
+  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos e capítulos lidos no AniList ou MyAnimeList.</p></header><AccountsPanel /></section>;
 }
 
 function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void }) {
@@ -2807,7 +2807,7 @@ function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void
         </div>;
       })}
       {loadFailed && <p role="alert">Não foi possível consultar o estado das contas.</p>}
-      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80%, quando há correspondência.</p>
+      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80% e capítulos lidos até a última página, quando há correspondência.</p>
       <button type="button" className="settings-secondary settings-link-button" onClick={() => navigate("accounts")}>Gerenciar contas <NavIcon name="arrow" /></button>
     </div>
   );

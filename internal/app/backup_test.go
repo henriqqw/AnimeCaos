@@ -502,7 +502,7 @@ func TestBackupCarriesTheActivityLog(t *testing.T) {
 	watched := domain.ActivityEntry{Kind: "anime", Work: "animefire:frieren", Title: "Frieren", Season: 1, Episode: 3, Seconds: 1420}
 	read := domain.ActivityEntry{Kind: "manga", Work: "a1c7c817", Title: "One Piece", Chapter: "ch-1100", Number: "1100", Pages: 17}
 	for _, e := range []domain.ActivityEntry{watched, read} {
-		if err := src.recordActivity(e, evening); err != nil {
+		if _, err := src.recordActivity(e, evening); err != nil {
 			t.Fatal(err)
 		}
 	}

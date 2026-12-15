@@ -121,7 +121,7 @@ func TestActivityLogKeepsOneEntryPerEpisodePerDay(t *testing.T) {
 	entry := domain.ActivityEntry{Kind: "anime", Work: "animefire:frieren", Title: "Frieren", Season: 1, Episode: 5}
 	morning := time.Date(2026, 12, 14, 9, 30, 0, 0, time.Local)
 	for _, at := range []time.Time{morning, morning.Add(12 * time.Hour), morning.Add(24 * time.Hour)} {
-		if err := s.recordActivity(entry, at); err != nil {
+		if _, err := s.recordActivity(entry, at); err != nil {
 			t.Fatal(err)
 		}
 	}

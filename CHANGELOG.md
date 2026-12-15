@@ -1,5 +1,13 @@
 # Changelog
 
+## Importar a lista do AniList e do MyAnimeList (14/12/2026)
+
+- Em Contas, uma conta AniList ou MyAnimeList conectada ganha o botão "Importar lista", que acrescenta à Minha Lista os animes de Assistindo e Planejo assistir. A tela de detalhes abre cada um procurando o título nas fontes, como faz com os animes da Home.
+- A importação só acrescenta: um anime que já está na Minha Lista, pela mesma chave ou pelo mesmo ID do AniList ou do MyAnimeList, fica como está, e importar de novo só traz o que entrou na conta depois. Títulos adultos ficam de fora, como na busca. Uma entrada do MyAnimeList é convertida para o AniList pelo ID; a que não tem correspondência é nomeada no resumo.
+- O cartão da conta diz quantos animes entraram, quantos já estavam e o que ficou de fora. A Minha Lista vazia ganhou o botão "Abrir Contas".
+- O progresso da conta não é copiado para o app. Regras e limites em `docs/specs/list-import.md` (PR #51). A importação não foi exercitada com conta real.
+- **Ainda não lançado:** entra na versão seguinte à v3.2.0.
+
 ## Progresso de mangá no AniList e no MyAnimeList (14/12/2026)
 
 - Com conta AniList ou MyAnimeList conectada, o capítulo lido até a última página move o progresso do mangá na lista da conta, como o player já fazia com episódios. Vale a parte inteira do número do capítulo, uma vez por capítulo e dia, e a lista nunca volta nem reabre uma obra concluída. A obra fica concluída quando o tracker conhece o total de capítulos e o capítulo chega a ele; em publicação, fica como lendo.

@@ -110,6 +110,7 @@ Na resolução de episódio, o provedor selecionado começa em paralelo à desco
 - Detalhes: TTL suave de 30 min, TTL rígido de 24 h.
 - AniList discovery: 4 h suave e 7 dias rígido (ver `integrations.Metadata.Discover`).
 - IDs de um mangá no AniList e no MyAnimeList, lidos dos links do MangaDex: 7 dias suave e 30 dias rígido (`Service.mangaLinks`).
+- A importação da lista do AniList ou do MyAnimeList não usa cache: cada importação lê a lista da conta e, numa conta MyAnimeList, faz um pedido ao AniList para cada 50 títulos, espaçado pelo `Metadata.Gate` (`Service.ImportList`, [specs/list-import.md](../specs/list-import.md)).
 - Metadata individual e tradução têm políticas próprias descritas no código.
 - Streams resolvidos não devem ser tratados como duráveis: URLs externas podem expirar ou retornar 404. Resolução bem-sucedida é distinta de reprodução sustentada.
 - Erro de parser, catálogo vazio, timeout e episódio sem stream são situações diferentes. Alterações de seletor devem ganhar fixture e teste de erro correspondente.

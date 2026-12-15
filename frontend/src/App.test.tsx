@@ -52,6 +52,7 @@ vi.mock("./api", () => ({
     Login: vi.fn(),
     Logout: vi.fn(),
     RefreshAccount: vi.fn(),
+    ImportList: vi.fn(),
     History: vi.fn(),
     SaveHistoryCover: vi.fn(),
     Resume: vi.fn(),
@@ -1220,5 +1221,40 @@ describe("backup e restauração", () => {
     await openSettings();
     fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
     expect((await screen.findByText("este arquivo não é um backup do AnimeCaos")).getAttribute("role")).toBe("alert");
+  });
+});
+
+describe("importação da lista", () => {
+  const accounts = [
+    { provider: "discord", connected: true, id: 0, name: "Perfil Discord", avatar: "", animeCount: 0, episodes: 0, minutes: 0, error: "" },
+    { provider: "anilist", connected: true, id: 42, name: "Perfil AniList", avatar: "", animeCount: 12, episodes: 76, minutes: 0, error: "" },
+    { provider: "mal", connected: true, id: 7, name: "Perfil MAL", avatar: "", animeCount: 3, episodes: 10, minutes: 0, error: "" },
+  ] satisfies Account[];
+  const openAccountsFromEmptyList = async () => {
+    vi.mocked(api.Accounts).mockResolvedValue(accounts);
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Minha Lista" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Contas" }));
+    await screen.findByText("Perfil MAL");
+  };
+  it("abre Contas pela Minha Lista vazia, importa e diz o que entrou e o que ficou de fora", async () => {
+    vi.mocked(api.ImportList).mockResolvedValue({ provider: "mal", added: 3, existing: 2, adult: 1, unmatched: ["Sem AniList", "Outro", "A", "B", "C", "D"] });
+    await openAccountsFromEmptyList();
+    expect(within(screen.getByText("Perfil Discord").closest("article")!).queryByRole("button", { name: "Importar lista" })).toBeNull();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    const mal = screen.getByText("Perfil MAL").closest("article")!;
+    fireEvent.click(within(mal).getByRole("button", { name: "Importar lista" }));
+    expect(await within(mal).findByText("3 animes entraram na Minha Lista. 2 já estavam lá. 1 título adulto ficou de fora. 6 títulos ficaram sem correspondência no AniList: Sem AniList, Outro, A, B, C e mais 1.")).toBeTruthy();
+    expect(api.ImportList).toHaveBeenCalledWith(expect.any(String), "mal");
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls + 1);
+  });
+  it("diz quando a lista não tem nada para importar e não recarrega a Minha Lista", async () => {
+    vi.mocked(api.ImportList).mockResolvedValue({ provider: "anilist", added: 0, existing: 0, adult: 0, unmatched: [] });
+    await openAccountsFromEmptyList();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    const anilist = screen.getByText("Perfil AniList").closest("article")!;
+    fireEvent.click(within(anilist).getByRole("button", { name: "Importar lista" }));
+    expect(await within(anilist).findByText("Nada em Assistindo ou Planejo assistir no AniList.")).toBeTruthy();
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls);
   });
 });

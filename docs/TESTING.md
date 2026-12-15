@@ -4,6 +4,23 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Importar a lista do AniList e do MyAnimeList — 14/12/2026
+
+Mudança na PR #51; regras em [specs/list-import.md](specs/list-import.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas públicas ao AniList rodaram com Python no Windows, sem token de conta; a referência do MyAnimeList foi baixada com `curl` no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| `probe_anilist.py` (Python `urllib`, User-Agent `dev-probe/1.0`, sem token): introspecção de `Query.MediaListCollection`, `Page.media`, `MediaListCollection`, `MediaListGroup`, `MediaList` e `MediaListStatus`; `Page(perPage: 50){media(idMal_in: [1, 20, 21, 5114, 16498, 999999999], type: ANIME)}` | `MediaListCollection` aceita `userId`, `status_in`, `chunk` e `perChunk` e devolve `hasNextChunk` e `lists{entries}`; `Page.media` aceita `idMal_in`. A busca por MAL ID devolveu 5 obras, sem o ID inexistente, e One Piece com `episodes: null`. Com `X-RateLimit-Limit` 30, a consulta `Page` gastou 1 ponto e uma introspecção com 4 campos de raiz gastou 4. |
+| `probe_anilist_args.py`: descrições dos argumentos no esquema | `perChunk` "max 500", `status_in` "max 10,000 items", `perPage` "max 50". |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | `GET /users/{user_name}/animelist` aceita `status`, `limit` até 1000 e `offset` e responde `data[].node` com `paging.next`; o parâmetro `nsfw` vale para as rotas que omitem conteúdo nsfw. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sem a comparação pelo MAL ID em `ImportList` e sem o controle de repetidos em `AnimeList.add` | As duas falharam: 2 animes novos no lugar de 1; Frieren duas vezes. |
+| `gofmt -l` nos 5 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 73 de 73 testes. |
+
+Não verificado: a importação com uma conta real do AniList ou do MyAnimeList (a rota de lista do MyAnimeList não foi chamada com token), a tela de detalhes abrindo os itens importados numa sessão real do app e o caminho no Android. O app não foi compilado.
+
 ## Progresso de mangá no AniList e no MyAnimeList — 14/12/2026
 
 Mudança na PR #50; regras em [specs/manga-sync.md](specs/manga-sync.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas às APIs públicas rodaram no WSL Ubuntu, sem token de conta.

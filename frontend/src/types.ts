@@ -202,4 +202,12 @@ export type UndoSummary = {
   settings: Settings;
 };
 export type LastRestore = { undoable: boolean; restoredAt: string };
+/** What importing the AniList or MyAnimeList list did to Minha Lista; unmatched has MyAnimeList titles without an AniList entry. */
+export type ListImport = {
+  provider: string;
+  added: number;
+  existing: number;
+  adult: number;
+  unmatched: string[];
+};
 export const key = (a: Anime) => a.provider + ":" + a.id;

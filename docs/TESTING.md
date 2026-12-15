@@ -6,7 +6,7 @@ O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os
 
 ## Pular abertura e encerramento — 14/12/2026
 
-Mudança na branch `feat/pular-abertura`; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.
+Mudança na PR #49; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.
 
 | Comando | Resultado |
 |---|---|

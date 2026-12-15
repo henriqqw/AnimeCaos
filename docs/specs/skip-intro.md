@@ -1,6 +1,6 @@
 # Especificação — Pular abertura e encerramento
 
-**Estado:** implementado em 14/12/2026 na branch `feat/pular-abertura`. Os testes Go cobrem as regras abaixo com um MPV simulado. Com o MPV 0.41 de verdade, sem janela (`--vo=null`), foram verificados a tecla ligada, o texto e o salto até o fim do arquivo. A cobertura do AniSkip foi medida com arquivos reais das fontes, e três trechos foram conferidos quadro a quadro: dois estavam errados ([Cobertura medida](#cobertura-medida)). O aviso ainda não foi visto numa sessão real com janela.
+**Estado:** implementado em 14/12/2026 na PR #49. Os testes Go cobrem as regras abaixo com um MPV simulado. Com o MPV 0.41 de verdade, sem janela (`--vo=null`), foram verificados a tecla ligada, o texto e o salto até o fim do arquivo. A cobertura do AniSkip foi medida com arquivos reais das fontes, e três trechos foram conferidos quadro a quadro: dois estavam errados ([Cobertura medida](#cobertura-medida)). O aviso ainda não foi visto numa sessão real com janela.
 
 Quando o AniSkip tem os tempos da abertura, do encerramento ou da recapitulação de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar no trecho, e a tecla Tab pula até o fim dele. Os tempos são enviados ao AniSkip por quem assiste, pela extensão do navegador e pelos players que usam o serviço. O app só lê: não envia tempos nem votos.
 

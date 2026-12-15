@@ -2,7 +2,7 @@
 
 ## Pular abertura e encerramento (14/12/2026)
 
-- Quando o AniSkip tem os tempos de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar na abertura, no encerramento ou na recapitulação, e a tecla Tab pula até o fim do trecho. Só valem tempos marcados num arquivo com até 3 s de diferença de duração do que está tocando, porque a abertura muda de lugar entre arquivos do mesmo episódio. Regras em `docs/specs/skip-intro.md`.
+- Quando o AniSkip tem os tempos de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar na abertura, no encerramento ou na recapitulação, e a tecla Tab pula até o fim do trecho. Só valem tempos marcados num arquivo com até 3 s de diferença de duração do que está tocando, porque a abertura muda de lugar entre arquivos do mesmo episódio. Regras em `docs/specs/skip-intro.md` (PR #49).
 - Nova opção em Configurações › Reprodução, "Abertura e encerramento": "Avisar e pular com Tab" (padrão), "Pular sozinho" ou "Não pular". Ela vai no backup com as outras preferências.
 - Os tempos do AniSkip são enviados por quem assiste e podem estar errados: numa conferência de três episódios em 14/12/2026, dois trechos cobriam cenas do episódio. Com "Pular sozinho", um tempo errado pula parte do episódio; o risco está em `docs/CODE_REVIEW.md`.
 - Os testes do pacote `app` usam um servidor local no lugar do aniskip.com.

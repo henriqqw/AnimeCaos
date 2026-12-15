@@ -99,6 +99,7 @@ type Settings struct {
 	AutoClose    bool    `json:"autoClose"`
 	AutoCloseMS  int     `json:"autoCloseMs"`
 	Autoplay     bool    `json:"autoplay"`
+	SkipMode     string  `json:"skipMode"` // "ask", "auto" or "off": docs/specs/skip-intro.md
 	Audio        string  `json:"audio"`
 	Discord      bool    `json:"discord"`
 	Width        int     `json:"width"`

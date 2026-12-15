@@ -458,7 +458,7 @@ func TestExportBackupPathAndOverwrite(t *testing.T) {
 // setting must be put in one of the two.
 func TestPreferencesCoverEverySetting(t *testing.T) {
 	machine := map[string]bool{"playerMode": true, "playerPath": true, "downloadsDir": true, "width": true, "height": true, "x": true, "y": true}
-	v := domain.Settings{UIScale: 1.25, Theme: "dark", PlayerMode: "custom", PlayerPath: "p", DownloadsDir: "d", Concurrent: 4, AutoClose: true, AutoCloseMS: 900, Autoplay: true, Audio: "dublado", Discord: true, Width: 1, Height: 2, X: 3, Y: 4}
+	v := domain.Settings{UIScale: 1.25, Theme: "dark", PlayerMode: "custom", PlayerPath: "p", DownloadsDir: "d", Concurrent: 4, AutoClose: true, AutoCloseMS: 900, Autoplay: true, SkipMode: "auto", Audio: "dublado", Discord: true, Width: 1, Height: 2, X: 3, Y: 4}
 	var all, prefs map[string]any
 	settingsJSON, _ := json.Marshal(v)
 	prefsJSON, _ := json.Marshal(preferencesOf(v))

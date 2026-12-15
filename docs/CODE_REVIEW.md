@@ -7,7 +7,15 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Evidência:** em 14/12/2026, a primeira execução de `TestWatchedEpisodeEntersTheLogOncePerDay` terminou episódios com os IDs reais de Frieren (AniList 154587, MAL 52991). `New` montava as contas com `securestore.System{}`, o cofre do sistema, que é do computador e não da pasta de dados do teste; na máquina de desenvolvimento ele tem contas AniList e MyAnimeList conectadas. Cada episódio assistido disparou `syncWatched`, e a sincronização tentou as duas contas seis vezes.
 - **Impacto:** as seis tentativas falharam ao pedir o token, porque o banco do teste já estava fechado (`sql: database is closed`). Em `Accounts.Sync`, o token é pedido antes de qualquer requisição, então nada chegou ao AniList nem ao MyAnimeList. Com o banco ainda aberto, a sincronização usaria o token real e poderia acrescentar Frieren à lista de quem roda os testes.
 - **Correção:** `New` monta as contas por `newAccounts`, e o `TestMain` do pacote `app` troca o construtor por um com cofre vazio. `TestServiceAccountsUseTheEmptyVault` falha se um serviço de teste vir uma conta conectada.
+- **O mesmo caso com o AniSkip:** com o pulo de abertura, um teste que toca um episódio com ID do MyAnimeList passaria a consultar o aniskip.com, inclusive os testes do registro de episódios. O mesmo `TestMain` troca o cliente (`newAniSkip`) por um servidor local sem tempos, e `TestServiceAniSkipIsLocal` confere.
 - **Limite:** esse teste só distingue numa máquina com contas conectadas; no CI o cofre já está vazio. Um `Service` criado em testes de outro pacote não passa por esse `TestMain`; hoje nenhum outro pacote cria.
+
+### [P3] Tempos errados do AniSkip pulam parte do episódio com "Pular sozinho" — em aberto
+
+- **Evidência:** em 14/12/2026, três trechos que passaram pelo filtro de duração foram conferidos quadro a quadro nos arquivos da AnimeFire ([specs/skip-intro.md](specs/skip-intro.md#os-tempos-no-lugar-certo)). A abertura de Chainsaw Man ep. 1 (363,9 s a 453,9 s) cobre cenas do episódio com diálogo; o "encerramento" de Kaiju No. 8 ep. 1 (2,5 s a 92,5 s) é a cena inicial do episódio; a abertura de Frieren ep. 1 está cerca de 3 s atrasada.
+- **Risco:** com "Pular sozinho", o app pula 90 s do episódio sem perguntar e mostra "Abertura pulada" ou "Encerramento pulado". Com "Avisar e pular com Tab", o padrão, o aviso aparece fora de lugar e nada muda sem a tecla. O AniSkip não informa quantos votos cada tempo tem, então o app não tem como descartar um tempo ruim.
+- **Mitigação atual:** "Pular sozinho" não é o padrão, a dica da opção diz que alguns tempos estão errados, e voltar a um trecho já pulado mostra o aviso em vez de pular de novo.
+- **Limite:** a amostra tem três trechos e não foi sorteada; não há taxa de erro medida.
 
 ### [P3] Verificação do `state.db` na release não enxerga gravações no WAL — coberto por teste
 

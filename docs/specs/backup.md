@@ -12,7 +12,7 @@ O backup guarda num arquivo JSON a Minha Lista, o histórico de animes, o progre
 | Histórico de animes | bucket `history`, menos as entradas de arquivos locais que não estão ligadas a um anime (`provider` igual a `local`) |
 | Progresso dos mangás | bucket `manga_history` |
 | Episódios e capítulos concluídos | bucket `activity_log`, o [registro de episódios e capítulos](activity-log.md), menos os episódios de arquivos locais sem anime |
-| Preferências | tema, escala da interface, downloads simultâneos, fechar o painel ao concluir e o tempo de espera, próximo episódio automático, áudio preferido e Discord Rich Presence |
+| Preferências | tema, escala da interface, downloads simultâneos, fechar o painel ao concluir e o tempo de espera, próximo episódio automático, abertura e encerramento (avisar, pular sozinho ou não pular), áudio preferido e Discord Rich Presence |
 
 Fica de fora o que é credencial, o que pertence ao computador e o que se reconstrói sozinho:
 
@@ -56,7 +56,7 @@ Cada item de `records` é uma linha da tabela `records` do SQLite, com o `update
    - no empate, fica a entrada daqui.
 
    Nada é apagado: um item removido aqui depois do backup volta. A entrada gravada mantém o `updated` do backup, e "Continuar assistindo" mantém a ordem que tinha.
-4. **Preferências.** As do backup substituem as daqui; o player, a pasta de downloads e a janela continuam os deste computador. Se elas não passam nas regras de `SaveSettings` (tema, escala, downloads simultâneos e tempo de fechamento) ou o áudio não é `legendado` nem `dublado`, nenhuma é aplicada e o resumo diz `preferences: "ignored"`. A restauração grava as preferências sem checar de novo o player e a pasta, que não mudaram.
+4. **Preferências.** As do backup substituem as daqui; o player, a pasta de downloads e a janela continuam os deste computador. Se elas não passam nas regras de `SaveSettings` (tema, escala, downloads simultâneos, tempo de fechamento e a opção de abertura e encerramento) ou o áudio não é `legendado` nem `dublado`, nenhuma é aplicada e o resumo diz `preferences: "ignored"`. A restauração grava as preferências sem checar de novo o player e a pasta, que não mudaram. Um backup feito antes de uma preferência existir não a traz, e a daqui continua.
 5. **Atomicidade.** As entradas são gravadas numa transação. O registro para desfazer é salvo antes do commit; se ele não puder ser salvo, a transação volta e nada muda. As preferências são aplicadas depois do commit.
 
 O resumo devolvido (`RestoreSummary`) traz, por lista, quantas entradas foram adicionadas, atualizadas pelo backup e mantidas, quantas ficaram de fora, o que aconteceu com as preferências e as configurações em vigor depois da restauração.

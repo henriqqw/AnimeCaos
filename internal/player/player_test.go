@@ -35,6 +35,12 @@ func TestMPVIntegration(t *testing.T) {
 		t.Run(fmt.Sprint("manual-", manual), func(t *testing.T) {
 			events := make(chan State, 256)
 			c := New(func(s State) { events <- s })
+			messages := make(chan []string, 4)
+			c.OnMessage(func(session string, args []string) {
+				if session == "test" {
+					messages <- args
+				}
+			})
 			defer c.Stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
@@ -52,6 +58,25 @@ func TestMPVIntegration(t *testing.T) {
 				case s := <-events:
 					position = max(position, s.Position)
 					if !manual && s.Position > .5 && !seeked {
+						// The skip key: a key bound with keybind reaches the app,
+						// and text can be shown over the video.
+						if e := c.BindKey("test", "TAB", "animecaos-test"); e != nil {
+							t.Fatal(e)
+						}
+						if e := c.send("keypress", "TAB"); e != nil {
+							t.Fatal(e)
+						}
+						select {
+						case args := <-messages:
+							if len(args) != 1 || args[0] != "animecaos-test" {
+								t.Fatalf("bound key sent %v", args)
+							}
+						case <-time.After(5 * time.Second):
+							t.Fatal("the key bound with keybind did not reach the app")
+						}
+						if e := c.ShowText("test", "Pular abertura (Tab)", time.Second); e != nil {
+							t.Fatal(e)
+						}
 						if e := c.Command("seek", seekTarget); e != nil {
 							t.Fatal(e)
 						}

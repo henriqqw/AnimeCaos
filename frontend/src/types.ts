@@ -59,6 +59,8 @@ export type Settings = {
   autoClose: boolean;
   autoCloseMs: number;
   autoplay: boolean;
+  /** Skipping openings and endings: docs/specs/skip-intro.md. */
+  skipMode: "ask" | "auto" | "off";
   audio: string;
   discord: boolean;
   width: number;

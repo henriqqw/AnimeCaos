@@ -4,6 +4,26 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Pular abertura e encerramento — 14/12/2026
+
+Mudança na branch `feat/pular-abertura`; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| Consultas a `https://api.aniskip.com/v2/skip-times/{MAL}/{episódio}` com Python (`urllib`), User-Agent `dev-probe/1.0`: Frieren (MAL 52991) ep. 1 com `episodeLength` 0, 1420, 1440, 1469,9, 1470, 1500, 1510, 1559,9 e 1600; eps. 2, 5 e 10; ep. 0, ep. 1.5 e sem `episodeLength`; Kusuriya no Hitorigoto 3ª temporada (MAL 61987) ep. 1 | 200 com um tempo por tipo e o `episodeLength` de cada um; 404 para 1600 s e para os eps. 0 e 1.5; 400 sem `episodeLength`. Com 1440 s, o encerramento veio de um arquivo de 1426,06 s. |
+| `mpv_probe.py` (mpv 0.41.0, `--no-config --vo=null --ao=null`): `keybind TAB "script-message animecaos-skip"`, `keypress TAB`, `osd-overlay` e `seek` | Tab sem função padrão; `keybind` respondeu `success`, e `keypress TAB` gerou `{"event":"client-message","args":["animecaos-skip"]}`. |
+| `mpv_end_probe.py` (mpv 0.41.0): `seek` para 60,0 s e para 59,5 s num arquivo de 60 s | `end-file` com `reason` `eof` nos dois casos. |
+| Quatro mutações, cada uma com o teste que deveria pegá-la: sem a checagem de sessão em `sendTo`, sem a margem de 3 s em `fitting`, sem `!skipped[i]` em `followSkips` e sem a checagem de sessão em `lookupSkips` | As quatro falharam: "a command for another episode reached the player"; o encerramento marcado num arquivo de 1426,06 s ficou para um de 1420 s; dois saltos para a mesma abertura; "bound for s1; want s2". |
+| `ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run '^TestMPVIntegration$' -count=1 -v`, no WSL (mpv 0.41.0, Go 1.26.8) e no Windows com `D:\AnimeCaos\bin` no `PATH` (mpv 0.41.0, Go 1.27.4) | Passou nos dois, em 15,54 s e 15,88 s. |
+| Teste temporário, fora da PR (Windows, Go 1.27.4): pesquisa, detalhes e resolução pelo `Service`, duração com o FFprobe de `D:\AnimeCaos\bin` pelo gateway e consulta real ao AniSkip, para os eps. 1 e 2 de oito títulos | 27 arquivos de 7 animes em 407,8 s; resultado em [specs/skip-intro.md](specs/skip-intro.md#cobertura-medida). |
+| O mesmo teste, com o FFmpeg de `D:\AnimeCaos\bin` tirando quadros dos arquivos da AnimeFire em volta de três trechos (Frieren, Chainsaw Man e Kaiju No. 8, ep. 1) | Frieren com a abertura cerca de 3 s atrasada; Chainsaw Man e Kaiju No. 8 com trechos sobre cenas do episódio ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| `gofmt -l` nos 13 arquivos Go alterados, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes, antes e depois da mudança na dica da opção. |
+
+Não verificado: o aviso numa sessão real do MPV com janela, o MPV 0.37 do AppImage (o workflow de release roda `TestMPVIntegration` com ele) e o caminho do player no Android. O app não foi compilado.
+
 ## Registro de episódios e capítulos — 14/12/2026
 
 Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.

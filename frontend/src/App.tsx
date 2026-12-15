@@ -3041,7 +3041,16 @@ function SettingsView({
               </select>
             </div>
             <SettingsSwitch label="Próximo episódio automático" description="Continuar quando o episódio terminar." checked={v.autoplay} onChange={(checked) => patch({ autoplay: checked })} />
-            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app e a reprodução automática requerem o MPV.</p>}
+            <div className="settings-field">
+              <label className="settings-field-label" htmlFor="settings-skip">Abertura e encerramento</label>
+              <select id="settings-skip" value={v.skipMode} onChange={(e) => patch({ skipMode: e.target.value as Settings["skipMode"] })}>
+                <option value="ask">Avisar e pular com Tab</option>
+                <option value="auto">Pular sozinho</option>
+                <option value="off">Não pular</option>
+              </select>
+              <small>Os tempos vêm do AniSkip, enviados por quem assiste. Nem todo episódio tem, e alguns estão errados.</small>
+            </div>
+            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app, a reprodução automática e o pulo de abertura requerem o MPV.</p>}
           </div>
         </SettingsSection>
 

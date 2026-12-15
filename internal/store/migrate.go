@@ -381,10 +381,13 @@ func (s *Store) importLegacy() error {
 }
 func (s *Store) Defaults() domain.Settings {
 	h, _ := os.UserHomeDir()
-	v := domain.Settings{UIScale: 1, Theme: "system", PlayerMode: "mpv", DownloadsDir: filepath.Join(h, "Downloads", "AnimeCaos"), Concurrent: 2, AutoClose: true, AutoCloseMS: 3000, Autoplay: true, Audio: "legendado", Width: 1280, Height: 820}
+	v := domain.Settings{UIScale: 1, Theme: "system", PlayerMode: "mpv", DownloadsDir: filepath.Join(h, "Downloads", "AnimeCaos"), Concurrent: 2, AutoClose: true, AutoCloseMS: 3000, Autoplay: true, SkipMode: "ask", Audio: "legendado", Width: 1280, Height: 820}
 	if s.Get("settings", "app", &v) == nil {
 		if v.Theme != "light" && v.Theme != "dark" && v.Theme != "system" {
 			v.Theme = "system"
+		}
+		if v.SkipMode != "auto" && v.SkipMode != "off" {
+			v.SkipMode = "ask"
 		}
 		return v
 	}

@@ -19,7 +19,7 @@ Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [a
 | `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 74 de 74 testes. |
 
-Não verificado: a atualização com um pacote real que falha (os testes simulam a troca em pastas temporárias), a caixa de erro do Windows na tela (os testes trocam `ShowError` por um registro), a nova tentativa de renomeação com um antivírus real segurando arquivos, o smoke do AppImage com o padrão `.failed*` e o caminho do AppImage numa máquina Linux. O app não foi compilado.
+Não verificado: a atualização com um pacote real que falha (os testes simulam a troca em pastas temporárias), a caixa de erro do Windows na tela (os testes trocam `ShowError` por um registro), a nova tentativa de renomeação com um antivírus real segurando arquivos, os dois smokes da release com as alterações (o do Windows só passou pelo parser do PowerShell) e o caminho do AppImage numa máquina Linux. O app não foi compilado.
 
 ## Importar a lista do AniList e do MyAnimeList — 14/12/2026
 

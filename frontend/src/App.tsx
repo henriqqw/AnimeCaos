@@ -22,6 +22,11 @@ import {
   type PlayerEvent,
   type ReadingActivity,
   type Update,
+  type BackupSummary,
+  type RestoreSummary,
+  type UndoSummary,
+  type LastRestore,
+  type ListImport,
 } from "./types";
 
 type Route = {
@@ -435,6 +440,8 @@ export default function App() {
     !startupSplashVisible && startupUpdate.state === "pending" && startupUpdate.version !== dismissedUpdateVersion
       ? startupUpdate.version
       : "";
+  // Installing this version failed a short while ago: the helper reopened this version, and the backend waits a few hours before installing it again by itself.
+  const failedUpdateError = pendingUpdateVersion ? startupUpdate.error ?? "" : "";
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
     queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
@@ -523,6 +530,19 @@ export default function App() {
     setHeaderQuery(route.name === "search" || route.name === "manga" ? route.query || route.anime?.title || "" : "");
   }, [route.name, route.query, route.anime?.id]);
   const refreshLibrary = () => api.Library().then(setLibrary).catch(report);
+  // A restore, or its undo, changed the settings and Minha Lista in the
+  // backend. An edit still waiting to be saved holds the settings from before
+  // and would write them back over the restore, so it is dropped.
+  const applyRestoredData = (next: Settings) => {
+    if (settingsSaveTimer.current) window.clearTimeout(settingsSaveTimer.current);
+    settingsSaveTimer.current = null;
+    pendingSettingsRef.current = null;
+    settingsRef.current = next;
+    setSettings(next);
+    setSettingsSaveState("idle");
+    localStorage.setItem("animecaos-theme", next.theme || "system");
+    refreshLibrary();
+  };
   const favorite = async (a: Anime) => {
     const enabled = !library.some((v) => key(v) === key(a));
     await api.Favorite(a, enabled);
@@ -732,13 +752,16 @@ export default function App() {
         {pendingUpdateVersion && (
           <div role="status" className="alert update-notice">
             <span>
-              {restartable
-                ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
-                : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError
+                ? `A atualização para a versão ${pendingUpdateVersion} não foi concluída, e o AnimeCaos continua na versão ${version}. Ele tenta de novo sozinho em algumas horas.${restartable && restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                : restartable
+                  ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                  : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError && <small className="update-notice-detail">{failedUpdateError}</small>}
             </span>
             {restartable && (
               <button type="button" className="update-notice-action" onClick={restartForUpdate}>
-                Reiniciar e atualizar
+                {failedUpdateError ? "Tentar de novo" : "Reiniciar e atualizar"}
               </button>
             )}
             <button type="button" aria-label="Fechar aviso de atualização" onClick={() => setDismissedUpdateVersion(pendingUpdateVersion)}>
@@ -776,7 +799,8 @@ export default function App() {
               />
               {!library.length && (
                 <Empty mascot="listEmpty">
-                  Adicione animes à Minha Lista na tela de detalhes.
+                  Adicione animes à Minha Lista na tela de detalhes ou importe sua lista do AniList ou do MyAnimeList.{" "}
+                  <button onClick={() => navigate({ name: "accounts" })}>Abrir Contas</button>
                 </Empty>
               )}
             </>
@@ -845,13 +869,14 @@ export default function App() {
               }
             />
           )}
-          {route.name === "accounts" && <AccountsView />}
+          {route.name === "accounts" && <AccountsView onLibraryChange={refreshLibrary} />}
           {route.name === "settings" && (
             <SettingsView
               settings={settings}
               navigate={(name) => navigate({ name })}
               openWhatsNew={hasWhatsNew ? openWhatsNew : undefined}
               onChange={updateSettings}
+              onRestored={applyRestoredData}
               saveState={settingsSaveState}
               retrySave={retrySettingsSave}
               report={report}
@@ -2649,11 +2674,14 @@ function Reader({
     </section>
   );
 }
-function AccountsPanel({ compact = false }: { compact?: boolean }) {
+function AccountsPanel({ compact = false, onLibraryChange }: { compact?: boolean; onLibraryChange?: () => void }) {
+  // busy is the provider of the action in progress, or "import:<provider>"
+  // while that list is imported; any of them disables every button.
   const [accounts, setAccounts] = useState<Account[]>([]),
     [busy, setBusy] = useState(""),
     [loginInProgress, setLoginInProgress] = useState(false),
     [accountsLoaded, setAccountsLoaded] = useState(false),
+    [imported, setImported] = useState<ListImport>(),
     [error, setError] = useState("");
   const load = async () => {
     try {
@@ -2705,6 +2733,20 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
       setBusy("");
     }
   };
+  const importList = async (provider: string) => {
+    setBusy(`import:${provider}`);
+    setImported(undefined);
+    setError("");
+    try {
+      const result = await api.ImportList(op(), provider);
+      setImported(result);
+      if (result.added) onLibraryChange?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
   const providers = [
     { id: "discord", name: "Discord", icon: "/discord.svg", description: "Vincule sua conta para identificar seu perfil no AnimeCaos.", tracksProgress: false },
     { id: "anilist", name: "AniList", icon: "/anilist.ico", description: "Sincronize seu progresso com o AniList.", tracksProgress: true },
@@ -2717,7 +2759,7 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
           const account = accounts.find((item) => item.provider === provider.id);
           const connected = !!account?.connected;
           return (
-            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id}>
+            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id || busy === `import:${provider.id}`}>
               <header className="account-provider-heading">
                 <img className={`account-provider-icon${provider.id === "discord" ? " discord-provider-icon" : ""}`} src={provider.icon} alt={`${provider.name} logo`} />
                 <div className="account-provider-brand">
@@ -2739,28 +2781,34 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void refresh(provider.id)}>
                       {busy === provider.id ? "Atualizando…" : "Atualizar perfil"}
                     </button>
+                    {provider.tracksProgress && (
+                      <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void importList(provider.id)}>
+                        {busy === `import:${provider.id}` ? "Importando…" : "Importar lista"}
+                      </button>
+                    )}
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void disconnect(provider.id)}>Desconectar</button>
                   </div>
+                  {imported?.provider === provider.id && <p className="account-import-result" role="status">{listImportText(imported)}</p>}
                 </>
               ) : (
                 <button type="button" className="settings-secondary account-connect-button" disabled={!!busy || !accountsLoaded} onClick={() => void connect(provider.id)}>
                   {busy === provider.id ? "Aguardando autorização…" : `Conectar ${provider.name}`}
                 </button>
               )}
-              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios assistidos são sincronizados pelo AniList/MAL.</p>}
+              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios e capítulos são sincronizados pelo AniList/MAL.</p>}
             </article>
           );
         })}
       </div>
       {error && <p className="account-connection-error" role="alert">{error}</p>}
       {loginInProgress && <button type="button" className="account-cancel-login" onClick={() => api.Cancel("login").catch((e) => setError(String(e)))}>Cancelar login</button>}
-      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
+      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. Importar lista acrescenta à Minha Lista os animes de Assistindo e Planejo assistir, sem remover nada. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
     </div>
   );
 }
 
-function AccountsView() {
-  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos no AniList ou MyAnimeList.</p></header><AccountsPanel /></section>;
+function AccountsView({ onLibraryChange }: { onLibraryChange: () => void }) {
+  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos e capítulos lidos no AniList ou MyAnimeList.</p></header><AccountsPanel onLibraryChange={onLibraryChange} /></section>;
 }
 
 function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void }) {
@@ -2789,7 +2837,7 @@ function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void
         </div>;
       })}
       {loadFailed && <p role="alert">Não foi possível consultar o estado das contas.</p>}
-      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80%, quando há correspondência.</p>
+      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80% e capítulos lidos até a última página, quando há correspondência.</p>
       <button type="button" className="settings-secondary settings-link-button" onClick={() => navigate("accounts")}>Gerenciar contas <NavIcon name="arrow" /></button>
     </div>
   );
@@ -2818,9 +2866,63 @@ function SettingsSwitch({
   </label>;
 }
 
+const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const listPt = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
+// What a list import did, in sentences: what went in, what was already there
+// and what stayed out, naming up to five titles without an AniList entry.
+const listImportText = (r: ListImport) => {
+  const service = r.provider === "mal" ? "MyAnimeList" : "AniList";
+  if (!r.added && !r.existing && !r.adult && !r.unmatched.length) return `Nada em Assistindo ou Planejo assistir no ${service}.`;
+  const names = r.unmatched.length > 5 ? `${r.unmatched.slice(0, 5).join(", ")} e mais ${r.unmatched.length - 5}` : listPt(r.unmatched);
+  return [
+    r.added ? `${countOf(r.added, "anime entrou", "animes entraram")} na Minha Lista.` : "Nenhum anime novo entrou na Minha Lista.",
+    r.existing ? `${countOf(r.existing, "já estava", "já estavam")} lá.` : "",
+    r.adult ? `${countOf(r.adult, "título adulto ficou", "títulos adultos ficaram")} de fora.` : "",
+    r.unmatched.length ? `${countOf(r.unmatched.length, "título ficou", "títulos ficaram")} sem correspondência no AniList: ${names}.` : "",
+  ].filter(Boolean).join(" ");
+};
+const backupItems = (library: number, history: number, manga: number, activity: number) => [
+  library ? countOf(library, "anime da Minha Lista", "animes da Minha Lista") : "",
+  history ? countOf(history, "entrada do histórico", "entradas do histórico") : "",
+  manga ? countOf(manga, "mangá em leitura", "mangás em leitura") : "",
+  activity ? countOf(activity, "episódio ou capítulo concluído", "episódios e capítulos concluídos") : "",
+].filter(Boolean);
+const backupDate = (value: string, withTime = false) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" });
+};
+function exportedMessage(r: BackupSummary) {
+  const text = `Backup salvo em ${r.path}, com ${listPt([...backupItems(r.library, r.history, r.manga, r.activity), "as preferências"])}.`;
+  return r.skipped ? `${text} ${countOf(r.skipped, "item ilegível ficou", "itens ilegíveis ficaram")} de fora.` : text;
+}
+function restoredMessage(r: RestoreSummary) {
+  const added = listPt(backupItems(r.library.added, r.history.added, r.manga.added, r.activity.added));
+  const updated = listPt(backupItems(r.library.updated, r.history.updated, r.manga.updated, r.activity.updated));
+  const kept = r.library.kept + r.history.kept + r.manga.kept + r.activity.kept;
+  const date = backupDate(r.createdAt);
+  const from = date ? `Backup de ${date}` : "Backup";
+  const changed = Boolean(added || updated) || r.preferences === "applied";
+  const parts = [changed ? `${from} restaurado.` : `${from} lido: nada mudou.`];
+  if (added) parts.push(`Novos: ${added}.`);
+  if (updated) parts.push(`Atualizados pelo backup: ${updated}.`);
+  if (kept) parts.push(`Já em dia: ${countOf(kept, "item", "itens")}.`);
+  if (r.preferences === "applied") parts.push("Preferências aplicadas.");
+  if (r.preferences === "ignored") parts.push("As preferências do backup não valem nesta versão e ficaram como estavam.");
+  if (r.ignored) parts.push(`Ficaram de fora ${countOf(r.ignored, "item", "itens")} que esta versão não restaura.`);
+  return parts.join(" ");
+}
+function undoneMessage(r: UndoSummary) {
+  const parts = ["Restauração desfeita."];
+  if (r.restored) parts.push(r.restored === 1 ? "1 item voltou ao que era antes." : `${r.restored} itens voltaram ao que eram antes.`);
+  if (r.kept) parts.push(r.kept === 1 ? "1 item mudou depois da restauração e ficou como está." : `${r.kept} itens mudaram depois da restauração e ficaram como estão.`);
+  if (r.preferences) parts.push("As preferências que vieram do backup voltaram ao que eram.");
+  return parts.join(" ");
+}
 function SettingsView({
   settings,
   onChange,
+  onRestored,
   saveState,
   retrySave,
   report,
@@ -2829,6 +2931,8 @@ function SettingsView({
 }: {
   settings: Settings;
   onChange: (s: Partial<Settings>, immediate?: boolean) => void;
+  /** A restore or its undo changed the settings and lists in the backend. */
+  onRestored: (s: Settings) => void;
   saveState: "idle" | "saving" | "saved" | "error";
   retrySave: () => void;
   report: (e: unknown) => void;
@@ -2842,15 +2946,22 @@ function SettingsView({
     [toolError, setToolError] = useState(false),
     [checkingUpdate, setCheckingUpdate] = useState(false),
     [downloadsDraft, setDownloadsDraft] = useState(v.downloadsDir),
-    [activeSection, setActiveSection] = useState("settings-appearance");
+    [activeSection, setActiveSection] = useState("settings-appearance"),
+    [backupStatus, setBackupStatus] = useState(""),
+    [backupError, setBackupError] = useState(false),
+    [backupBusy, setBackupBusy] = useState(false),
+    [lastRestore, setLastRestore] = useState<LastRestore>({ undoable: false, restoredAt: "" });
   const patch = (x: Partial<Settings>) => onChange(x);
   useEffect(() => setDownloadsDraft(v.downloadsDir), [v.downloadsDir]);
+  useEffect(() => {
+    api.LastRestore().then(setLastRestore).catch(() => {});
+  }, []);
   useEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
     const updateActive = () => {
       const threshold = main.getBoundingClientRect().top + 150;
-      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-maintenance", "settings-feedback"];
+      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-backup", "settings-maintenance", "settings-feedback"];
       let current = sections[0];
       for (const id of sections) {
         const element = document.getElementById(id);
@@ -2864,7 +2975,7 @@ function SettingsView({
     return () => { main.removeEventListener("scroll", updateActive); window.removeEventListener("resize", updateActive); };
   }, []);
   const sectionLinks = [
-    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
+    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-backup", "Backup"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
   ] as const;
   const scrollToSection = (id: string) => {
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -2877,6 +2988,38 @@ function SettingsView({
     try { await action(); setToolStatus(success); }
     catch (error) { setToolError(true); setToolStatus(userMessage(message(error))); }
   };
+  // The action returns the status to show, or null when the user cancelled the file dialog.
+  const runBackup = async (action: () => Promise<string | null>) => {
+    setBackupBusy(true);
+    setBackupStatus("");
+    setBackupError(false);
+    try {
+      const status = await action();
+      if (status) setBackupStatus(status);
+    } catch (error) {
+      setBackupError(true);
+      setBackupStatus(userMessage(message(error)));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+  const exportBackup = () => runBackup(async () => {
+    const result = await desktop().ExportBackup();
+    return result && exportedMessage(result);
+  });
+  const restoreBackup = () => runBackup(async () => {
+    const result = await desktop().RestoreBackup();
+    if (!result) return null;
+    onRestored(result.settings);
+    api.LastRestore().then(setLastRestore).catch(() => {});
+    return restoredMessage(result);
+  });
+  const undoRestore = () => runBackup(async () => {
+    const result = await api.UndoRestore();
+    onRestored(result.settings);
+    setLastRestore({ undoable: false, restoredAt: "" });
+    return undoneMessage(result);
+  });
   return (
     <div className="settings-page">
       <div className="settings-intro">
@@ -2941,7 +3084,16 @@ function SettingsView({
               </select>
             </div>
             <SettingsSwitch label="Próximo episódio automático" description="Continuar quando o episódio terminar." checked={v.autoplay} onChange={(checked) => patch({ autoplay: checked })} />
-            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app e a reprodução automática requerem o MPV.</p>}
+            <div className="settings-field">
+              <label className="settings-field-label" htmlFor="settings-skip">Abertura e encerramento</label>
+              <select id="settings-skip" value={v.skipMode} onChange={(e) => patch({ skipMode: e.target.value as Settings["skipMode"] })}>
+                <option value="ask">Avisar e pular com Tab</option>
+                <option value="auto">Pular sozinho</option>
+                <option value="off">Não pular</option>
+              </select>
+              <small>Os tempos vêm do AniSkip, enviados por quem assiste. Nem todo episódio tem, e alguns estão errados.</small>
+            </div>
+            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app, a reprodução automática e o pulo de abertura requerem o MPV.</p>}
           </div>
         </SettingsSection>
 
@@ -2973,6 +3125,22 @@ function SettingsView({
           <div className="settings-fields">
             <SettingsSwitch label="Discord Rich Presence" description="Mostre no Discord o que você assiste, lê ou explora no AnimeCaos." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
             <SettingsAccountSummary navigate={navigate} />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection id="settings-backup" icon="folder" title="Backup" description="Leve sua lista, seu histórico e suas preferências para outro computador.">
+          <div className="settings-backup">
+            <div className="settings-tools">
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void exportBackup()}>Exportar backup</button>
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void restoreBackup()}>Restaurar backup</button>
+              {lastRestore.undoable && <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void undoRestore()}>Desfazer restauração</button>}
+            </div>
+            {backupStatus && <p className={`settings-tool-status${backupError ? " is-error" : ""}`} role={backupError ? "alert" : "status"}>{backupStatus}</p>}
+            <p className="settings-backup-note">
+              O arquivo leva Minha Lista, o histórico de animes e mangás, os episódios e capítulos concluídos e as preferências. Contas conectadas, arquivos baixados, a pasta de downloads e o player ficam de fora.
+              {" "}Restaurar junta o backup ao que já está aqui: nada é apagado e, quando um item existe nos dois lados, fica o mais recente.
+              {lastRestore.undoable && ` A restauração de ${backupDate(lastRestore.restoredAt, true) || "antes"} pode ser desfeita; o que você mudou depois dela fica como está.`}
+            </p>
           </div>
         </SettingsSection>
 

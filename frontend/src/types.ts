@@ -59,6 +59,8 @@ export type Settings = {
   autoClose: boolean;
   autoCloseMs: number;
   autoplay: boolean;
+  /** Skipping openings and endings: docs/specs/skip-intro.md. */
+  skipMode: "ask" | "auto" | "off";
   audio: string;
   discord: boolean;
   width: number;
@@ -165,5 +167,47 @@ export type Update = {
   checksumUrl: string;
   available: boolean;
   managed: boolean;
+};
+/** What Desktop.ExportBackup wrote. `skipped` counts entries that could not be read and stayed out. */
+export type BackupSummary = {
+  path: string;
+  library: number;
+  history: number;
+  manga: number;
+  /** Episodes watched and chapters read in the activity log, one per day. */
+  activity: number;
+  skipped: number;
+};
+/** Entries of one list a restore added, replaced with the backup's newer copy, or kept because the copy here was as new or newer. */
+export type RestoreCount = { added: number; updated: number; kept: number };
+export type RestoreSummary = {
+  /** When the backup was made (RFC 3339); "" when the file does not say. */
+  createdAt: string;
+  library: RestoreCount;
+  history: RestoreCount;
+  manga: RestoreCount;
+  /** Activity log: episodes watched and chapters read, one per day. */
+  activity: RestoreCount;
+  /** Entries this version does not restore. */
+  ignored: number;
+  preferences: "applied" | "unchanged" | "ignored";
+  /** Settings in force after the restore. */
+  settings: Settings;
+};
+export type UndoSummary = {
+  restored: number;
+  /** Entries left as they are because they changed after the restore. */
+  kept: number;
+  preferences: boolean;
+  settings: Settings;
+};
+export type LastRestore = { undoable: boolean; restoredAt: string };
+/** What importing the AniList or MyAnimeList list did to Minha Lista; unmatched has MyAnimeList titles without an AniList entry. */
+export type ListImport = {
+  provider: string;
+  added: number;
+  existing: number;
+  adult: number;
+  unmatched: string[];
 };
 export const key = (a: Anime) => a.provider + ":" + a.id;

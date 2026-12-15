@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/app"
+	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/platform"
 	"github.com/henriqqw/animecaos/internal/update"
 	"github.com/wailsapp/wails/v2"
@@ -28,7 +28,10 @@ var assets embed.FS
 //go:embed assets/icons/icon.ico
 var trayIcon []byte
 
-type Desktop struct{ ctx context.Context }
+type Desktop struct {
+	ctx     context.Context
+	service *app.Service
+}
 
 var quitRequested atomic.Bool
 var restartRequested atomic.Bool
@@ -44,8 +47,41 @@ func writeStartupError(err error) {
 		return
 	}
 	_ = os.MkdirAll(platform.DataDir(), 0700)
-	_ = os.WriteFile(filepath.Join(platform.DataDir(), "startup-error.log"), []byte(err.Error()), 0600)
+	_ = os.WriteFile(platform.StartupErrorPath(), []byte(err.Error()), 0600)
 	fmt.Fprintln(os.Stderr, err)
+}
+
+// updaterGraceWindow is how long a process opened by the update helper goes
+// without the error box. The helper counts an exit within three seconds of
+// opening the new version as a failed update: it restores the previous
+// version and reopens it, and that version shows the error. A box would keep
+// this process alive past that window, and the helper would keep the version
+// that cannot open. After the window the helper has kept this version, and
+// only the box can show the error.
+const updaterGraceWindow = 2500 * time.Millisecond
+
+// showStartupError is platform.ShowError; tests replace it.
+var showStartupError = platform.ShowError
+
+// reportStartupFailure records err in startup-error.log and shows it in a
+// message box, unless the update helper opened this process less than
+// updaterGraceWindow ago. The desktop app has no console: before this, a
+// failure while opening the data folder left nothing on screen or on disk.
+func reportStartupFailure(err error, launchedByUpdater bool, running time.Duration) {
+	writeStartupError(err)
+	if launchedByUpdater && running < updaterGraceWindow {
+		return
+	}
+	showStartupError("AnimeCaos", "O AnimeCaos não conseguiu abrir.\n\n"+err.Error()+"\n\nO erro foi salvo em "+platform.StartupErrorPath()+".")
+}
+
+// launchedByUpdater reports whether the update helper opened this process, and
+// clears the mark so that the processes started from here, such as a restart
+// or the next update's helper, do not inherit it.
+func launchedByUpdater() bool {
+	opened := os.Getenv(platform.LaunchedByUpdaterEnv) == "1"
+	_ = os.Unsetenv(platform.LaunchedByUpdaterEnv)
+	return opened
 }
 
 // runRestartHelper waits outside the Wails process so the previous instance can
@@ -181,6 +217,38 @@ func (d *Desktop) ChooseDirectory() (string, error) {
 func (d *Desktop) ChoosePlayer() (string, error) {
 	return wr.OpenFileDialog(d.ctx, wr.OpenDialogOptions{Title: "Executável do player"})
 }
+
+var backupFilter = []wr.FileFilter{{DisplayName: "Backup do AnimeCaos (*.json)", Pattern: "*.json"}}
+
+// ExportBackup asks where to save a backup and writes it there. The path never
+// comes from the interface: it is the one picked in the dialog. Cancelling the
+// dialog returns nil.
+func (d *Desktop) ExportBackup() (*domain.BackupSummary, error) {
+	path, err := wr.SaveFileDialog(d.ctx, wr.SaveDialogOptions{Title: "Salvar backup do AnimeCaos", DefaultFilename: "animecaos-backup-" + time.Now().Format("2006-01-02") + ".json", Filters: backupFilter})
+	if err != nil || path == "" {
+		return nil, err
+	}
+	summary, err := app.ExportBackup(d.service, path)
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
+// RestoreBackup asks for a backup file and merges it into this install.
+// Cancelling the dialog returns nil.
+func (d *Desktop) RestoreBackup() (*domain.RestoreSummary, error) {
+	path, err := wr.OpenFileDialog(d.ctx, wr.OpenDialogOptions{Title: "Restaurar backup do AnimeCaos", Filters: backupFilter})
+	if err != nil || path == "" {
+		return nil, err
+	}
+	summary, err := app.RestoreBackup(d.service, path)
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
 func (d *Desktop) OpenLink(url string) error { wr.BrowserOpenURL(d.ctx, url); return nil }
 func (d *Desktop) StartupSplashToken() uint64 {
 	startupTopmostMu.Lock()
@@ -189,10 +257,15 @@ func (d *Desktop) StartupSplashToken() uint64 {
 }
 
 // RestartApp closes and reopens AnimeCaos, like the tray's "Reiniciar", so the
-// new process installs a pending update during the startup splash. The
+// new process installs a pending update during the startup splash. It first
+// forgets a failed installation of that version, which would otherwise keep
+// it paused: the banner's button is the person asking to try again. The
 // interface only offers it when Initial.Restartable is true (Windows).
 func (d *Desktop) RestartApp() {
 	if d.ctx != nil {
+		if d.service != nil {
+			_ = d.service.ClearUpdateFailure()
+		}
 		restartFromTray(d.ctx)
 	}
 }
@@ -215,6 +288,7 @@ func (d *Desktop) StartupSplashFinished(token uint64) {
 }
 
 func main() {
+	started := time.Now()
 	if runRestartHelper() {
 		return
 	}
@@ -226,16 +300,26 @@ func main() {
 		if e := f.Parse(os.Args[1:]); e != nil {
 			return
 		}
-		if e := update.RunHelper(*pkg, *target, *parent); e != nil {
-			os.WriteFile(filepath.Join(filepath.Dir(os.Args[0]), "updater-error.log"), []byte(e.Error()), 0600)
-		}
+		// The helper records its failure next to its copy, in
+		// updater-error.log and the attempt record, and reopens the version
+		// left in the install.
+		_ = update.RunHelper(*pkg, *target, *parent)
 		return
 	}
+	byUpdater := launchedByUpdater()
+	if err := runDesktop(); err != nil {
+		reportStartupFailure(err, byUpdater, time.Since(started))
+		os.Exit(1)
+	}
+}
+
+// runDesktop opens the data folder and runs the window until the app quits.
+// An error means that the app could not open.
+func runDesktop() error {
 	var desktop Desktop
 	webviewOptions, e := platform.WebViewOptions()
 	if e != nil {
-		writeStartupError(e)
-		return
+		return e
 	}
 	service, e := app.New(context.Background(), platform.DataDir(), func(name string, data any) {
 		if desktop.ctx != nil {
@@ -249,9 +333,9 @@ func main() {
 		}
 	})
 	if e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		return
+		return e
 	}
+	desktop.service = service
 	defer func() {
 		service.Close()
 		if restartRequested.Load() {
@@ -259,7 +343,7 @@ func main() {
 		}
 	}()
 	settings := service.Settings()
-	e = wails.Run(&options.App{Title: "AnimeCaos", Width: max(900, settings.Width), Height: max(600, settings.Height), MinWidth: 800, MinHeight: 560, BackgroundColour: options.NewRGB(0, 0, 0), AssetServer: &assetserver.Options{Assets: assets}, Bind: []interface{}{service, &desktop}, Windows: webviewOptions,
+	return wails.Run(&options.App{Title: "AnimeCaos", Width: max(900, settings.Width), Height: max(600, settings.Height), MinWidth: 800, MinHeight: 560, BackgroundColour: options.NewRGB(0, 0, 0), AssetServer: &assetserver.Options{Assets: assets}, Bind: []interface{}{service, &desktop}, Windows: webviewOptions,
 		OnStartup: func(ctx context.Context) {
 			desktop.ctx = ctx
 			width, height := max(900, settings.Width), max(600, settings.Height)
@@ -314,7 +398,4 @@ func main() {
 			}
 		}},
 	})
-	if e != nil {
-		writeStartupError(e)
-	}
 }

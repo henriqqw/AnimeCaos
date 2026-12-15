@@ -14,9 +14,9 @@ import App from "./App";
 import WhatsNewDialog from "./WhatsNewDialog";
 import type { WhatsNewRelease } from "./whatsNew";
 import { api } from "./api";
-import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account } from "./types";
+import type { Anime, Episode, Settings, SearchResult, History, Download, LocalFile, Manga, MangaProgress, Chapter, Account, RestoreSummary } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>());
-const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn() }));
+const desktopMock = vi.hoisted(() => ({ OpenLink: vi.fn(), RestartApp: vi.fn(), ExportBackup: vi.fn(), RestoreBackup: vi.fn() }));
 vi.mock("./api", () => ({
   api: {
     Initial: vi.fn(),
@@ -52,11 +52,14 @@ vi.mock("./api", () => ({
     Login: vi.fn(),
     Logout: vi.fn(),
     RefreshAccount: vi.fn(),
+    ImportList: vi.fn(),
     History: vi.fn(),
     SaveHistoryCover: vi.fn(),
     Resume: vi.fn(),
     SaveSettings: vi.fn(),
     ClearCache: vi.fn(),
+    LastRestore: vi.fn(),
+    UndoRestore: vi.fn(),
     StartupUpdateStatus: vi.fn(),
   },
   desktop: () => desktopMock,
@@ -76,6 +79,7 @@ const settings: Settings = {
   autoClose: false,
   autoCloseMs: 3000,
   autoplay: true,
+  skipMode: "ask",
   audio: "legendado",
   discord: false,
   width: 1280,
@@ -100,6 +104,7 @@ beforeEach(() => {
   vi.mocked(api.Resume).mockResolvedValue();
   vi.mocked(api.SaveSettings).mockResolvedValue();
   vi.mocked(api.ClearCache).mockResolvedValue();
+  vi.mocked(api.LastRestore).mockResolvedValue({ undoable: false, restoredAt: "" });
   vi.mocked(api.Accounts).mockResolvedValue([]);
   vi.mocked(api.Login).mockResolvedValue();
   vi.mocked(api.Logout).mockResolvedValue();
@@ -250,6 +255,21 @@ describe("aviso de atualização", () => {
     expect(desktopMock.RestartApp).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Fechar aviso de atualização" }));
     expect(screen.queryByText(/Versão 3\.0\.7 disponível/)).toBeNull();
+  });
+
+  // The helper reopened the previous version after a failed update; the backend paused that version.
+  it("mostra a atualização que falhou com o erro e tenta de novo pelo aviso", async () => {
+    (window as { go?: unknown }).go = { app: { Service: { StartupUpdateStatus: () => undefined } } };
+    vi.mocked(api.StartupUpdateStatus).mockResolvedValue({ state: "pending", percent: 0, version: "3.3.0", done: true, error: "processos ainda usam a pasta" });
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.2.1", accounts: [], restartable: true });
+
+    await renderReadyApp();
+    const notice = await screen.findByText("A atualização para a versão 3.3.0 não foi concluída, e o AnimeCaos continua na versão 3.2.1. Ele tenta de novo sozinho em algumas horas.");
+    expect(notice.closest('[role="status"]')?.textContent).toContain("processos ainda usam a pasta");
+    expect(screen.queryByRole("button", { name: "Reiniciar e atualizar" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(desktopMock.RestartApp).toHaveBeenCalledTimes(1);
   });
 
   // The tray menu shows the window without reloading it, so the status arrives as an event.
@@ -668,6 +688,16 @@ describe("interface funcional", () => {
     await waitFor(() => expect(api.SaveSettings).toHaveBeenCalledTimes(1));
     expect(api.SaveSettings).toHaveBeenCalledWith({ ...settings, theme: "dark", uiScale: 1.25 });
     expect(await screen.findByText("125%")).toBeTruthy();
+  });
+  it("salva a opção de abertura e encerramento", async () => {
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+    const skip = screen.getByLabelText("Abertura e encerramento") as HTMLSelectElement;
+    expect(skip.value).toBe("ask");
+    expect(Array.from(skip.options).map((option) => option.textContent)).toEqual(["Avisar e pular com Tab", "Pular sozinho", "Não pular"]);
+    fireEvent.change(skip, { target: { value: "auto" } });
+    await waitFor(() => expect(api.SaveSettings).toHaveBeenCalledTimes(1));
+    expect(api.SaveSettings).toHaveBeenCalledWith({ ...settings, skipMode: "auto" });
   });
   it("serializa gravações enquanto uma chamada anterior ainda está em andamento", async () => {
     let finishFirst!: () => void;
@@ -1147,5 +1177,99 @@ describe("novidades da versão", () => {
     const skipped = within(dialog).getByText("Versão pulada").closest("details");
     expect(skipped?.open).toBe(false);
     expect(within(dialog).queryByText("Versão já vista")).toBeNull();
+  });
+});
+
+describe("backup e restauração", () => {
+  const openSettings = async () => {
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  };
+  it("exporta pelo diálogo do sistema e diz o que o arquivo leva", async () => {
+    desktopMock.ExportBackup.mockResolvedValueOnce(null).mockResolvedValueOnce({ path: "D:\\Backups\\animecaos.json", library: 3, history: 40, manga: 1, activity: 120, skipped: 0 });
+    await openSettings();
+    const exportButton = screen.getByRole("button", { name: "Exportar backup" }) as HTMLButtonElement;
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(desktopMock.ExportBackup).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    expect(screen.queryByText(/Backup salvo/)).toBeNull();
+    fireEvent.click(exportButton);
+    expect(await screen.findByText("Backup salvo em D:\\Backups\\animecaos.json, com 3 animes da Minha Lista, 40 entradas do histórico, 1 mangá em leitura, 120 episódios e capítulos concluídos e as preferências.")).toBeTruthy();
+  });
+  it("restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer", async () => {
+    const restored = { ...settings, theme: "dark" as const, audio: "dublado" };
+    desktopMock.RestoreBackup.mockResolvedValue({
+      createdAt: "2026-12-10T12:00:00Z",
+      library: { added: 2, updated: 0, kept: 1 },
+      history: { added: 5, updated: 1, kept: 3 },
+      manga: { added: 0, updated: 0, kept: 0 },
+      activity: { added: 15, updated: 0, kept: 2 },
+      ignored: 0,
+      preferences: "applied",
+      settings: restored,
+    } satisfies RestoreSummary);
+    vi.mocked(api.LastRestore).mockResolvedValueOnce({ undoable: false, restoredAt: "" }).mockResolvedValue({ undoable: true, restoredAt: "2026-12-14T15:04:00Z" });
+    vi.mocked(api.UndoRestore).mockResolvedValue({ restored: 7, kept: 1, preferences: true, settings });
+    await openSettings();
+    const app = (await screen.findByRole("main")).closest(".app")!;
+    expect(screen.queryByRole("button", { name: "Desfazer restauração" })).toBeNull();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    // A theme change still waiting to be saved holds the settings from before the restore.
+    fireEvent.click(screen.getByRole("button", { name: "Claro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
+    expect(await screen.findByText("Backup de 10/12/2026 restaurado. Novos: 2 animes da Minha Lista, 5 entradas do histórico e 15 episódios e capítulos concluídos. Atualizados pelo backup: 1 entrada do histórico. Já em dia: 6 itens. Preferências aplicadas.")).toBeTruthy();
+    expect(app.getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("animecaos-theme")).toBe("dark");
+    expect((screen.getByLabelText("Áudio preferido") as HTMLSelectElement).value).toBe("dublado");
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls + 1);
+    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 400)));
+    expect(api.SaveSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desfazer restauração" }));
+    expect(await screen.findByText("Restauração desfeita. 7 itens voltaram ao que eram antes. 1 item mudou depois da restauração e ficou como está. As preferências que vieram do backup voltaram ao que eram.")).toBeTruthy();
+    expect(app.getAttribute("data-theme")).toBe("system");
+    expect(screen.queryByRole("button", { name: "Desfazer restauração" })).toBeNull();
+    expect(api.SaveSettings).not.toHaveBeenCalled();
+  });
+  it("diz por que um arquivo não foi restaurado", async () => {
+    desktopMock.RestoreBackup.mockRejectedValue("este arquivo não é um backup do AnimeCaos");
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar backup" }));
+    expect((await screen.findByText("este arquivo não é um backup do AnimeCaos")).getAttribute("role")).toBe("alert");
+  });
+});
+
+describe("importação da lista", () => {
+  const accounts = [
+    { provider: "discord", connected: true, id: 0, name: "Perfil Discord", avatar: "", animeCount: 0, episodes: 0, minutes: 0, error: "" },
+    { provider: "anilist", connected: true, id: 42, name: "Perfil AniList", avatar: "", animeCount: 12, episodes: 76, minutes: 0, error: "" },
+    { provider: "mal", connected: true, id: 7, name: "Perfil MAL", avatar: "", animeCount: 3, episodes: 10, minutes: 0, error: "" },
+  ] satisfies Account[];
+  const openAccountsFromEmptyList = async () => {
+    vi.mocked(api.Accounts).mockResolvedValue(accounts);
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Minha Lista" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Contas" }));
+    await screen.findByText("Perfil MAL");
+  };
+  it("abre Contas pela Minha Lista vazia, importa e diz o que entrou e o que ficou de fora", async () => {
+    vi.mocked(api.ImportList).mockResolvedValue({ provider: "mal", added: 3, existing: 2, adult: 1, unmatched: ["Sem AniList", "Outro", "A", "B", "C", "D"] });
+    await openAccountsFromEmptyList();
+    expect(within(screen.getByText("Perfil Discord").closest("article")!).queryByRole("button", { name: "Importar lista" })).toBeNull();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    const mal = screen.getByText("Perfil MAL").closest("article")!;
+    fireEvent.click(within(mal).getByRole("button", { name: "Importar lista" }));
+    expect(await within(mal).findByText("3 animes entraram na Minha Lista. 2 já estavam lá. 1 título adulto ficou de fora. 6 títulos ficaram sem correspondência no AniList: Sem AniList, Outro, A, B, C e mais 1.")).toBeTruthy();
+    expect(api.ImportList).toHaveBeenCalledWith(expect.any(String), "mal");
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls + 1);
+  });
+  it("diz quando a lista não tem nada para importar e não recarrega a Minha Lista", async () => {
+    vi.mocked(api.ImportList).mockResolvedValue({ provider: "anilist", added: 0, existing: 0, adult: 0, unmatched: [] });
+    await openAccountsFromEmptyList();
+    const libraryCalls = vi.mocked(api.Library).mock.calls.length;
+    const anilist = screen.getByText("Perfil AniList").closest("article")!;
+    fireEvent.click(within(anilist).getByRole("button", { name: "Importar lista" }));
+    expect(await within(anilist).findByText("Nada em Assistindo ou Planejo assistir no AniList.")).toBeTruthy();
+    expect(vi.mocked(api.Library).mock.calls.length).toBe(libraryCalls);
   });
 });

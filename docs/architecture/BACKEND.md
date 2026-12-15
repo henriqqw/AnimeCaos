@@ -10,11 +10,11 @@
 | `internal/app` | Casos de uso, operações canceláveis, coordenação de reprodução e eventos |
 | `internal/providers` | Fontes de anime, parser e agregação/busca canônica |
 | `internal/providers/browser.go`, `selenium.go` | Chromium ou Selenium/Firefox para ler player criado por JavaScript quando o scraping HTTP não encontra uma fonte |
-| `internal/integrations` | AniList, OAuth/contas e Discord Rich Presence |
+| `internal/integrations` | AniList, OAuth/contas, Discord Rich Presence e tempos de abertura do AniSkip |
 | `internal/manga` | Catálogo, capítulos, imagens e arquivo CBZ MangaDex |
 | `internal/downloads` | Fila concorrente, persistência de tarefas e biblioteca local |
 | `internal/media` | Proxy/gateway de mídia, HLS e arquivos locais/compactados |
-| `internal/player` | Processo MPV, IPC e estado de playback |
+| `internal/player` | Processo MPV, IPC, estado de playback e comandos da sessão (tecla ligada, texto sobre o vídeo e salto) |
 | `internal/netx` | Cliente HTTP, limites, timeout e erros de rede |
 | `internal/store` | SQLite, cache TTL, buckets e importação do legado |
 | `internal/platform` | Caminhos e operações do sistema operacional; separa o ocultamento de console de processos auxiliares da visibilidade de janelas gráficas |
@@ -61,6 +61,7 @@ Erros de métodos Wails retornam como rejeição de Promise. Erros assíncronos 
 - O player dinâmico AnimesOnlineCC usa Chrome/Chromium/Edge ou Selenium com Firefox/GeckoDriver. `ANIMECAOS_BROWSER_PATH`, `ANIMECAOS_GECKODRIVER_PATH` e `ANIMECAOS_FIREFOX_PATH` selecionam executáveis. Selenium lê a configuração JWPlayer e não tenta resolver telas de verificação. Só um navegador roda por vez no app, e as demais consultas esperam dentro do próprio prazo. O GeckoDriver roda num grupo de processos próprio fora do Windows; prazo, cancelamento e fim da sessão encerram a árvore inteira, Firefox incluído, enquanto o driver ainda está vivo. Para arquivos diretos, FFprobe identifica codecs/dimensões e a app rejeita vídeo sem áudio quando a inspeção é possível.
 - Temporada não informada fica em `0` no backend e não deve ser apresentada como temporada 0.
 - Autoplay é disparado por término natural de reprodução e não pelo fechamento manual do processo. O Play não resolve o próximo episódio antes da hora; o autoplay o resolve quando ele começa.
+- Pular abertura consulta o AniSkip uma vez por sessão do player, quando o MPV informa a duração, e só usa tempos marcados num arquivo com até 3 s de diferença dessa duração. A tecla Tab só é ligada (`keybind`) quando há tempos, e os comandos do player para pular (`BindKey`, `ShowText`, `SeekTo`) recusam uma sessão que não é a que está tocando. Ver [specs/skip-intro.md](../specs/skip-intro.md).
 - O MPV recebe `--demuxer-max-bytes=64MiB`, `--demuxer-max-back-bytes=16MiB` e `--hwdec=auto-safe`: o cache de rede fica em 64 MiB adiante e 16 MiB atrás (os padrões do mpv são 150 e 50 MiB), e a decodificação por hardware só usa métodos seguros, voltando para software nos demais.
 - Downloads gravam em temporário e só publicam arquivo final quando a operação conclui com sucesso.
 - Ao abrir a pasta de um arquivo offline no Windows, a plataforma reutiliza uma janela existente do Explorer quando encontra a pasta e a traz para frente; caso contrário, abre o diretório e aguarda a janela aparecer.

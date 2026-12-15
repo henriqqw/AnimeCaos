@@ -75,7 +75,17 @@ Todos os pedidos do serviço ao MangaDex enviam `User-Agent: AnimeCaos (+https:/
 
 O gate mantém 250 ms entre requisições. O serviço de aplicação cacheia descoberta e filtros por 15 minutos, com dados antigos disponíveis por até seis horas se a fonte falhar. Se uma consulta de prateleira falhar, as demais podem aparecer com aviso; a falha de todas retorna erro recuperável. As capas das prateleiras usam `.256.jpg` e o banner usa `.512.jpg`; imagens permanecem sob demanda.
 
+Com conta AniList ou MyAnimeList conectada, o primeiro salvamento do dia com a última página de um capítulo pede `GET /manga/{id}` para ler os links `al` e `mal` da obra (`manga.Service.TrackerLinks`). O app guarda os IDs no cache como `manga:links:v1:<id>`, renovados depois de sete dias e guardados por 30 dias para quando o MangaDex falhar; uma obra sem links também fica no cache. Regras em [specs/manga-sync.md](../specs/manga-sync.md).
+
 “Em alta” é uma ordenação por capítulo enviado mais recentemente, não uma medição de visualizações. MangaDex não dá ao mangá uma grade confiável por temporada de anime; o shelf ativo usa o status `ongoing`. O catálogo mantém crédito à plataforma e ao grupo de tradução quando ele vem no capítulo, e precisa atender pedidos de remoção dos grupos. A política oficial do MangaDex proíbe anúncios e serviços pagos no aplicativo consumidor.
+
+## Tempos de abertura e encerramento (AniSkip)
+
+`integrations.AniSkip` faz uma requisição por sessão do player, quando o MPV informa a duração do arquivo:
+
+`GET https://api.aniskip.com/v2/skip-times/{ID do MyAnimeList}/{episódio}?types[]=op&types[]=ed&types[]=recap&types[]=mixed-op&types[]=mixed-ed&episodeLength={duração}`
+
+A requisição leva o ID do anime, o número do episódio e a duração, pelo `netx.Client` comum. Com a opção em "Não pular", nada é pedido. O AniSkip responde 200 com um tempo por tipo, cada um com a duração do arquivo em que foi marcado (`episodeLength`), ou 404 quando não tem tempos; em 14/12/2026, sem `episodeLength` ele respondia 400, e os episódios 0 e 1.5 davam 404. O cache do SQLite usa a chave `aniskip:{MAL}:{episódio}:{duração em segundos}` e guarda a resposta por 7 dias (30 dias se o AniSkip falhar) e a falta de tempos por 1 dia (7 dias). Se a requisição falha sem resposta guardada, o episódio toca sem o aviso e o app não mostra erro. As regras de qual tempo vale estão em [specs/skip-intro.md](../specs/skip-intro.md).
 
 ## Agregação e identidade
 
@@ -99,6 +109,8 @@ Na resolução de episódio, o provedor selecionado começa em paralelo à desco
 
 - Detalhes: TTL suave de 30 min, TTL rígido de 24 h.
 - AniList discovery: 4 h suave e 7 dias rígido (ver `integrations.Metadata.Discover`).
+- IDs de um mangá no AniList e no MyAnimeList, lidos dos links do MangaDex: 7 dias suave e 30 dias rígido (`Service.mangaLinks`).
+- A importação da lista do AniList ou do MyAnimeList não usa cache: cada importação lê a lista da conta e, numa conta MyAnimeList, faz um pedido ao AniList para cada 50 títulos, espaçado pelo `Metadata.Gate` (`Service.ImportList`, [specs/list-import.md](../specs/list-import.md)).
 - Metadata individual e tradução têm políticas próprias descritas no código.
 - Streams resolvidos não devem ser tratados como duráveis: URLs externas podem expirar ou retornar 404. Resolução bem-sucedida é distinta de reprodução sustentada.
 - Erro de parser, catálogo vazio, timeout e episódio sem stream são situações diferentes. Alterações de seletor devem ganhar fixture e teste de erro correspondente.

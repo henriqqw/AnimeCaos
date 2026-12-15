@@ -14,6 +14,11 @@ import type {
   MangaDiscovery,
   ReadingActivity,
   Update,
+  BackupSummary,
+  RestoreSummary,
+  UndoSummary,
+  LastRestore,
+  ListImport,
 } from "./types";
 export interface API {
   Image(source: string): Promise<string>;
@@ -86,8 +91,14 @@ export interface API {
   Login(id: string, provider: string): Promise<void>;
   Logout(provider: string): Promise<void>;
   RefreshAccount(id: string, provider: string): Promise<Account>;
+  /** Adds to Minha Lista the anime the AniList or MyAnimeList account has as watching or planning; removes nothing. */
+  ImportList(id: string, provider: string): Promise<ListImport>;
   SaveSettings(v: Settings): Promise<void>;
   ClearCache(): Promise<void>;
+  /** Whether the last restore can still be undone. Export and restore are Desktop methods: they open the file dialog. */
+  LastRestore(): Promise<LastRestore>;
+  /** Puts back what the last restore changed, except what changed again after it. */
+  UndoRestore(): Promise<UndoSummary>;
   CheckUpdate(id: string): Promise<Update>;
   DownloadUpdate(id: string, info: Update): Promise<string>;
   StartupUpdateStatus(): Promise<StartupUpdateStatus>;
@@ -103,6 +114,8 @@ export interface StartupUpdateStatus {
   percent: number;
   version: string;
   done: boolean;
+  /** With state "pending": installing this version failed a short while ago, so it is not installed again by itself for a few hours. */
+  error?: string;
 }
 declare global {
   interface Window {
@@ -112,6 +125,10 @@ declare global {
         Desktop: {
           ChooseDirectory(): Promise<string>;
           ChoosePlayer(): Promise<string>;
+          /** Opens the save dialog and writes the backup there; null when the dialog is cancelled. */
+          ExportBackup(): Promise<BackupSummary | null>;
+          /** Opens the open dialog and merges the chosen backup; null when the dialog is cancelled. */
+          RestoreBackup(): Promise<RestoreSummary | null>;
           OpenLink(url: string): Promise<void>;
           StartupSplashToken(): Promise<number>;
           StartupSplashFinished(token: number): Promise<void>;

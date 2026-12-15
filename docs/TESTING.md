@@ -4,6 +4,125 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Preparação da v3.3.0 — 15/12/2026
+
+A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.3.0; as notas estão em `docs/release-notes/v3.3.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run 'TestVersionDefaultsMatchWailsJSON\|TestWhatsNewCoversTheCurrentVersion' -count=1 -v` (Windows, Go 1.27.4) | Os dois passaram. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+| `gofmt -l`, `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Na primeira rodada, `whatsNew.test.ts` recusou um destaque de 119 caracteres (o limite é 110). Depois de encurtá-lo: sem diagnósticos; 74 de 74 testes. |
+
+O workflow de release mudou desde a v3.2.0 com o DES-16 (`git diff v3.2.0 -- .github deploy cmd/package`: `release.yml`, `cmd/package`, o bootstrapper do WebView2, `windows.iss` e os dois scripts de verificação), então a publicação passa antes por um ensaio com a tag `v3.3.0-rc1`.
+
+## Falhas do atualizador — 15/12/2026
+
+Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/update -run 'TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures\|TestUpdateHelperRollsBackWhenUpdatedAppCannotStart' -count=1 -v` com o helper da `dev`, igual ao da v3.2.0 (Windows, Go 1.27.4) | O teste novo falhou: "tentativa 2 deixou instalada a versão que não abre: \"new-app\"". O teste antigo, com uma falha só, passou. |
+| Os mesmos testes depois da correção | Passaram; as três tentativas deixaram `installed.failed-<data>`, `-2` e `-3`. |
+| Mutação: `updateFailure` devolvendo "sem pausa", com `go test ./internal/app -run 'Attempt\|FailedUpdate\|ClearUpdateFailure\|AnotherVersion\|InstalledVersion' -count=1` | Falharam `TestFailedUpdateIsAnnouncedWithItsErrorInsteadOfInstalled` e `TestUnfinishedAttemptPausesTheVersionWithoutAnErrorAtFirst`. |
+| `gofmt -l` nos `.go` da cópia LF (WSL) | A primeira rodada apontou `internal/update/update.go` e `internal/app/service.go`; depois do `gofmt -w`, sem diagnósticos. |
+| `go vet ./...` e `go test ./... -count=1` (Windows, Go 1.27.4), no código do commit `f2911238` | Sem diagnósticos; todos os pacotes passaram. |
+| `go test ./internal/update -count=1` (Windows) no commit `95dc5d8b`, que acrescentou o caso da versão nova que não pode ser afastada | Passou. |
+| `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 74 de 74 testes. |
+
+Não verificado: a atualização com um pacote real que falha (os testes simulam a troca em pastas temporárias), a caixa de erro do Windows na tela (os testes trocam `ShowError` por um registro), a nova tentativa de renomeação com um antivírus real segurando arquivos, os dois smokes da release com as alterações (o do Windows só passou pelo parser do PowerShell) e o caminho do AppImage numa máquina Linux. O app não foi compilado.
+
+## Importar a lista do AniList e do MyAnimeList — 14/12/2026
+
+Mudança na PR #51; regras em [specs/list-import.md](specs/list-import.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas públicas ao AniList rodaram com Python no Windows, sem token de conta; a referência do MyAnimeList foi baixada com `curl` no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| `probe_anilist.py` (Python `urllib`, User-Agent `dev-probe/1.0`, sem token): introspecção de `Query.MediaListCollection`, `Page.media`, `MediaListCollection`, `MediaListGroup`, `MediaList` e `MediaListStatus`; `Page(perPage: 50){media(idMal_in: [1, 20, 21, 5114, 16498, 999999999], type: ANIME)}` | `MediaListCollection` aceita `userId`, `status_in`, `chunk` e `perChunk` e devolve `hasNextChunk` e `lists{entries}`; `Page.media` aceita `idMal_in`. A busca por MAL ID devolveu 5 obras, sem o ID inexistente, e One Piece com `episodes: null`. Com `X-RateLimit-Limit` 30, a consulta `Page` gastou 1 ponto e uma introspecção com 4 campos de raiz gastou 4. |
+| `probe_anilist_args.py`: descrições dos argumentos no esquema | `perChunk` "max 500", `status_in` "max 10,000 items", `perPage` "max 50". |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | `GET /users/{user_name}/animelist` aceita `status`, `limit` até 1000 e `offset` e responde `data[].node` com `paging.next`; o parâmetro `nsfw` vale para as rotas que omitem conteúdo nsfw. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sem a comparação pelo MAL ID em `ImportList` e sem o controle de repetidos em `AnimeList.add` | As duas falharam: 2 animes novos no lugar de 1; Frieren duas vezes. |
+| `gofmt -l` nos 5 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 73 de 73 testes. |
+
+Não verificado: a importação com uma conta real do AniList ou do MyAnimeList (a rota de lista do MyAnimeList não foi chamada com token), a tela de detalhes abrindo os itens importados numa sessão real do app e o caminho no Android. O app não foi compilado.
+
+## Progresso de mangá no AniList e no MyAnimeList — 14/12/2026
+
+Mudança na PR #50; regras em [specs/manga-sync.md](specs/manga-sync.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas às APIs públicas rodaram no WSL Ubuntu, sem token de conta.
+
+| Comando | Resultado |
+|---|---|
+| `manga_probe.py` (Python `urllib`, User-Agent `dev-probe/1.0`): as três prateleiras da descoberta no MangaDex (`/manga` com `order[followedCount]`, `order[latestUploadedChapter]` e `status[]=ongoing`, 20 obras cada), `GET /manga/{id}` e `/manga/{id}/aggregate?translatedLanguage[]=pt-br` de três obras | 47 obras diferentes: 44 com `links.al`, 43 com `links.mal`, 42 com os dois e 2 sem nenhum; todos os IDs eram números. `GET /manga/{id}` traz `links`; uma obra sem link para AniList ou MyAnimeList veio com `{}` ou só com outros sites. Kage no Jitsuryokusha ni Naritakute! tinha 15 números de capítulo com fração entre 72. |
+| `anilist_batches.py`: os 44 IDs do AniList em duas consultas GraphQL (`Media(id){type format status chapters}`), com 65 s entre elas | 44 de 44 com `type` e `format` `MANGA`; `chapters` conhecido em 12, todas `FINISHED`; as `RELEASING` vieram com `chapters: null`. A primeira tentativa, com os 44 IDs numa consulta só, recebeu 400: "Query costs 44; the rate limit allows at most 30 per 1 minute(s)". |
+| AniList sem token: `Media(id: 21, type: MANGA)` e `Media(id: 30013, type: MANGA)` | 404 "Not Found." para o ID do anime de One Piece; 200 com `RELEASING` e `chapters: null` para o mangá. |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | O PATCH de `/manga/{id}/my_list_status` aceita `status` (`reading`, `completed`, `on_hold`, `dropped`, `plan_to_read`) e `num_chapters_read`; `num_chapters` é 0 quando o total não é conhecido. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sincronizar a cada gravação da última página e gravar o capítulo no lugar do total | As duas falharam: três consultas ao MangaDex e três leituras e gravações em cada lista; `progress=141` no lugar de 139. |
+| `gofmt -l` nos 10 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes. |
+
+Não verificado: a sincronização com uma conta real do AniList ou do MyAnimeList, o leitor numa sessão real do app e o caminho do leitor no Android. O app não foi compilado.
+
+## Pular abertura e encerramento — 14/12/2026
+
+Mudança na PR #49; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| Consultas a `https://api.aniskip.com/v2/skip-times/{MAL}/{episódio}` com Python (`urllib`), User-Agent `dev-probe/1.0`: Frieren (MAL 52991) ep. 1 com `episodeLength` 0, 1420, 1440, 1469,9, 1470, 1500, 1510, 1559,9 e 1600; eps. 2, 5 e 10; ep. 0, ep. 1.5 e sem `episodeLength`; Kusuriya no Hitorigoto 3ª temporada (MAL 61987) ep. 1 | 200 com um tempo por tipo e o `episodeLength` de cada um; 404 para 1600 s e para os eps. 0 e 1.5; 400 sem `episodeLength`. Com 1440 s, o encerramento veio de um arquivo de 1426,06 s. |
+| `mpv_probe.py` (mpv 0.41.0, `--no-config --vo=null --ao=null`): `keybind TAB "script-message animecaos-skip"`, `keypress TAB`, `osd-overlay` e `seek` | Tab sem função padrão; `keybind` respondeu `success`, e `keypress TAB` gerou `{"event":"client-message","args":["animecaos-skip"]}`. |
+| `mpv_end_probe.py` (mpv 0.41.0): `seek` para 60,0 s e para 59,5 s num arquivo de 60 s | `end-file` com `reason` `eof` nos dois casos. |
+| Quatro mutações, cada uma com o teste que deveria pegá-la: sem a checagem de sessão em `sendTo`, sem a margem de 3 s em `fitting`, sem `!skipped[i]` em `followSkips` e sem a checagem de sessão em `lookupSkips` | As quatro falharam: "a command for another episode reached the player"; o encerramento marcado num arquivo de 1426,06 s ficou para um de 1420 s; dois saltos para a mesma abertura; "bound for s1; want s2". |
+| `ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run '^TestMPVIntegration$' -count=1 -v`, no WSL (mpv 0.41.0, Go 1.26.8) e no Windows com `D:\AnimeCaos\bin` no `PATH` (mpv 0.41.0, Go 1.27.4) | Passou nos dois, em 15,54 s e 15,88 s. |
+| Teste temporário, fora da PR (Windows, Go 1.27.4): pesquisa, detalhes e resolução pelo `Service`, duração com o FFprobe de `D:\AnimeCaos\bin` pelo gateway e consulta real ao AniSkip, para os eps. 1 e 2 de oito títulos | 27 arquivos de 7 animes em 407,8 s; resultado em [specs/skip-intro.md](specs/skip-intro.md#cobertura-medida). |
+| O mesmo teste, com o FFmpeg de `D:\AnimeCaos\bin` tirando quadros dos arquivos da AnimeFire em volta de três trechos (Frieren, Chainsaw Man e Kaiju No. 8, ep. 1) | Frieren com a abertura cerca de 3 s atrasada; Chainsaw Man e Kaiju No. 8 com trechos sobre cenas do episódio ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| `gofmt -l` nos 13 arquivos Go alterados, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes, antes e depois da mudança na dica da opção. |
+
+Não verificado: o aviso numa sessão real do MPV com janela, o MPV 0.37 do AppImage (o workflow de release roda `TestMPVIntegration` com ele) e o caminho do player no Android. O app não foi compilado.
+
+## Registro de episódios e capítulos — 14/12/2026
+
+Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| Primeira execução dos testes novos: `go test ./internal/app/ ./internal/store/ -run 'Activity\|PutIfAbsent\|LastPage\|OfflineEpisode\|WatchedEpisode\|Backup\|Restore\|Undo' -count=1 -v` (Windows, Go 1.27.4) | Falhou `TestWatchedEpisodeEntersTheLogOncePerDay`: o teste recebeu seis "Sincronização: credencial da conta indisponível: … sql: database is closed". O serviço do teste lia as contas do cofre do Windows, e os episódios tinham os IDs reais de Frieren. Nenhuma requisição saiu ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| Os mesmos testes com o cofre vazio e, depois, com o `TestMain` | Passaram. |
+| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `recordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
+| `TestOfflineEpisodeEntersTheLogUnderItsAnime` sem a exclusão de `provider` `local` em `watchedEntry` | Falhou: o arquivo local entrou no registro, com o caminho na chave. |
+| `go vet ./...` e `gofmt -l` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos, depois de dois ajustes de formatação. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, antes e depois do `TestMain`. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes. Uma execução, em paralelo com `go vet` e `go test` no Windows, falhou 1 de 70; a saída estava filtrada para o resumo, e o teste não foi identificado. As seis execuções seguintes passaram 70 de 70: três seguidas, duas com o cache do Vitest apagado e uma de novo em paralelo com `go test`. |
+
+Não verificado: o registro numa sessão real do MPV e do leitor e o caminho do player no Android. O app não foi compilado.
+
+## Backup e restauração — 14/12/2026
+
+Mudança na PR #47; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/app/ -run TestRestoreComparesHistoryByProgress -count=1` com `Merge(records, nil, …)` no lugar de `newerRecord` (Windows, Go 1.27.4) | Falhou: `history count = {Added:0 Updated:0 Kept:2}`. Sem a regra do progresso, a linha regravada por uma capa recuperada segura o episódio mais antigo. |
+| O mesmo teste com `newerRecord` | Passou. |
+| Vitest "restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer" sem as linhas que descartam o salvamento pendente em `applyRestoredData` (cópia Linux, Node 26.13.1) | Falhou: `SaveSettings` foi chamado uma vez, com as preferências de antes da restauração. |
+| `go vet . ./internal/app/ ./internal/store/ ./internal/domain/` e `gofmt -d` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos depois de uma linha em branco acrescentada em `main.go`. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram; os 10 testes novos de `internal/app` e os 5 de `internal/store` estão entre eles. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, inclusive o teste do registro para desfazer que não pode ser salvo, que no Linux depende do erro de `rename` sobre uma pasta. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes (2 arquivos), 3 deles novos. |
+| Interface real com backend simulado no navegador (Vite 6.4.4 no WSL, `mock.html`) | Configurações › Backup entre Integrações e Manutenção. Exportar mostra o caminho e as contagens; restaurar troca o tema para escuro e o áudio para dublado, recarrega a Minha Lista sem chamar `SaveSettings` e mostra "Desfazer restauração" com a data; desfazer volta tema e áudio e esconde o botão; o erro do backend aparece com `role="alert"`; em 375 px os botões empilham. |
+
+Não verificado: os diálogos nativos de salvar e abrir no Windows e no Linux e um backup real levado entre duas instalações com dados de uso. O app não foi compilado nem empacotado.
+
 ## Preparação da v3.2.0 — 07/12/2026
 
 A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.2.0; as notas estão em `docs/release-notes/v3.2.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
@@ -14,7 +133,27 @@ A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`,
 | `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26) | Sem diagnósticos; 67 de 67 testes. |
 
-O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação sai sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação saiu sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+
+### Publicação
+
+A tag `v3.2.0`, no commit `3fdaa7b` da `main` (merge da PR #45), rodou o [workflow `47867387378`](https://github.com/henriqqw/AnimeCaos/actions/runs/47867387378); os cinco jobs passaram, inclusive as verificações do `state.db` no instalador do Windows e no AppImage.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.2.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.2.0` é a Latest. |
+| `git ls-remote` da tag | `v3.2.0` aponta para `3fdaa7b`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.1.1". A lista gerada cobre `v3.1.1...v3.2.0`, com 7 PRs (#39, #40, #41, #42, #43, #44, #45). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.1.1 | v3.2.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 584,1 MB | +0,0 MB |
+| Instalador | 415,7 MB | 415,8 MB | +0,0 MB |
+| AppImage | 273,0 MB | 273,0 MB | +0,0 MB |
 
 ## Diálogo "O que há de novo" — 07/12/2026
 
@@ -177,6 +316,24 @@ Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows parou em `Tes
 | `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
 
 No runner Windows, o teste de fumaça passou na `v3.1.1-rc1` (10,4 s) e na `v3.1.1` (6,4 s), sem repetição de job (seção "Preparação da v3.1.1").
+
+## WebView2 Evergreen no Windows (DES-16) — 06/12/2026
+
+Sobre a branch `build/webview2-evergreen`, feita a partir da `dev` `70ad9986` e rebaseada sobre a `cb889cd5`. `go vet`, `go test ./...` e `go test -race ./...` foram repetidos depois do rebase; no WSL, os pacotes sem mudança vieram do cache de testes. Os comandos Go do Windows rodaram com `GOCACHE`, `GOTMPDIR`, `TEMP` e `TMP` no D:, porque o C: estava sem espaço, e com um `frontend/dist` provisório (só `index.html`), já que o Node não está instalado no Windows.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'WebView\|OlderRuntime\|ProfileRemoval' ./internal/platform/` (Windows) | Passou. `TestWebViewOptionsIgnoreAFixedRuntimeNextToTheExecutable` falhou contra o `WebViewOptions` anterior, que devolvia `WebviewBrowserPath` para o `bin/webview2` criado ao lado do binário de teste. `TestKeepsWebViewProfileWhileAFileInItIsOpen` mostrou que o Windows recusa renomear o perfil com um arquivo aberto, e o perfil fica intacto. Os testes de descarte do perfil, comparação de versões e mensagens exercitam funções novas. |
+| `go test -run TestRemoveUpdateLeftovers ./internal/app/` | Passou. Contra o `maintenance.go` anterior, `TestRemoveUpdateLeftoversDeletesTheWebView2RuntimeOfOlderPackages` falhou com o runtime da versão antiga mantido. |
+| `go test ./cmd/package/` e `go test -run 'TestPrepareInstallDirectory\|TestWaitForInstall\|TestStopBundled' ./internal/update/` | Passaram. Os testes do `cmd/package` exercitam funções novas (`wailsBuildArgs`, `forbiddenInDistribution`); o helper numa instalação sem `bin/webview2` voltou em 0,07 s. |
+| `go vet ./...` e `go test ./...` (Windows, Go 1.27.4) | Sem diagnósticos; todos os pacotes passaram. |
+| `go vet ./...` e `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Sem diagnósticos; todos os pacotes passaram. |
+| `gofmt -l` sobre os arquivos Go alterados, sem CR | Nenhum arquivo fora do padrão. |
+| Parser do Windows PowerShell 5.1 em `download-webview2-bootstrapper.ps1` e `verify-windows-install.ps1`; `release.yml` lido pelo PyYAML no WSL | Sem erros. |
+| Checagens do script do bootstrapper aplicadas, sem download, ao `MicrosoftEdgeWebview2Setup.exe` que o Wails 2.16 embute | Assinatura `Valid` de `CN=Microsoft Corporation` e produto "Microsoft Edge Update" aceitos; um arquivo sem assinatura foi recusado. |
+| Consultas do smoke Windows nesta máquina, só leitura | As chaves documentadas pela Microsoft acharam o runtime 158.0.4370.61 em `HKLM\SOFTWARE\WOW6432Node\...`. A chave sem `WOW6432Node`, que o script antigo consultava, não tem o valor, por isso o "WebView2 Runtime já presente antes do teste: False" dos runners não dizia se eles têm o runtime. O filtro por `ParentProcessId` achou o processo WebView2 filho do AnimeCaos instalado nesta máquina, que ainda usa o runtime empacotado, e o filtro por `--webview-exe-name=AnimeCaos.exe` achou os cinco processos dele. |
+
+Não verificado: a compilação do `windows.iss` (não há Inno Setup nesta máquina), o download do bootstrapper no workflow, o smoke do instalador com o WebView2 do sistema, o bootstrapper do setup e o diálogo do Wails numa máquina sem o runtime, o caso sem internet, um perfil da 155 aberto por um Evergreen mais antigo numa instalação real (só os testes com arquivos) e o tamanho dos pacotes. O app não foi compilado nem aberto: o `AGENTS.md` não permite build sem pedido explícito. Tudo isso depende do ensaio com tag `-rc` e de uma VM Windows sem WebView2.
 
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 

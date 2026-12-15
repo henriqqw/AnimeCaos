@@ -1,10 +1,64 @@
 # Changelog
 
+## Release Go/Wails v3.3.0
+
+- Reúne o backup e a restauração (PR #47), o registro de episódios e capítulos (PR #48), o pular abertura com o AniSkip (PR #49), o progresso de mangá no AniList e no MyAnimeList (PR #50), a importação da lista dessas contas (PR #51), o WebView2 Evergreen no Windows (DES-16, PR #29) e a volta à versão anterior quando uma atualização falha (PR #52).
+- O DES-16 muda o empacotamento e os smokes do workflow de release, então a versão passa antes por um ensaio com a tag `v3.3.0-rc1`.
+- Notas da versão em `docs/release-notes/v3.3.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+
+## Atualização que falha não deixa mais o app fechado (15/12/2026)
+
+- Se a versão nova não abre, ou a troca da pasta falha, o helper volta a versão anterior e a reabre. Até a v3.2.0, ele não abria nada, e cada abertura repetia a mesma atualização.
+- A versão reaberta mostra que a atualização não foi concluída, com o erro e o botão "Tentar de novo". Por 6 horas, o app não baixa nem instala essa versão sozinho.
+- A desfeita da troca usa um nome único para a cópia que não abriu e confere cada renomeação. Antes, uma segunda falha seguida deixava instalada a versão que não abre. No Windows, a renomeação espera até 10 s um antivírus ou o indexador soltar um arquivo recém-extraído.
+- Quando o app não consegue abrir, o motivo vai para `startup-error.log` e aparece numa caixa de erro. Antes, uma falha ao abrir os dados não aparecia em lugar nenhum.
+- O helper é uma cópia da versão instalada, então quem está na v3.2.0 ainda atualiza pelo helper antigo uma vez. As regras valem a partir da atualização seguinte.
+- **Entra na v3.3.0.**
+
+## Importar a lista do AniList e do MyAnimeList (14/12/2026)
+
+- Em Contas, uma conta AniList ou MyAnimeList conectada ganha o botão "Importar lista", que acrescenta à Minha Lista os animes de Assistindo e Planejo assistir. A tela de detalhes abre cada um procurando o título nas fontes, como faz com os animes da Home.
+- A importação só acrescenta: um anime que já está na Minha Lista, pela mesma chave ou pelo mesmo ID do AniList ou do MyAnimeList, fica como está, e importar de novo só traz o que entrou na conta depois. Títulos adultos ficam de fora, como na busca. Uma entrada do MyAnimeList é convertida para o AniList pelo ID; a que não tem correspondência é nomeada no resumo.
+- O cartão da conta diz quantos animes entraram, quantos já estavam e o que ficou de fora. A Minha Lista vazia ganhou o botão "Abrir Contas".
+- O progresso da conta não é copiado para o app. Regras e limites em `docs/specs/list-import.md` (PR #51). A importação não foi exercitada com conta real.
+- **Entra na v3.3.0.**
+
+## Progresso de mangá no AniList e no MyAnimeList (14/12/2026)
+
+- Com conta AniList ou MyAnimeList conectada, o capítulo lido até a última página move o progresso do mangá na lista da conta, como o player já fazia com episódios. Vale a parte inteira do número do capítulo, uma vez por capítulo e dia, e a lista nunca volta nem reabre uma obra concluída. A obra fica concluída quando o tracker conhece o total de capítulos e o capítulo chega a ele; em publicação, fica como lendo.
+- Os IDs da obra no AniList e no MyAnimeList vêm dos links que o MangaDex mantém para ela, consultados uma vez e guardados no cache. Em 14/12/2026, 44 das 47 obras das prateleiras da descoberta tinham link para o AniList e 43 para o MyAnimeList.
+- Os textos de Contas e Configurações passam a citar capítulos. Ao fechar, o app espera as sincronizações em andamento.
+- Regras e limites em `docs/specs/manga-sync.md` (PR #50). A sincronização não foi exercitada com conta real.
+- **Entra na v3.3.0.**
+
+## Pular abertura e encerramento (14/12/2026)
+
+- Quando o AniSkip tem os tempos de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar na abertura, no encerramento ou na recapitulação, e a tecla Tab pula até o fim do trecho. Só valem tempos marcados num arquivo com até 3 s de diferença de duração do que está tocando, porque a abertura muda de lugar entre arquivos do mesmo episódio. Regras em `docs/specs/skip-intro.md` (PR #49).
+- Nova opção em Configurações › Reprodução, "Abertura e encerramento": "Avisar e pular com Tab" (padrão), "Pular sozinho" ou "Não pular". Ela vai no backup com as outras preferências.
+- Os tempos do AniSkip são enviados por quem assiste e podem estar errados: numa conferência de três episódios em 14/12/2026, dois trechos cobriam cenas do episódio. Com "Pular sozinho", um tempo errado pula parte do episódio; o risco está em `docs/CODE_REVIEW.md`.
+- Os testes do pacote `app` usam um servidor local no lugar do aniskip.com.
+- **Entra na v3.3.0.**
+
+## Registro de episódios e capítulos (14/12/2026)
+
+- O app passa a guardar cada episódio assistido até o fim (fim natural ou 80% da duração, a regra da sincronização com AniList e MyAnimeList) e cada capítulo lido até a última página, um item por episódio ou capítulo por dia, com a data e a duração. Ainda não há tela: o registro é a base das estatísticas. Regras em `docs/specs/activity-log.md` (PR #48).
+- O backup leva o registro, e os resumos de exportação e restauração contam os "episódios e capítulos concluídos".
+- Os testes do pacote `app` passam a usar um cofre de credenciais vazio. Na primeira execução, um teste novo disparou a sincronização com as contas conectadas no cofre do Windows; ela falhou antes de qualquer requisição (`docs/CODE_REVIEW.md`).
+- **Entra na v3.3.0.**
+
+## Backup e restauração (14/12/2026)
+
+- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, e restaura esse arquivo em outra instalação. Contas conectadas, downloads, a pasta de downloads, o player e a janela ficam de fora.
+- Restaurar junta o backup ao que já existe: entra o que falta e, quando um item existe nos dois lados, fica o mais recente (no histórico, o progresso mais recente); nada é apagado. "Desfazer restauração" devolve o que a última restauração mudou, menos o que mudou de novo depois dela.
+- O arquivo é escolhido no diálogo nativo e gravado e lido em Go; a interface não passa caminhos ao backend. Regras e limites em `docs/specs/backup.md` (PR #47).
+- **Entra na v3.3.0.**
+
 ## Release Go/Wails v3.2.0
 
 - Leva o Rich Presence para todo o app e para o leitor de mangá, com o botão do site em toda presença (PR #42), e mostra o diálogo "O que há de novo" na primeira abertura depois de cada atualização (PR #43). Corrige também a corrida que recusava "Tentar de novo" logo depois de uma falha (PR #40).
 - O workflow de release não mudou desde a v3.1.1, então a versão sai sem ensaio `-rc`. A gravação da versão vista acontece só na primeira abertura, como os marcadores de migração, e `TestSecondLaunchOfTheSameVersionWritesNothing` cobre a comparação do `state.db` que o workflow faz.
 - Notas da versão em `docs/release-notes/v3.2.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 07/12/2026** pelo workflow `47867387378`, no commit `3fdaa7b`.
 
 ## Interface: diálogo "O que há de novo" (07/12/2026)
 
@@ -53,6 +107,15 @@
 - Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows do release falhou em `TestBundledFirefoxDynamicPlayerFixture`. A sessão Selenium aplicava 12 s por conta própria e cortava a partida a frio do Firefox no runner, embora o teste desse 18 s.
 - A sessão agora herda o prazo de quem chama. O app continua com 12 s por consulta, aplicados em `renderedPlayerURLs` e cobertos por um teste novo; o teste de fumaça dá um minuto ao Firefox e registra o tempo ao lado do prazo do app.
 - Confirmado no runner na `v3.1.1-rc1` e na `v3.1.1`: o Firefox levou 10,4 s e 6,4 s no Windows, sem repetição de job (PR #33). Comandos e resultados em `docs/TESTING.md`.
+
+## WebView2 Evergreen no Windows (06/12/2026)
+
+- **Entra na v3.3.0**, depois do ensaio com a tag `v3.3.0-rc1`. É o DES-16 de `docs/specs/performance.md`.
+- **Sintoma:** o pacote Windows levava o WebView2 Fixed Version 155.0.4283.62 em `bin\webview2`: 672,5 MB dos 1.441 MB instalados e cerca de 308 MB do ZIP, baixados de novo a cada atualização. A cópia fixa só recebia correções de segurança quando saía uma versão nova do AnimeCaos.
+- **Mudança:** o pacote não leva mais o runtime, e o app usa o WebView2 Evergreen do sistema, que vem no Windows 11 e está na grande maioria das máquinas com Windows 10. Quando ele falta, o instalador roda o bootstrapper da Microsoft em modo silencioso, para o usuário atual. O ZIP portátil pergunta antes de abrir a janela e baixa o mesmo bootstrapper, com o diálogo em português. Máquinas sem o runtime precisam de internet uma vez.
+- **Instalações antigas:** o setup apaga o `bin\webview2` de instalações até a v3.1.x, e a manutenção de dois minutos apaga o que sobrar, como depois de extrair o ZIP portátil sobre uma pasta antiga. O perfil do WebView2 continua em `%APPDATA%\AnimeCaos.exe`. Se ele foi aberto por um runtime mais novo que o instalado, o app o descarta e o WebView2 cria outro; perdem-se só preferências da interface (barra lateral e modo do leitor de mangá).
+- **Smoke Windows:** a detecção do runtime usa as chaves que a Microsoft documenta (a consulta antiga não olhava `WOW6432Node`). O instalador roda antes do portátil, sobre uma pasta com um `bin\webview2` antigo que ele precisa apagar; cada abertura exige o processo WebView2 do sistema; e o helper troca a pasta com esse processo ainda fechando.
+- Comandos e resultados em `docs/TESTING.md`. O que falta validar, o ensaio `-rc` e uma VM sem WebView2, está em `docs/CODE_REVIEW.md`.
 
 ## Release Go/Wails v3.1.0
 

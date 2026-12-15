@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/henriqqw/animecaos/internal/update"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +21,17 @@ const startupAutoUpdateOperationID = "startup-auto-update"
 // while it still runs in the tray, so reopening it several times in a row does
 // not spend the anonymous GitHub API quota (60 requests per hour per IP).
 const reopenUpdateInterval = time.Hour
+
+// updateRetryDelay spaces out automatic attempts at a version that failed to
+// install. Each attempt downloads the package again and closes the app, and a
+// failure with a lasting cause, such as an antivirus, a folder in use or a full
+// disk, would otherwise repeat at every start.
+const updateRetryDelay = 6 * time.Hour
+
+// updateInProgress is how long an attempt without a result may still belong to
+// a helper at work: the person may open the app again while the helper
+// extracts the package.
+const updateInProgress = 10 * time.Minute
 
 func startupUpdateTarget(goos, executable, appImage, flatpakID string) (string, bool) {
 	switch goos {
@@ -123,8 +136,9 @@ func (s *Service) runAutoUpdate(install bool) {
 		s.setStartupUpdateStatus(StartupUpdateStatus{State: "ready", Percent: 100, Done: true})
 		return
 	}
-	if !install || s.updateWouldInterrupt() {
-		s.setStartupUpdateStatus(StartupUpdateStatus{State: "pending", Version: info.Version, Done: true})
+	message, paused := s.updateFailure(info.Version, time.Now())
+	if !install || paused || s.updateWouldInterrupt() {
+		s.setStartupUpdateStatus(StartupUpdateStatus{State: "pending", Version: info.Version, Error: message, Done: true})
 		return
 	}
 
@@ -138,6 +152,74 @@ func (s *Service) runAutoUpdate(install bool) {
 	if err := s.InstallUpdate(path); err != nil {
 		s.setStartupUpdateStatus(StartupUpdateStatus{State: "failed", Percent: 100, Version: info.Version, Done: true})
 	}
+}
+
+// lastUpdateAttempt reads the record of the last installation in updatesDir.
+// Once the version it installed, or a newer one, runs, it removes the record
+// and reports nothing; an unreadable record is removed too.
+func lastUpdateAttempt(updatesDir, current string) (update.Attempt, bool) {
+	path := filepath.Join(updatesDir, update.AttemptFile)
+	a, err := update.ReadAttempt(path)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(path)
+		}
+		return update.Attempt{}, false
+	}
+	if !update.Newer(a.Version, current) {
+		_ = os.Remove(path)
+		return update.Attempt{}, false
+	}
+	return a, true
+}
+
+// updateFailure reports whether a recent attempt that did not install version
+// pauses its automatic installation, and the error to show while it does. An
+// attempt without an error may belong to a helper still at work, so it has
+// none to show until updateInProgress passes.
+func (s *Service) updateFailure(version string, now time.Time) (message string, paused bool) {
+	s.startupUpdateMu.RLock()
+	a, ok := s.lastAttempt, s.hasLastAttempt
+	s.startupUpdateMu.RUnlock()
+	if !ok || update.Newer(a.Version, version) || update.Newer(version, a.Version) {
+		return "", false
+	}
+	age := now.Sub(a.Started)
+	if age >= updateRetryDelay {
+		return "", false
+	}
+	message = a.Error
+	if message == "" && age >= updateInProgress {
+		message = "a instalação não terminou"
+	}
+	return message, true
+}
+
+// ClearUpdateFailure forgets the last installation that failed, so that the
+// next start installs that version again. Desktop.RestartApp calls it: the
+// banner's restart button is the person asking for the installation.
+func (s *Service) ClearUpdateFailure() error {
+	s.startupUpdateMu.Lock()
+	s.lastAttempt, s.hasLastAttempt = update.Attempt{}, false
+	s.startupUpdateMu.Unlock()
+	err := os.Remove(filepath.Join(s.db.Dir, "updates", update.AttemptFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// recordUpdateAttempt saves, in updatesDir, the installation of the package at
+// packagePath that is about to start. The version comes from the package name
+// that the release gives it (updatePackageName); it reports false when the name
+// has none.
+func recordUpdateAttempt(updatesDir, packagePath string, now time.Time) bool {
+	match := updatePackageName.FindStringSubmatch(filepath.Base(packagePath))
+	if match == nil {
+		return false
+	}
+	attempt := update.Attempt{Version: match[1], From: update.Version, Started: now}
+	return update.WriteAttempt(filepath.Join(updatesDir, update.AttemptFile), attempt) == nil
 }
 
 func (s *Service) StartupUpdateStatus() StartupUpdateStatus {
@@ -216,7 +298,13 @@ func (s *Service) InstallUpdate(path string) error {
 	if e = os.Chmod(helper.Name(), 0700); e != nil {
 		return e
 	}
+	// Before the helper starts: it adds its error to this record, and the next
+	// start reads it to pause a version that does not install.
+	recorded := recordUpdateAttempt(dir, path, time.Now())
 	if e = update.Apply(helper.Name(), path, target, os.Getpid()); e != nil {
+		if recorded {
+			_ = os.Remove(filepath.Join(dir, update.AttemptFile))
+		}
 		return e
 	}
 	s.emit("quit", nil)

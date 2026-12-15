@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
 type Anime struct {
 	ID            string                `json:"id"`
@@ -96,6 +99,7 @@ type Settings struct {
 	AutoClose    bool    `json:"autoClose"`
 	AutoCloseMS  int     `json:"autoCloseMs"`
 	Autoplay     bool    `json:"autoplay"`
+	SkipMode     string  `json:"skipMode"` // "ask", "auto" or "off": docs/specs/skip-intro.md
 	Audio        string  `json:"audio"`
 	Discord      bool    `json:"discord"`
 	Width        int     `json:"width"`
@@ -171,4 +175,102 @@ type LocalFile struct {
 	Size    int64   `json:"size"`
 	Cover   string  `json:"cover"`
 	Kind    string  `json:"kind"`
+}
+
+// BackupSummary says what a backup export wrote: the file and how many entries
+// of each list went into it. Skipped counts entries that could not be read and
+// stayed out.
+type BackupSummary struct {
+	Path     string `json:"path"`
+	Library  int    `json:"library"`
+	History  int    `json:"history"`
+	Manga    int    `json:"manga"`
+	Activity int    `json:"activity"`
+	Skipped  int    `json:"skipped"`
+}
+
+// RestoreCount says how many entries of a list a restore added, replaced with
+// the backup's newer copy, and kept because the copy here was as new or newer.
+type RestoreCount struct {
+	Added   int `json:"added"`
+	Updated int `json:"updated"`
+	Kept    int `json:"kept"`
+}
+
+// RestoreSummary says what a restore changed. CreatedAt is when the backup was
+// made (RFC 3339, empty when the file does not say). Ignored counts entries
+// this version does not restore. Preferences is "applied", "unchanged" or
+// "ignored" (the backup's preferences are not valid here). Settings are the
+// settings in force after the restore.
+type RestoreSummary struct {
+	CreatedAt   string       `json:"createdAt"`
+	Library     RestoreCount `json:"library"`
+	History     RestoreCount `json:"history"`
+	Manga       RestoreCount `json:"manga"`
+	Activity    RestoreCount `json:"activity"`
+	Ignored     int          `json:"ignored"`
+	Preferences string       `json:"preferences"`
+	Settings    Settings     `json:"settings"`
+}
+
+// UndoSummary says what undoing a restore put back. Kept counts entries left as
+// they are because they changed after the restore.
+type UndoSummary struct {
+	Restored    int      `json:"restored"`
+	Kept        int      `json:"kept"`
+	Preferences bool     `json:"preferences"`
+	Settings    Settings `json:"settings"`
+}
+
+// LastRestore says whether the last restore can still be undone, and when it
+// ran (RFC 3339).
+type LastRestore struct {
+	Undoable   bool   `json:"undoable"`
+	RestoredAt string `json:"restoredAt"`
+}
+
+// ListImport says what importing the AniList or MyAnimeList list did to Minha
+// Lista. Added counts the anime that went in and Existing the ones that were
+// already there. Adult counts adult titles left out, as search and discovery
+// leave them out. Unmatched has the MyAnimeList titles that have no AniList
+// entry, which the app cannot open.
+type ListImport struct {
+	Provider  string   `json:"provider"`
+	Added     int      `json:"added"`
+	Existing  int      `json:"existing"`
+	Adult     int      `json:"adult"`
+	Unmatched []string `json:"unmatched"`
+}
+
+// ActivityEntry is one line of the activity log: an episode watched to the end
+// or to 80% of its duration, or a manga chapter read to its last page. The log
+// keeps one entry per episode or chapter per day. Day is the local date it
+// happened on (YYYY-MM-DD) and At the Unix time of the first time that day.
+// Work is the anime's Key() or the MangaDex manga ID. Seconds is the episode's
+// duration, when the player knew it.
+type ActivityEntry struct {
+	Kind      string  `json:"kind"` // "anime" or "manga"
+	Day       string  `json:"day"`
+	At        int64   `json:"at"`
+	Work      string  `json:"work"`
+	Title     string  `json:"title"`
+	Cover     string  `json:"cover,omitempty"`
+	AniListID int     `json:"anilistId,omitempty"`
+	MALID     int     `json:"malId,omitempty"`
+	Season    int     `json:"season,omitempty"`
+	Episode   float64 `json:"episode,omitempty"`
+	Seconds   int     `json:"seconds,omitempty"`
+	Chapter   string  `json:"chapter,omitempty"` // MangaDex chapter ID
+	Number    string  `json:"number,omitempty"`  // chapter number, as MangaDex gives it
+	Language  string  `json:"language,omitempty"`
+	Pages     int     `json:"pages,omitempty"`
+}
+
+// Key names the entry in the log by its episode (season and number) or its
+// chapter, and its day.
+func (e ActivityEntry) Key() string {
+	if e.Kind == "manga" {
+		return "manga|" + e.Work + "|" + e.Chapter + "|" + e.Day
+	}
+	return "anime|" + e.Work + "|" + strconv.Itoa(e.Season) + "|" + strconv.FormatFloat(e.Episode, 'f', -1, 64) + "|" + e.Day
 }

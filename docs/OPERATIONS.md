@@ -4,7 +4,7 @@
 
 - Go conforme `go.mod` (atualmente 1.26.0).
 - Node.js/npm compatíveis com as versões travadas em `frontend/package-lock.json`.
-- Wails CLI v2 e dependências nativas para desenvolvimento: WebView2 no Windows; GTK/WebKitGTK na configuração Linux usada pelo Wails. Os pacotes de produção trazem WebView2 fixo no Windows e GTK/WebKitGTK selecionados dentro do AppImage.
+- Wails CLI v2 e dependências nativas para desenvolvimento: WebView2 no Windows; GTK/WebKitGTK na configuração Linux usada pelo Wails. No Windows, os pacotes de produção usam o WebView2 Evergreen do sistema, e o instalador roda o bootstrapper da Microsoft quando ele falta; o AppImage traz GTK/WebKitGTK selecionados.
 - MPV para reprodução e FFmpeg/FFprobe para operações de mídia.
 
 O localizador de executáveis procura primeiro no diretório do pacote e em `bin/`, depois no `PATH`. A documentação não pressupõe que esses programas estejam instalados na máquina.
@@ -40,7 +40,7 @@ go run ./cmd/animecaos details --id ID
 
 ## Dados e logs
 
-Diretório de dados e estrutura SQLite estão em [DATA_AND_MIGRATIONS.md](architecture/DATA_AND_MIGRATIONS.md). Erros de inicialização Wails podem ser registrados em `startup-error.log` no diretório de dados. Falhas do helper de atualização podem ficar em `updater-error.log` perto do executável.
+Diretório de dados e estrutura SQLite estão em [DATA_AND_MIGRATIONS.md](architecture/DATA_AND_MIGRATIONS.md). Quando o app não abre, o motivo fica em `startup-error.log` no diretório de dados, e uma caixa de erro mostra o mesmo texto. Os erros fatais que o Wails e o WebView2 escrevem pelo `log` padrão ainda não chegam a esse arquivo. Falhas do helper de atualização ficam em `updates/updater-error.log` e no registro `updates/update-status.json`, porque a cópia do helper roda de `updates/`. Rodado à mão, como no smoke da release, o helper grava `updater-error.log` ao lado do executável usado.
 
 A tela Diagnóstico pode mostrar caminhos locais e disponibilidade de ferramentas. Antes de compartilhar logs, remova tokens, caminhos pessoais, cookies e URLs assinadas.
 

@@ -103,6 +103,39 @@ func (s *Service) Search(ctx context.Context, q string) ([]domain.Manga, error) 
 	return out, nil
 }
 
+// Links is where a MangaDex manga is on AniList and MyAnimeList: the IDs
+// MangaDex keeps in its links, 0 where it has none.
+type Links struct {
+	AniList int `json:"anilist,omitempty"`
+	MAL     int `json:"mal,omitempty"`
+}
+
+// TrackerLinks reads the AniList and MyAnimeList IDs of the manga from its
+// MangaDex links (attributes.links.al and .mal). A link that is not a
+// positive whole number counts as none.
+func (s *Service) TrackerLinks(ctx context.Context, id string) (Links, error) {
+	var r struct {
+		Data struct {
+			Attributes struct {
+				Links map[string]string `json:"links"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if e := s.get(ctx, "/manga/"+url.PathEscape(id), &r); e != nil {
+		return Links{}, e
+	}
+	links := r.Data.Attributes.Links
+	return Links{AniList: linkID(links["al"]), MAL: linkID(links["mal"])}, nil
+}
+
+func linkID(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
 type mangaListResponse struct {
 	Data []struct {
 		ID         string `json:"id"`

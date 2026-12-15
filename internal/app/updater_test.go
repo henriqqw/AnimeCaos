@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/player"
+	"github.com/henriqqw/animecaos/internal/update"
 )
 
 // openPlayer reports an MPV session that is still open (paused or playing).
@@ -56,7 +57,12 @@ func newerReleaseServer(t *testing.T) (*httptest.Server, func() []string) {
 
 func newUpdateTestService(t *testing.T, server *httptest.Server, api string) *Service {
 	t.Helper()
-	s, err := New(context.Background(), t.TempDir(), nil)
+	return newUpdateTestServiceIn(t, t.TempDir(), server, api)
+}
+
+func newUpdateTestServiceIn(t *testing.T, dir string, server *httptest.Server, api string) *Service {
+	t.Helper()
+	s, err := New(context.Background(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,5 +219,142 @@ func TestInitialReportsThePlatform(t *testing.T) {
 	defer s.Close()
 	if got := s.Initial().Platform; got != runtime.GOOS {
 		t.Fatalf("Initial().Platform = %q, want %q", got, runtime.GOOS)
+	}
+}
+
+// writeAttempt leaves, in the data folder dir, the record of an installation
+// that an earlier run started.
+func writeAttempt(t *testing.T, dir string, a update.Attempt) string {
+	t.Helper()
+	updates := filepath.Join(dir, "updates")
+	if err := os.MkdirAll(updates, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(updates, update.AttemptFile)
+	if err := update.WriteAttempt(path, a); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A version that failed to install is not downloaded and installed again at
+// every start: the app announces it with the error for updateRetryDelay.
+func TestFailedUpdateIsAnnouncedWithItsErrorInsteadOfInstalled(t *testing.T) {
+	server, downloads := newerReleaseServer(t)
+	dir := t.TempDir()
+	writeAttempt(t, dir, update.Attempt{Version: "99.0.0", From: update.Version, Started: time.Now().Add(-time.Minute), Error: "pasta em uso"})
+	s := newUpdateTestServiceIn(t, dir, server, server.URL+"/latest")
+
+	s.runAutoUpdate(true)
+	if status := s.StartupUpdateStatus(); status.State != "pending" || status.Version != "99.0.0" || status.Error != "pasta em uso" || !status.Done {
+		t.Fatalf("status after a failed installation = %+v", status)
+	}
+	if got := downloads(); len(got) != 0 {
+		t.Fatalf("downloaded %v again right after the failure", got)
+	}
+}
+
+func TestFailedUpdateIsInstalledAgainAfterTheRetryDelay(t *testing.T) {
+	server, downloads := newerReleaseServer(t)
+	dir := t.TempDir()
+	writeAttempt(t, dir, update.Attempt{Version: "99.0.0", Started: time.Now().Add(-updateRetryDelay - time.Minute), Error: "pasta em uso"})
+	s := newUpdateTestServiceIn(t, dir, server, server.URL+"/latest")
+
+	s.runAutoUpdate(true)
+	if got := downloads(); len(got) == 0 {
+		t.Fatal("the installation stayed paused after the retry delay")
+	}
+	if status := s.StartupUpdateStatus(); status.Error != "" {
+		t.Fatalf("status kept the old error: %+v", status)
+	}
+}
+
+// A failure of an older version does not hold back a newer release.
+func TestFailureOfAnotherVersionDoesNotPauseTheUpdate(t *testing.T) {
+	server, downloads := newerReleaseServer(t)
+	dir := t.TempDir()
+	writeAttempt(t, dir, update.Attempt{Version: "98.0.0", Started: time.Now().Add(-time.Minute), Error: "pasta em uso"})
+	s := newUpdateTestServiceIn(t, dir, server, server.URL+"/latest")
+
+	s.runAutoUpdate(true)
+	if got := downloads(); len(got) == 0 {
+		t.Fatal("the failure of 98.0.0 paused the installation of 99.0.0")
+	}
+}
+
+// The helper may still be extracting the package when the person opens the
+// app again: the version waits, with no error to show until
+// updateInProgress passes.
+func TestUnfinishedAttemptPausesTheVersionWithoutAnErrorAtFirst(t *testing.T) {
+	server, downloads := newerReleaseServer(t)
+	dir := t.TempDir()
+	started := time.Now().Add(-time.Minute)
+	writeAttempt(t, dir, update.Attempt{Version: "99.0.0", Started: started})
+	s := newUpdateTestServiceIn(t, dir, server, server.URL+"/latest")
+
+	if message, paused := s.updateFailure("99.0.0", started.Add(2*time.Minute)); !paused || message != "" {
+		t.Fatalf("two minutes in: message=%q paused=%v", message, paused)
+	}
+	if message, paused := s.updateFailure("99.0.0", started.Add(30*time.Minute)); !paused || message != "a instalação não terminou" {
+		t.Fatalf("thirty minutes in: message=%q paused=%v", message, paused)
+	}
+	s.runAutoUpdate(true)
+	if got := downloads(); len(got) != 0 {
+		t.Fatalf("downloaded %v while the helper may still be at work", got)
+	}
+}
+
+// Once the version that the record names runs, the record has served.
+func TestRunningTheInstalledVersionRemovesTheAttemptRecord(t *testing.T) {
+	dir := t.TempDir()
+	path := writeAttempt(t, dir, update.Attempt{Version: update.Version, Started: time.Now(), Error: "pasta em uso"})
+	s, err := New(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("record kept after the update installed: %v", err)
+	}
+	if _, paused := s.updateFailure(update.Version, time.Now()); paused {
+		t.Fatal("the installed version is still paused")
+	}
+}
+
+// The banner's restart button asks for the installation, so the next start
+// installs at once.
+func TestClearUpdateFailureLetsTheNextStartInstall(t *testing.T) {
+	server, downloads := newerReleaseServer(t)
+	dir := t.TempDir()
+	path := writeAttempt(t, dir, update.Attempt{Version: "99.0.0", Started: time.Now(), Error: "pasta em uso"})
+	s := newUpdateTestServiceIn(t, dir, server, server.URL+"/latest")
+
+	if err := s.ClearUpdateFailure(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("record kept: %v", err)
+	}
+	s.runAutoUpdate(true)
+	if got := downloads(); len(got) == 0 {
+		t.Fatal("the installation stayed paused after the person asked for it")
+	}
+	if err := s.ClearUpdateFailure(); err != nil {
+		t.Fatalf("clearing without a record: %v", err)
+	}
+}
+
+func TestInstallationRecordTakesTheVersionFromThePackageName(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	if !recordUpdateAttempt(dir, filepath.Join(dir, "AnimeCaos-3.3.0-windows-amd64.zip"), now) {
+		t.Fatal("the attempt was not recorded")
+	}
+	a, err := update.ReadAttempt(filepath.Join(dir, update.AttemptFile))
+	if err != nil || a.Version != "3.3.0" || a.From != update.Version || !a.Started.Equal(now) || a.Error != "" {
+		t.Fatalf("record = %+v, err=%v", a, err)
+	}
+	if recordUpdateAttempt(dir, filepath.Join(dir, "pacote.zip"), now) {
+		t.Fatal("recorded a package whose name has no version")
 	}
 }

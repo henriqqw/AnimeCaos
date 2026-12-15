@@ -6,7 +6,7 @@ O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os
 
 ## Falhas do atualizador — 15/12/2026
 
-Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `f2911238`, com quebras de linha LF.
+Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.
 
 | Comando | Resultado |
 |---|---|
@@ -14,7 +14,8 @@ Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [a
 | Os mesmos testes depois da correção | Passaram; as três tentativas deixaram `installed.failed-<data>`, `-2` e `-3`. |
 | Mutação: `updateFailure` devolvendo "sem pausa", com `go test ./internal/app -run 'Attempt\|FailedUpdate\|ClearUpdateFailure\|AnotherVersion\|InstalledVersion' -count=1` | Falharam `TestFailedUpdateIsAnnouncedWithItsErrorInsteadOfInstalled` e `TestUnfinishedAttemptPausesTheVersionWithoutAnErrorAtFirst`. |
 | `gofmt -l` nos `.go` da cópia LF (WSL) | A primeira rodada apontou `internal/update/update.go` e `internal/app/service.go`; depois do `gofmt -w`, sem diagnósticos. |
-| `go vet ./...` e `go test ./... -count=1` (Windows, Go 1.27.4) | Sem diagnósticos; todos os pacotes passaram. |
+| `go vet ./...` e `go test ./... -count=1` (Windows, Go 1.27.4), no código do commit `f2911238` | Sem diagnósticos; todos os pacotes passaram. |
+| `go test ./internal/update -count=1` (Windows) no commit `95dc5d8b`, que acrescentou o caso da versão nova que não pode ser afastada | Passou. |
 | `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 74 de 74 testes. |
 

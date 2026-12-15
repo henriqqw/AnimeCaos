@@ -5,7 +5,7 @@
  * every release adds its entry here when the version is bumped
  * (CONTRIBUTING.md, release step 1); version_consistency_test.go checks it.
  */
-export type WhatsNewIcon = "downloads" | "refresh" | "list" | "play" | "manga" | "history" | "search" | "settings" | "external" | "discord";
+export type WhatsNewIcon = "downloads" | "refresh" | "list" | "play" | "manga" | "history" | "search" | "settings" | "external" | "discord" | "folder";
 export type WhatsNewItem = { icon: WhatsNewIcon; title: string; text: string };
 export type WhatsNewRelease = {
   version: string;
@@ -20,6 +20,21 @@ export type WhatsNewRelease = {
 };
 
 export const releases: WhatsNewRelease[] = [
+  {
+    version: "3.3.0",
+    date: "2026-12-15",
+    headline: "Sua lista e seu progresso andam com você",
+    items: [
+      { icon: "list", title: "Importar a lista", text: "“Importar lista”, em Contas, traz o que você assiste ou planeja ver no AniList ou no MyAnimeList." },
+      { icon: "manga", title: "Mangá nas contas", text: "Terminar um capítulo atualiza o progresso do mangá no AniList e no MyAnimeList, como os episódios." },
+      { icon: "play", title: "Pular abertura", text: "Quando a abertura ou o encerramento é conhecido, o player avisa e a tecla Tab pula o trecho." },
+      { icon: "folder", title: "Backup", text: "Configurações › Backup leva sua lista, seu histórico e suas preferências para outro computador." },
+    ],
+    fixes: [
+      "Se uma atualização não abrir, o app volta para a versão anterior e avisa, em vez de ficar fechado.",
+      "O Windows passa a usar o WebView2 do sistema, e o download do app ficou bem menor.",
+    ],
+  },
   {
     version: "3.2.0",
     date: "2026-12-07",

@@ -98,7 +98,12 @@ function Start-AppAndWaitForWebView([string]$appPath, [string]$dataDir) {
     }
     Start-Sleep -Milliseconds 500
   }
-  if (-not (Test-Path -LiteralPath $database)) { throw "AnimeCaos não criou state.db em 35 segundos" }
+  if (-not (Test-Path -LiteralPath $database)) {
+    # Uma falha de abertura deixa a caixa de erro aberta, então o processo não termina; o motivo já está no log.
+    $log = Join-Path $dataDir "startup-error.log"
+    $detail = if (Test-Path -LiteralPath $log) { " $(Get-Content -LiteralPath $log -Raw)" } else { '' }
+    throw "AnimeCaos não criou state.db em 35 segundos.$detail"
+  }
   $runtime = Wait-AppWebView $process.Id $appPath
   Write-Output "WebView2 do app: $runtime"
 }

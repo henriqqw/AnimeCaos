@@ -4,6 +4,23 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Falhas do atualizador — 15/12/2026
+
+Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/update -run 'TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures\|TestUpdateHelperRollsBackWhenUpdatedAppCannotStart' -count=1 -v` com o helper da `dev`, igual ao da v3.2.0 (Windows, Go 1.27.4) | O teste novo falhou: "tentativa 2 deixou instalada a versão que não abre: \"new-app\"". O teste antigo, com uma falha só, passou. |
+| Os mesmos testes depois da correção | Passaram; as três tentativas deixaram `installed.failed-<data>`, `-2` e `-3`. |
+| Mutação: `updateFailure` devolvendo "sem pausa", com `go test ./internal/app -run 'Attempt\|FailedUpdate\|ClearUpdateFailure\|AnotherVersion\|InstalledVersion' -count=1` | Falharam `TestFailedUpdateIsAnnouncedWithItsErrorInsteadOfInstalled` e `TestUnfinishedAttemptPausesTheVersionWithoutAnErrorAtFirst`. |
+| `gofmt -l` nos `.go` da cópia LF (WSL) | A primeira rodada apontou `internal/update/update.go` e `internal/app/service.go`; depois do `gofmt -w`, sem diagnósticos. |
+| `go vet ./...` e `go test ./... -count=1` (Windows, Go 1.27.4), no código do commit `f2911238` | Sem diagnósticos; todos os pacotes passaram. |
+| `go test ./internal/update -count=1` (Windows) no commit `95dc5d8b`, que acrescentou o caso da versão nova que não pode ser afastada | Passou. |
+| `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 74 de 74 testes. |
+
+Não verificado: a atualização com um pacote real que falha (os testes simulam a troca em pastas temporárias), a caixa de erro do Windows na tela (os testes trocam `ShowError` por um registro), a nova tentativa de renomeação com um antivírus real segurando arquivos, os dois smokes da release com as alterações (o do Windows só passou pelo parser do PowerShell) e o caminho do AppImage numa máquina Linux. O app não foi compilado.
+
 ## Importar a lista do AniList e do MyAnimeList — 14/12/2026
 
 Mudança na PR #51; regras em [specs/list-import.md](specs/list-import.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas públicas ao AniList rodaram com Python no Windows, sem token de conta; a referência do MyAnimeList foi baixada com `curl` no WSL Ubuntu.

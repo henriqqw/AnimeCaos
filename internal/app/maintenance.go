@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	updateBackupSuffix = regexp.MustCompile(`^\.(previous-\d{8}-\d{6}|failed)$`)
+	updateBackupSuffix = regexp.MustCompile(`^\.((previous|failed)-\d{8}-\d{6}(-\d+)?|failed)$`)
 	updatePackageName  = regexp.MustCompile(`^AnimeCaos-(.+)-(windows-amd64\.zip|x86_64\.AppImage)$`)
 )
 
@@ -65,7 +65,7 @@ func removeUpdateLeftovers(target, updatesDir, version string, now time.Time) {
 
 // updateLeftovers lists, next to target, the previous install and the failed
 // copy that the update helper names <target>.previous-<timestamp> and
-// <target>.failed, but only when they look like an AnimeCaos install of the
+// <target>.failed-<timestamp> (<target>.failed up to v3.2.0), but only when they look like an AnimeCaos install of the
 // same kind as target. Inside a Windows install it lists the WebView2 runtime
 // that packages up to v3.1.x carried. In updatesDir it lists abandoned helper
 // copies and partial downloads, and packages that are not newer than version.

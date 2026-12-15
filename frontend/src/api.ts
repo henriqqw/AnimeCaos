@@ -114,6 +114,8 @@ export interface StartupUpdateStatus {
   percent: number;
   version: string;
   done: boolean;
+  /** With state "pending": installing this version failed a short while ago, so it is not installed again by itself for a few hours. */
+  error?: string;
 }
 declare global {
   interface Window {

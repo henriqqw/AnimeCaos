@@ -440,6 +440,8 @@ export default function App() {
     !startupSplashVisible && startupUpdate.state === "pending" && startupUpdate.version !== dismissedUpdateVersion
       ? startupUpdate.version
       : "";
+  // Installing this version failed a short while ago: the helper reopened this version, and the backend waits a few hours before installing it again by itself.
+  const failedUpdateError = pendingUpdateVersion ? startupUpdate.error ?? "" : "";
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
     queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
@@ -750,13 +752,16 @@ export default function App() {
         {pendingUpdateVersion && (
           <div role="status" className="alert update-notice">
             <span>
-              {restartable
-                ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
-                : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError
+                ? `A atualização para a versão ${pendingUpdateVersion} não foi concluída, e o AnimeCaos continua na versão ${version}. Ele tenta de novo sozinho em algumas horas.${restartable && restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                : restartable
+                  ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                  : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError && <small className="update-notice-detail">{failedUpdateError}</small>}
             </span>
             {restartable && (
               <button type="button" className="update-notice-action" onClick={restartForUpdate}>
-                Reiniciar e atualizar
+                {failedUpdateError ? "Tentar de novo" : "Reiniciar e atualizar"}
               </button>
             )}
             <button type="button" aria-label="Fechar aviso de atualização" onClick={() => setDismissedUpdateVersion(pendingUpdateVersion)}>

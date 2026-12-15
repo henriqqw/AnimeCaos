@@ -23,3 +23,7 @@ func waitParent(pid int, timeout time.Duration) error {
 }
 
 func prepareInstallDirectory(string) error { return nil }
+
+// transientRenameError is false outside Windows: a rename there does not fail
+// because another process holds a file.
+func transientRenameError(error) bool { return false }

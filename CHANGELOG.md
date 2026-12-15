@@ -1,5 +1,14 @@
 # Changelog
 
+## Atualização que falha não deixa mais o app fechado (15/12/2026)
+
+- Se a versão nova não abre, ou a troca da pasta falha, o helper volta a versão anterior e a reabre. Até a v3.2.0, ele não abria nada, e cada abertura repetia a mesma atualização.
+- A versão reaberta mostra que a atualização não foi concluída, com o erro e o botão "Tentar de novo". Por 6 horas, o app não baixa nem instala essa versão sozinho.
+- A desfeita da troca usa um nome único para a cópia que não abriu e confere cada renomeação. Antes, uma segunda falha seguida deixava instalada a versão que não abre. No Windows, a renomeação espera até 10 s um antivírus ou o indexador soltar um arquivo recém-extraído.
+- Quando o app não consegue abrir, o motivo vai para `startup-error.log` e aparece numa caixa de erro. Antes, uma falha ao abrir os dados não aparecia em lugar nenhum.
+- O helper é uma cópia da versão instalada, então quem está na v3.2.0 ainda atualiza pelo helper antigo uma vez. As regras valem a partir da atualização seguinte.
+- **Ainda não lançado:** entra na versão seguinte à v3.2.0.
+
 ## Importar a lista do AniList e do MyAnimeList (14/12/2026)
 
 - Em Contas, uma conta AniList ou MyAnimeList conectada ganha o botão "Importar lista", que acrescenta à Minha Lista os animes de Assistindo e Planejo assistir. A tela de detalhes abre cada um procurando o título nas fontes, como faz com os animes da Home.

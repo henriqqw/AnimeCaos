@@ -80,8 +80,8 @@ type Service struct {
 	lastUpdateCheck   time.Time // last check that found no update; guarded by startupUpdateMu
 	// lastAttempt is the installation that the previous run started and that
 	// did not install its version (lastUpdateAttempt); guarded by startupUpdateMu.
-	lastAttempt    update.Attempt
-	hasLastAttempt bool
+	lastAttempt       update.Attempt
+	hasLastAttempt    bool
 	bookRelease       func()
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex

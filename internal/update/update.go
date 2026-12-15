@@ -243,6 +243,7 @@ func newApplyCommand(helper, packagePath, target string, pid int) *exec.Cmd {
 	platform.HideConsole(cmd)
 	return cmd
 }
+
 // RunHelper is the helper's entry point (main.go, --apply-update). It replaces
 // target with the package once the process pid exits and opens the new
 // version. When the update fails, it records the error in updater-error.log

@@ -21,7 +21,7 @@ As assinaturas exatas de tipos estão em `frontend/src/api.ts`; os DTOs e tags J
 | Contas | `Accounts() → Account[]`, `Login(operationID, provider)` (`anilist`, `mal`, `discord`), `Logout(provider)`, `RefreshAccount(operationID, provider) → Account` |
 
 O DTO `Account` inclui `externalId` opcional para o ID Discord; tokens permanecem no cofre e não são enviados aos bindings. O login Discord abre o navegador e recebe o OAuth no loopback `127.0.0.1:9744`.
-| Atualização | `CheckUpdate(operationID) → Update`, `DownloadUpdate(operationID, Update) → path`, `InstallUpdate(path)`, `StartupUpdateStatus() → {state, percent, version, done}` |
+| Atualização | `CheckUpdate(operationID) → Update`, `DownloadUpdate(operationID, Update) → path`, `InstallUpdate(path)`, `StartupUpdateStatus() → {state, percent, version, done, error?}` (`error` vem com `pending` quando a instalação dessa versão falhou há menos de 6 h e a instalação automática dela está pausada), `ClearUpdateFailure()` (esquece a falha; o `Desktop.RestartApp` chama antes de reiniciar) |
 
 Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou substituir uma operação antiga. O serviço aplica timeouts próprios; consulte `internal/app/service.go` para valores e mudanças de implementação.
 
@@ -37,7 +37,7 @@ Métodos que recebem `operationID` permitem ao frontend cancelar uma chamada ou 
 | `RestoreBackup() → RestoreSummary \| null` | Abre o diálogo de abrir e junta o backup escolhido a esta instalação; `null` quando o diálogo é cancelado |
 | `OpenLink(url)` | Abre URL no navegador do sistema |
 | `StartupSplashToken() → number` e `StartupSplashFinished(token)` | Geração da splash e retirada da janela do topo depois do fade |
-| `RestartApp()` | Fecha e reabre o app, como “Reiniciar” na bandeja; a interface só oferece quando `Initial().restartable` |
+| `RestartApp()` | Fecha e reabre o app, como “Reiniciar” na bandeja, depois de apagar o registro de uma instalação que falhou (`ClearUpdateFailure`), para a próxima abertura instalar a versão; a interface só oferece quando `Initial().restartable` |
 
 O caminho do backup nunca vem da interface: `app.ExportBackup` e `app.RestoreBackup` são funções, não métodos do `Service`, e só o `Desktop` as chama, com o arquivo escolhido no diálogo. As regras estão na [especificação de backup e restauração](../specs/backup.md).
 

@@ -40,7 +40,7 @@ go run ./cmd/animecaos details --id ID
 
 ## Dados e logs
 
-Diretório de dados e estrutura SQLite estão em [DATA_AND_MIGRATIONS.md](architecture/DATA_AND_MIGRATIONS.md). Erros de inicialização Wails podem ser registrados em `startup-error.log` no diretório de dados. Falhas do helper de atualização podem ficar em `updater-error.log` perto do executável.
+Diretório de dados e estrutura SQLite estão em [DATA_AND_MIGRATIONS.md](architecture/DATA_AND_MIGRATIONS.md). Quando o app não abre, o motivo fica em `startup-error.log` no diretório de dados, e uma caixa de erro mostra o mesmo texto. Os erros fatais que o Wails e o WebView2 escrevem pelo `log` padrão ainda não chegam a esse arquivo. Falhas do helper de atualização ficam em `updates/updater-error.log` e no registro `updates/update-status.json`, porque a cópia do helper roda de `updates/`. Rodado à mão, como no smoke da release, o helper grava `updater-error.log` ao lado do executável usado.
 
 A tela Diagnóstico pode mostrar caminhos locais e disponibilidade de ferramentas. Antes de compartilhar logs, remova tokens, caminhos pessoais, cookies e URLs assinadas.
 

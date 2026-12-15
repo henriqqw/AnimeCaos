@@ -393,7 +393,7 @@ func swapInstall(target, next, exe string, launch func(string) error) (reopen st
 	}
 	failed := freePath(target + ".failed-" + stamp)
 	if err := renameWithRetry(target, failed); err != nil {
-		return "", fmt.Errorf("%w; a versão nova continua em %s porque não pôde ser movida: %w", launchErr, target, err)
+		return "", fmt.Errorf("%w; a versão nova continua em %s porque não pôde ser movida, e a anterior ficou em %s: %w", launchErr, target, backup, err)
 	}
 	if err := renameWithRetry(backup, target); err != nil {
 		return "", fmt.Errorf("%w; a versão anterior ficou em %s: %w", launchErr, backup, err)

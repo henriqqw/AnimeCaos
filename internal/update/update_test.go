@@ -340,6 +340,31 @@ func TestUpdateHelperReportsWhereThePreviousVersionIsWhenItCannotBeRestored(t *t
 	}
 }
 
+// When the new version cannot be moved aside, it stays in the folder: nothing
+// is reopened, and the error says where the previous version is.
+func TestUpdateHelperReportsWhereThePreviousVersionIsWhenTheNewOneCannotBeMoved(t *testing.T) {
+	root := t.TempDir()
+	target := installOldApp(t, root)
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	lockErr := errors.New("pasta bloqueada")
+	failRename(t, lockErr, func(_, to string) bool { return strings.Contains(filepath.Base(to), ".failed-") })
+	launchErr := errors.New("startup failed")
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+	if !errors.Is(err, launchErr) || !errors.Is(err, lockErr) {
+		t.Fatalf("update error = %v, want the startup failure and the failed rename", err)
+	}
+	if reopen != "" {
+		t.Fatalf("reopen = %q, but the folder holds the version that does not open", reopen)
+	}
+	backups, _ := filepath.Glob(target + ".previous-*")
+	if len(backups) != 1 || !strings.Contains(err.Error(), backups[0]) {
+		t.Fatalf("error %q does not name the previous version among %v", err, backups)
+	}
+}
+
 // The reopened app reads the record when it starts, so the error has to be in
 // it before the helper opens the app.
 func TestHelperFailureIsRecordedBeforeThePreviousVersionReopens(t *testing.T) {

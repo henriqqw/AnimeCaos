@@ -363,6 +363,28 @@ pacotes Windows continuam sem Authenticode, como registra
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
 
+## Release v3.3.0 publicada — 15/12/2026
+
+A [v3.3.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.3.0) foi publicada em 15/12/2026 às 03:12
+(horário de Brasília) pelo [workflow `49475584156`](https://github.com/henriqqw/AnimeCaos/actions/runs/49475584156).
+A tag aponta para `d9da531`, o merge da PR #54 na `main`. Como o DES-16 mudou o
+empacotamento e os scripts de verificação, a tag `v3.3.0-rc1`, no mesmo commit, ensaiou
+o pipeline antes ([workflow `49473858332`](https://github.com/henriqqw/AnimeCaos/actions/runs/49473858332),
+os cinco jobs passaram e a pré-release saiu com os seis arquivos). O endpoint
+`/releases/latest` aponta para `v3.3.0`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.3.0-windows-amd64.zip` | 291.764.737 bytes | `f2b28bdd4539ae5f69ea310e97f07f93f0975b479c513ada5d5a473cee14b94a` |
+| `AnimeCaos-3.3.0-windows-setup.exe` | 209.125.704 bytes | `eaca720014016946b5b6be925fb6eacfd1664c7a17254d15f63b0e025a040304` |
+| `AnimeCaos-3.3.0-x86_64.AppImage` | 286.321.144 bytes | `c727f6ce30353ec4c4ff9d2d1e094c9c0fcdfb796405d2f570b9944583b3deae` |
+
+Os hashes de `SHA256SUMS` conferem com os digests SHA-256 dos três pacotes
+informados pela API do GitHub, e o manifesto tem assinatura Sigstore. Os
+pacotes Windows continuam sem Authenticode. Sem o WebView2 fixo, o ZIP ficou
+com 48% do tamanho da v3.2.0 e o instalador, com 48%. Instalações v3.0.5 a v3.2.0
+recebem a versão pelo atualizador, ainda pelo helper da versão instalada.
+
 ## Release v3.2.0 publicada — 07/12/2026
 
 A [v3.2.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.2.0) foi publicada em 07/12/2026 às 13:48

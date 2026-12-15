@@ -257,6 +257,21 @@ describe("aviso de atualização", () => {
     expect(screen.queryByText(/Versão 3\.0\.7 disponível/)).toBeNull();
   });
 
+  // The helper reopened the previous version after a failed update; the backend paused that version.
+  it("mostra a atualização que falhou com o erro e tenta de novo pelo aviso", async () => {
+    (window as { go?: unknown }).go = { app: { Service: { StartupUpdateStatus: () => undefined } } };
+    vi.mocked(api.StartupUpdateStatus).mockResolvedValue({ state: "pending", percent: 0, version: "3.3.0", done: true, error: "processos ainda usam a pasta" });
+    vi.mocked(api.Initial).mockResolvedValue({ settings, version: "3.2.1", accounts: [], restartable: true });
+
+    await renderReadyApp();
+    const notice = await screen.findByText("A atualização para a versão 3.3.0 não foi concluída, e o AnimeCaos continua na versão 3.2.1. Ele tenta de novo sozinho em algumas horas.");
+    expect(notice.closest('[role="status"]')?.textContent).toContain("processos ainda usam a pasta");
+    expect(screen.queryByRole("button", { name: "Reiniciar e atualizar" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(desktopMock.RestartApp).toHaveBeenCalledTimes(1);
+  });
+
   // The tray menu shows the window without reloading it, so the status arrives as an event.
   it("mostra a versão encontrada ao reabrir pela bandeja sem oferecer reinício onde ele não existe", async () => {
     await renderReadyApp();

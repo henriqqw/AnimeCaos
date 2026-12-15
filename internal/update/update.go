@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/henriqqw/animecaos/internal/netx"
 	"github.com/henriqqw/animecaos/internal/platform"
@@ -242,13 +243,60 @@ func newApplyCommand(helper, packagePath, target string, pid int) *exec.Cmd {
 	platform.HideConsole(cmd)
 	return cmd
 }
+// RunHelper is the helper's entry point (main.go, --apply-update). It replaces
+// target with the package once the process pid exits and opens the new
+// version. When the update fails, it records the error in updater-error.log
+// and in the attempt record, both next to the helper copy, and reopens the
+// version left in target: the person is not left without the app, and the
+// next start knows that this version failed. When target holds no version
+// that it can open, it shows the error instead.
 func RunHelper(packagePath, target string, pid int) error {
-	return runHelper(packagePath, target, pid, launchUpdatedApp)
+	reopen, err := runHelper(packagePath, target, pid, launchUpdatedApp)
+	if err == nil {
+		return nil
+	}
+	return reportFailure(filepath.Dir(os.Args[0]), reopen, err, startApp, platform.ShowError)
 }
 
-func launchUpdatedApp(path string) error {
+// reportFailure records err in dir, the folder of the helper copy, and then
+// opens reopen. The record comes first because the reopened app reads it at
+// startup. Without a version to reopen, or when it does not start, it shows
+// err.
+func reportFailure(dir, reopen string, err error, start func(string) error, show func(title, message string)) error {
+	_ = os.WriteFile(filepath.Join(dir, "updater-error.log"), []byte(err.Error()), 0600)
+	recordFailure(filepath.Join(dir, AttemptFile), err)
+	if reopen != "" {
+		startErr := start(reopen)
+		if startErr == nil {
+			return err
+		}
+		err = fmt.Errorf("%w; não foi possível reabrir a versão anterior: %w", err, startErr)
+	}
+	show("AnimeCaos", "A atualização do AnimeCaos não foi concluída, e o app não pôde ser reaberto.\n\n"+err.Error())
+	return err
+}
+
+// startApp opens the version left in the install without waiting for it. It
+// inherits the helper's working directory, outside the install.
+func startApp(path string) error {
 	cmd := exec.Command(path)
 	platform.HideConsole(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// launchUpdatedApp opens the new version and waits three seconds: an exit in
+// that window means that the version cannot open. The process gets
+// LaunchedByUpdaterEnv, so a startup failure in that window ends it at once
+// instead of waiting on a message box (main.go). The error carries what the
+// new version wrote to startup-error.log.
+func launchUpdatedApp(path string) error {
+	cmd := exec.Command(path)
+	cmd.Env = append(os.Environ(), platform.LaunchedByUpdaterEnv+"=1")
+	platform.HideConsole(cmd)
+	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -258,13 +306,31 @@ func launchUpdatedApp(path string) error {
 	defer timer.Stop()
 	select {
 	case err := <-done:
+		failure := errors.New("o aplicativo atualizado encerrou durante a inicialização")
 		if err != nil {
-			return fmt.Errorf("o aplicativo atualizado encerrou durante a inicialização: %w", err)
+			failure = fmt.Errorf("%w: %w", failure, err)
 		}
-		return fmt.Errorf("o aplicativo atualizado encerrou durante a inicialização")
+		if detail := startupErrorSince(platform.StartupErrorPath(), started); detail != "" {
+			failure = fmt.Errorf("%w: %s", failure, detail)
+		}
+		return failure
 	case <-timer.C:
 		return nil
 	}
+}
+
+// startupErrorSince returns the startup error written to path since t. A
+// second of tolerance covers file systems that keep coarse times.
+func startupErrorSince(path string, t time.Time) string {
+	info, err := os.Stat(path)
+	if err != nil || info.ModTime().Before(t.Add(-time.Second)) {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
 // rename is os.Rename; tests replace it to make one step of the swap fail.
@@ -305,39 +371,45 @@ func freePath(path string) string {
 // the new version does not open, it moves it to <target>.failed-<time> and
 // puts the previous version back. Every rename is checked: the helper up to
 // v3.2.0 ignored them and used one fixed .failed name, so the second failed
-// update left the version that does not open installed.
-func swapInstall(target, next, exe string, launch func(string) error) error {
+// update left the version that does not open installed. After a failure,
+// reopen is exe when target holds the previous version again, and empty when
+// it holds the new version or nothing.
+func swapInstall(target, next, exe string, launch func(string) error) (reopen string, err error) {
 	stamp := time.Now().Format("20060102-150405")
 	backup := freePath(target + ".previous-" + stamp)
 	if err := renameWithRetry(target, backup); err != nil {
-		return err
+		return exe, err
 	}
 	if err := renameWithRetry(next, target); err != nil {
 		if restoreErr := renameWithRetry(backup, target); restoreErr != nil {
-			return fmt.Errorf("%w; a versão anterior ficou em %s: %w", err, backup, restoreErr)
+			return "", fmt.Errorf("%w; a versão anterior ficou em %s: %w", err, backup, restoreErr)
 		}
-		return err
+		return exe, err
 	}
 	launchErr := launch(exe)
 	if launchErr == nil {
-		return nil
+		return "", nil
 	}
 	failed := freePath(target + ".failed-" + stamp)
 	if err := renameWithRetry(target, failed); err != nil {
-		return fmt.Errorf("%w; a versão nova continua em %s porque não pôde ser movida: %w", launchErr, target, err)
+		return "", fmt.Errorf("%w; a versão nova continua em %s porque não pôde ser movida: %w", launchErr, target, err)
 	}
 	if err := renameWithRetry(backup, target); err != nil {
-		return fmt.Errorf("%w; a versão anterior ficou em %s: %w", launchErr, backup, err)
+		return "", fmt.Errorf("%w; a versão anterior ficou em %s: %w", launchErr, backup, err)
 	}
-	return launchErr
+	return exe, launchErr
 }
 
-func runHelper(packagePath, target string, pid int, launch func(string) error) error {
+// runHelper waits for the process pid to exit, replaces target with the
+// package and opens the new version. After a failure, reopen names the
+// executable of the version left in target, the previous one. It is empty
+// when the parent is still running or when target does not hold that version.
+func runHelper(packagePath, target string, pid int, launch func(string) error) (reopen string, err error) {
 	if !filepath.IsAbs(target) || filepath.Clean(target) == filepath.VolumeName(target)+string(os.PathSeparator) {
-		return fmt.Errorf("destino de atualização inválido")
+		return "", fmt.Errorf("destino de atualização inválido")
 	}
 	if e := waitParent(pid, 60*time.Second); e != nil {
-		return e
+		return "", e
 	}
 	if strings.HasSuffix(packagePath, ".AppImage") {
 		return replaceAppImage(packagePath, target, launch)
@@ -345,65 +417,65 @@ func runHelper(packagePath, target string, pid int, launch func(string) error) e
 	return replaceInstallFolder(packagePath, target, launch)
 }
 
-func replaceAppImage(packagePath, target string, launch func(string) error) error {
+func replaceAppImage(packagePath, target string, launch func(string) error) (reopen string, err error) {
 	// Stream the copy: an AppImage has hundreds of MB, and reading it whole
 	// would hold all of it in memory during the update.
 	src, e := os.Open(packagePath)
 	if e != nil {
-		return e
+		return target, e
 	}
 	defer src.Close()
 	header := make([]byte, 4)
 	if _, e = io.ReadFull(src, header); e != nil || string(header) != "\x7fELF" {
-		return fmt.Errorf("AppImage inválido")
+		return target, fmt.Errorf("AppImage inválido")
 	}
 	if _, e = src.Seek(0, io.SeekStart); e != nil {
-		return e
+		return target, e
 	}
 	f, e := os.CreateTemp(filepath.Dir(target), ".animecaos-new-*")
 	if e != nil {
-		return e
+		return target, e
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
 	if _, e = io.Copy(f, src); e != nil {
 		f.Close()
-		return e
+		return target, e
 	}
 	if e = f.Close(); e != nil {
-		return e
+		return target, e
 	}
 	if e = os.Chmod(tmp, 0755); e != nil {
-		return e
+		return target, e
 	}
 	if e = prepareInstallDirectory(target); e != nil {
-		return e
+		return target, e
 	}
 	return swapInstall(target, tmp, target, launch)
 }
 
-func replaceInstallFolder(packagePath, target string, launch func(string) error) error {
+func replaceInstallFolder(packagePath, target string, launch func(string) error) (reopen string, err error) {
 	exe := filepath.Join(target, "AnimeCaos.exe")
 	if _, e := os.Stat(exe); e != nil {
-		return fmt.Errorf("pasta de aplicativo não reconhecida: %w", e)
+		return "", fmt.Errorf("pasta de aplicativo não reconhecida: %w", e)
 	}
 	stage, e := os.MkdirTemp(filepath.Dir(target), ".animecaos-update-*")
 	if e != nil {
-		return e
+		return exe, e
 	}
 	defer os.RemoveAll(stage)
 	if e = Stage(packagePath, stage); e != nil {
-		return e
+		return exe, e
 	}
 	for _, name := range []string{"AnimeCaos.exe", "release-manifest.json"} {
 		if _, e = os.Stat(filepath.Join(stage, name)); e != nil {
-			return fmt.Errorf("pacote incompleto: %s", name)
+			return exe, fmt.Errorf("pacote incompleto: %s", name)
 		}
 	}
 	// Preserve Inno Setup's uninstall records when updating an installed copy.
 	entries, e := os.ReadDir(target)
 	if e != nil {
-		return e
+		return exe, e
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -412,27 +484,27 @@ func replaceInstallFolder(packagePath, target string, launch func(string) error)
 		}
 		src, e := os.Open(filepath.Join(target, name))
 		if e != nil {
-			return e
+			return exe, e
 		}
 		dst, e := os.OpenFile(filepath.Join(stage, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
 		if e != nil {
 			src.Close()
-			return e
+			return exe, e
 		}
 		_, e = io.Copy(dst, src)
 		src.Close()
 		ce := dst.Close()
 		if e != nil {
-			return e
+			return exe, e
 		}
 		if ce != nil {
-			return ce
+			return exe, ce
 		}
 	}
 	// Right before the swap, not before the extraction: extracting can take a
 	// minute, and the person may open the app again in the meantime.
 	if e = prepareInstallDirectory(target); e != nil {
-		return e
+		return exe, e
 	}
 	return swapInstall(target, stage, exe, launch)
 }

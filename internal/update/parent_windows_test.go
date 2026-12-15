@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWaitForInstallProcessesTracksBundledChild(t *testing.T) {
@@ -126,4 +128,31 @@ func startInstallProcessForTest(t *testing.T, destination string, sleepMillis in
 	}
 	t.Fatal("child process did not start")
 	return nil
+}
+
+// An antivirus scanning a freshly extracted file blocks the rename for a
+// moment; the helper waits for it instead of failing the update.
+func TestRenameRetriesWhileAFileIsLocked(t *testing.T) {
+	original, delay := rename, renameRetryDelay
+	t.Cleanup(func() { rename, renameRetryDelay = original, delay })
+	renameRetryDelay = time.Millisecond
+	calls := 0
+	rename = func(from, to string) error {
+		calls++
+		if calls < 3 {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: windows.ERROR_SHARING_VIOLATION}
+		}
+		return nil
+	}
+	if err := renameWithRetry("a", "b"); err != nil || calls != 3 {
+		t.Fatalf("rename after a short lock: err=%v calls=%d", err, calls)
+	}
+	calls = 0
+	rename = func(from, to string) error {
+		calls++
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: windows.ERROR_FILE_NOT_FOUND}
+	}
+	if err := renameWithRetry("a", "b"); err == nil || calls != 1 {
+		t.Fatalf("retried a rename that cannot succeed: err=%v calls=%d", err, calls)
+	}
 }

@@ -78,6 +78,10 @@ type Service struct {
 	startupUpdate     StartupUpdateStatus
 	autoUpdateRunning bool      // guarded by startupUpdateMu
 	lastUpdateCheck   time.Time // last check that found no update; guarded by startupUpdateMu
+	// lastAttempt is the installation that the previous run started and that
+	// did not install its version (lastUpdateAttempt); guarded by startupUpdateMu.
+	lastAttempt    update.Attempt
+	hasLastAttempt bool
 	bookRelease       func()
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
@@ -121,6 +125,9 @@ type StartupUpdateStatus struct {
 	Percent int    `json:"percent"`
 	Version string `json:"version"`
 	Done    bool   `json:"done"`
+	// Error is set with State "pending" when installing Version failed less
+	// than updateRetryDelay ago: automatic installation of it is paused.
+	Error string `json:"error,omitempty"`
 }
 type PlayerEvent struct {
 	State   player.State   `json:"state"`
@@ -169,6 +176,7 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	s.accounts = newAccounts(db, s.metadata)
 	s.manga = manga.New(c)
 	s.updater = update.New(c)
+	s.lastAttempt, s.hasLastAttempt = lastUpdateAttempt(filepath.Join(dir, "updates"), update.Version)
 	mpv := player.New(s.onPlayer)
 	mpv.OnMessage(s.onPlayerMessage)
 	s.player, s.skipPlayer = mpv, mpv

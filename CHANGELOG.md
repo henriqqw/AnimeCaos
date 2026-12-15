@@ -5,6 +5,7 @@
 - Reúne o backup e a restauração (PR #47), o registro de episódios e capítulos (PR #48), o pular abertura com o AniSkip (PR #49), o progresso de mangá no AniList e no MyAnimeList (PR #50), a importação da lista dessas contas (PR #51), o WebView2 Evergreen no Windows (DES-16, PR #29) e a volta à versão anterior quando uma atualização falha (PR #52).
 - O DES-16 muda o empacotamento e os smokes do workflow de release, então a versão passa antes por um ensaio com a tag `v3.3.0-rc1`.
 - Notas da versão em `docs/release-notes/v3.3.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 15/12/2026** pelo workflow `49475584156`, no commit `d9da531`, depois do ensaio `v3.3.0-rc1` (workflow `49473858332`). O ZIP do Windows caiu de 584,1 MB para 278,2 MB e o instalador, de 415,8 MB para 199,4 MB.
 
 ## Atualização que falha não deixa mais o app fechado (15/12/2026)
 

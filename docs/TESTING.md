@@ -17,6 +17,29 @@ A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `inter
 
 O workflow de release mudou desde a v3.2.0 com o DES-16 (`git diff v3.2.0 -- .github deploy cmd/package`: `release.yml`, `cmd/package`, o bootstrapper do WebView2, `windows.iss` e os dois scripts de verificação), então a publicação passa antes por um ensaio com a tag `v3.3.0-rc1`.
 
+### Publicação
+
+A tag `v3.3.0-rc1`, no commit `d9da531` da `main` (merge da PR #54), rodou o [workflow `49473858332`](https://github.com/henriqqw/AnimeCaos/actions/runs/49473858332); os cinco jobs passaram, inclusive o smoke do instalador com o WebView2 do sistema, a atualização, a desinstalação e o AppImage. A tag `v3.3.0`, no mesmo commit, rodou o [workflow `49475584156`](https://github.com/henriqqw/AnimeCaos/actions/runs/49475584156), também com os cinco jobs aprovados.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.3.0-rc1` | Pré-release, não é rascunho; seis arquivos. |
+| `gh release view v3.3.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.3.0`. |
+| `git ls-remote` da tag e da `main` | As duas em `d9da531`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.2.0". |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes:
+
+| Pacote | v3.2.0 | v3.3.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 278,2 MB | −305,9 MB |
+| Instalador | 415,8 MB | 199,4 MB | −216,4 MB |
+| AppImage | 273,0 MB | 273,1 MB | +0,1 MB |
+
+Não verificado: a instalação numa máquina sem WebView2 e a atualização real de uma instalação v3.2.0 para a v3.3.0 fora do runner.
+
 ## Falhas do atualizador — 15/12/2026
 
 Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.

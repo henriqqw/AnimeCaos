@@ -2,7 +2,7 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
-### [P1] Atualização que falhava deixava o app fechado e se repetia a cada abertura — corrigido no código; vale a partir da versão seguinte
+### [P1] Atualização que falhava deixava o app fechado e se repetia a cada abertura — corrigido na v3.3.0; vale para as atualizações que partem dela
 
 - **Evidência:** em 14/12/2026, um usuário relatou que o app "atualiza, mas não abre mais". O relatório de diagnóstico dessa máquina ainda não chegou, então a causa lá não está identificada. A leitura do código da v3.2.0 mostrou quatro defeitos no caminho de falha:
   1. Depois de qualquer erro, o helper só gravava `updater-error.log` e terminava. Nada era reaberto, e a abertura seguinte baixava e instalava a mesma versão de novo.
@@ -61,13 +61,13 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Validação:** `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` falham antes e passam depois; `go test ./...` no Windows e `go test -race ./...` no WSL passaram (PR #40).
 - **Limite:** o aviso à interface sai depois da trava, como nos demais eventos da fila. Um "Limpar finalizados" entre a gravação e o aviso faria o item reaparecer na tela até a próxima limpeza, sem voltar ao banco. Isso não foi observado.
 
-### [P2] Pacote Windows levava 672 MB de WebView2 fixo — trocado pelo Evergreen na `dev`; ensaio e VM pendentes
+### [P2] Pacote Windows levava 672 MB de WebView2 fixo — trocado pelo Evergreen na v3.3.0; VM sem o runtime pendente
 
 - **Evidência:** em 06/12/2026, `bin\webview2` ocupava 672,5 MB da instalação de 1.441 MB e cerca de 308 MB do ZIP, e cada atualização baixava o runtime de novo. A cópia fixa (155.0.4283.62) não recebe correções de segurança sozinha: dependia de a pipeline trocar a versão a cada release. Processos desse runtime empacotado também eram a causa provável da troca de pasta que falhou até a v3.0.4.
 - **Decisão revertida:** a entrada "Pacotes não incluíam todos os runtimes que o app usa" registrou a escolha de não depender do WebView2 Evergreen, para o app abrir offline em máquinas sem o runtime. O DES-16 da [especificação de desempenho](specs/performance.md) troca isso por pacotes menores e por um runtime que a Microsoft atualiza; máquinas sem o runtime passam a precisar de internet uma vez.
 - **Correção:** `cmd/package` não copia o runtime e recusa `msedgewebview2.exe` no stage. O app não define `WebviewBrowserPath`, traduz os diálogos que o Wails mostra quando o runtime falta e descarta o perfil WebView2 quando `EBWebView/Last Version` é mais novo que o runtime instalado. O setup roda o bootstrapper da Microsoft com `/silent /install` quando o valor `pv` falta e apaga `bin/webview2` de instalações antigas; a manutenção de dois minutos apaga o que sobrar.
 - **Riscos que continuam:** sem runtime e sem internet, o app não abre. O runtime pode ser removido ou ter as atualizações bloqueadas por política. Se o download do bootstrapper falhar dentro do app, o Wails mostra o texto do erro do Go, em inglês. O descarte do perfil depende do arquivo `Last Version`, que o Chromium grava mas a Microsoft não documenta; sem ele, o perfil fica como está.
-- **Limite:** só o ensaio com tag `-rc` compila o `windows.iss` (não há Inno Setup nesta máquina), baixa o bootstrapper no workflow e roda o smoke do instalador com o WebView2 do sistema. O bootstrapper do setup e o diálogo do Wails só rodam de fato numa VM Windows sem o runtime, ainda não testada.
+- **Limite:** o ensaio `v3.3.0-rc1` (workflow `49473858332`, 15/12/2026) compilou o `windows.iss`, baixou o bootstrapper e passou no smoke do instalador, da atualização e da desinstalação com o WebView2 do sistema; a `v3.3.0` repetiu tudo no workflow `49475584156`. O runner já tem o runtime, então o bootstrapper do setup e o diálogo do Wails continuam sem rodar de fato. Isso só acontece numa VM Windows sem o runtime, ainda não testada.
 
 ### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na v3.1.1
 

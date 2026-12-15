@@ -67,6 +67,10 @@ type Service struct {
 	manga             *manga.Service
 	gateway           *media.Gateway
 	player            playerController
+	skipPlayer        skipControls // the same MPV as player, for skipping openings
+	aniskip           *integrations.AniSkip
+	skipMu            sync.Mutex
+	skip              skipState // guarded by skipMu
 	queue             *downloads.Queue
 	updater           *update.Service
 	startupUpdateMu   sync.RWMutex
@@ -135,6 +139,10 @@ type Diagnosis struct {
 // AniList and MyAnimeList sync.
 var newAccounts = integrations.NewAccounts
 
+// newAniSkip builds the AniSkip client. The package's tests replace it with
+// one that asks a local server, so that no test reaches aniskip.com.
+var newAniSkip = integrations.NewAniSkip
+
 func New(parent context.Context, dir string, emit func(string, any)) (*Service, error) {
 	db, e := store.Open(dir)
 	if e != nil {
@@ -158,7 +166,10 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	s.accounts = newAccounts(db, s.metadata)
 	s.manga = manga.New(c)
 	s.updater = update.New(c)
-	s.player = player.New(s.onPlayer)
+	mpv := player.New(s.onPlayer)
+	mpv.OnMessage(s.onPlayerMessage)
+	s.player, s.skipPlayer = mpv, mpv
+	s.aniskip = newAniSkip(c, db)
 	s.discord.Configure(s.settings.Discord)
 	s.queue = downloads.New(db, g, s.resolve, s.settings.DownloadsDir, s.settings.Concurrent, func(d domain.Download) { emit("download", d) })
 	s.queue.SetStreamClient(c.Stream)
@@ -237,6 +248,9 @@ func validatePreferences(p preferences) error {
 	}
 	if p.AutoCloseMS < 0 || p.AutoCloseMS > 60000 {
 		return fmt.Errorf("tempo de fechamento inválido")
+	}
+	if p.SkipMode != "ask" && p.SkipMode != "auto" && p.SkipMode != "off" {
+		return fmt.Errorf("opção de abertura e encerramento inválida")
 	}
 	return nil
 }
@@ -826,6 +840,7 @@ func (s *Service) onPlayer(state player.State) {
 		s.discord.Update("", 0)
 	}
 	s.emit("player", PlayerEvent{state, p.Anime, ep})
+	s.followSkips(p, ep, state)
 	if save {
 		p.Anime.Availability = nil
 		s.db.Put("history", p.Anime.Key(), domain.History{Anime: p.Anime, Episode: ep, Position: state.Position, Updated: time.Now().Unix()})

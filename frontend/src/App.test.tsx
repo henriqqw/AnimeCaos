@@ -78,6 +78,7 @@ const settings: Settings = {
   autoClose: false,
   autoCloseMs: 3000,
   autoplay: true,
+  skipMode: "ask",
   audio: "legendado",
   discord: false,
   width: 1280,
@@ -671,6 +672,16 @@ describe("interface funcional", () => {
     await waitFor(() => expect(api.SaveSettings).toHaveBeenCalledTimes(1));
     expect(api.SaveSettings).toHaveBeenCalledWith({ ...settings, theme: "dark", uiScale: 1.25 });
     expect(await screen.findByText("125%")).toBeTruthy();
+  });
+  it("salva a opção de abertura e encerramento", async () => {
+    await renderReadyApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+    const skip = screen.getByLabelText("Abertura e encerramento") as HTMLSelectElement;
+    expect(skip.value).toBe("ask");
+    expect(Array.from(skip.options).map((option) => option.textContent)).toEqual(["Avisar e pular com Tab", "Pular sozinho", "Não pular"]);
+    fireEvent.change(skip, { target: { value: "auto" } });
+    await waitFor(() => expect(api.SaveSettings).toHaveBeenCalledTimes(1));
+    expect(api.SaveSettings).toHaveBeenCalledWith({ ...settings, skipMode: "auto" });
   });
   it("serializa gravações enquanto uma chamada anterior ainda está em andamento", async () => {
     let finishFirst!: () => void;

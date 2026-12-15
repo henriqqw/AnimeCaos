@@ -89,17 +89,19 @@ type preferences struct {
 	AutoClose   bool    `json:"autoClose"`
 	AutoCloseMS int     `json:"autoCloseMs"`
 	Autoplay    bool    `json:"autoplay"`
+	SkipMode    string  `json:"skipMode"`
 	Audio       string  `json:"audio"`
 	Discord     bool    `json:"discord"`
 }
 
 func preferencesOf(v domain.Settings) preferences {
-	return preferences{UIScale: v.UIScale, Theme: v.Theme, Concurrent: v.Concurrent, AutoClose: v.AutoClose, AutoCloseMS: v.AutoCloseMS, Autoplay: v.Autoplay, Audio: v.Audio, Discord: v.Discord}
+	return preferences{UIScale: v.UIScale, Theme: v.Theme, Concurrent: v.Concurrent, AutoClose: v.AutoClose, AutoCloseMS: v.AutoCloseMS, Autoplay: v.Autoplay, SkipMode: v.SkipMode, Audio: v.Audio, Discord: v.Discord}
 }
 
 func (p preferences) applyTo(v domain.Settings) domain.Settings {
 	v.UIScale, v.Theme, v.Concurrent, v.AutoClose = p.UIScale, p.Theme, p.Concurrent, p.AutoClose
 	v.AutoCloseMS, v.Autoplay, v.Audio, v.Discord = p.AutoCloseMS, p.Autoplay, p.Audio, p.Discord
+	v.SkipMode = p.SkipMode
 	return v
 }
 

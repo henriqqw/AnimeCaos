@@ -41,7 +41,7 @@ O histórico antigo de reprodução offline é consolidado sob a chave canônica
 
 ## Preferências e valores padrão
 
-`Store.Defaults` usa tema `system`, escala 1, MPV, diretório `Downloads/AnimeCaos`, 2 downloads simultâneos, autoplay habilitado e geometria inicial 1280 × 820. Há opções de fechamento automático da fila e intervalo de 3.000 ms. `SaveSettings` valida tema (system/light/dark), escala 1–1,5, concorrência 1–5, modo de player (`mpv`, `custom`, `system`), caminho absoluto de downloads e intervalo 0–60.000 ms. Não confundir defaults de código com uma preferência já salva.
+`Store.Defaults` usa tema `system`, escala 1, MPV, diretório `Downloads/AnimeCaos`, 2 downloads simultâneos, autoplay habilitado, aviso para pular abertura (`skipMode` `ask`) e geometria inicial 1280 × 820. Há opções de fechamento automático da fila e intervalo de 3.000 ms. `SaveSettings` valida tema (system/light/dark), escala 1–1,5, concorrência 1–5, modo de player (`mpv`, `custom`, `system`), caminho absoluto de downloads, intervalo 0–60.000 ms e `skipMode` (`ask`, `auto` ou `off`). Uma configuração salva sem `skipMode`, ou com um valor que o app não conhece, carrega como `ask`. Não confundir defaults de código com uma preferência já salva.
 
 O token da sidebar fica em `localStorage`; preferências de tema também são refletidas nessa camada pelo frontend. A configuração de aplicação é persistida no bucket `settings` do SQLite.
 

@@ -24,6 +24,13 @@ Esta página lista integrações chamadas pelo backend. O app não mantém proxy
 - A tela de Configurações permite conectar/desconectar as contas e mostra o perfil; a rota Contas oferece as mesmas ações. As imagens locais `frontend/public/anilist.ico` e `frontend/public/myanimelist.ico` são favicons obtidos dos domínios oficiais e evitam requisições externas para identificação visual.
 - Os testes locais cobrem a mutation GraphQL do AniList, o PATCH do MAL, leitura prévia e a troca/renovação de token como cliente público, sem segredo, usando servidores de fixture. O cliente anterior tinha App Type `web`, o único tipo confidencial, e respondia `invalid_client` à troca sem segredo, com e sem cabeçalho Basic; o tipo não pode ser trocado depois de criado. Em 05/12/2026, o mantenedor criou um cliente do tipo `other`. A troca com código falso nesse cliente, sem segredo e sem `Authorization`, devolveu `invalid_request` ("Cannot decrypt the authorization code"), sinal de que o cliente passou na autenticação; o catálogo público respondeu HTTP 200 com o ID novo. O cliente anterior continua cadastrado porque as versões publicadas usam o ID dele. Login com conta real ainda não foi feito.
 
+## AniSkip
+
+- API base `https://api.aniskip.com/v2`; o app usa só `GET /skip-times/{ID do MyAnimeList}/{episódio}`.
+- Fornece os tempos de abertura, encerramento e recapitulação que quem assiste envia ao serviço. Não há conta nem chave, e o app só lê: não envia tempos nem votos.
+- Com a opção padrão ("Avisar e pular com Tab"), cada episódio com ID do MyAnimeList que toca no MPV gera uma consulta: o AniSkip recebe o ID, o número do episódio, a duração do arquivo e o endereço IP do computador. "Não pular" desliga a consulta.
+- O endpoint, o cache e as falhas estão em [NETWORK_AND_PROVIDERS.md](NETWORK_AND_PROVIDERS.md); as regras do aviso e da tecla, em [specs/skip-intro.md](../specs/skip-intro.md).
+
 ## MangaDex
 
 - API base `https://api.mangadex.org`; arquivos de capa em `https://uploads.mangadex.org/covers`.

@@ -4,6 +4,24 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Progresso de mangá no AniList e no MyAnimeList — 14/12/2026
+
+Mudança na PR #50; regras em [specs/manga-sync.md](specs/manga-sync.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas às APIs públicas rodaram no WSL Ubuntu, sem token de conta.
+
+| Comando | Resultado |
+|---|---|
+| `manga_probe.py` (Python `urllib`, User-Agent `dev-probe/1.0`): as três prateleiras da descoberta no MangaDex (`/manga` com `order[followedCount]`, `order[latestUploadedChapter]` e `status[]=ongoing`, 20 obras cada), `GET /manga/{id}` e `/manga/{id}/aggregate?translatedLanguage[]=pt-br` de três obras | 47 obras diferentes: 44 com `links.al`, 43 com `links.mal`, 42 com os dois e 2 sem nenhum; todos os IDs eram números. `GET /manga/{id}` traz `links`; uma obra sem link para AniList ou MyAnimeList veio com `{}` ou só com outros sites. Kage no Jitsuryokusha ni Naritakute! tinha 15 números de capítulo com fração entre 72. |
+| `anilist_batches.py`: os 44 IDs do AniList em duas consultas GraphQL (`Media(id){type format status chapters}`), com 65 s entre elas | 44 de 44 com `type` e `format` `MANGA`; `chapters` conhecido em 12, todas `FINISHED`; as `RELEASING` vieram com `chapters: null`. A primeira tentativa, com os 44 IDs numa consulta só, recebeu 400: "Query costs 44; the rate limit allows at most 30 per 1 minute(s)". |
+| AniList sem token: `Media(id: 21, type: MANGA)` e `Media(id: 30013, type: MANGA)` | 404 "Not Found." para o ID do anime de One Piece; 200 com `RELEASING` e `chapters: null` para o mangá. |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | O PATCH de `/manga/{id}/my_list_status` aceita `status` (`reading`, `completed`, `on_hold`, `dropped`, `plan_to_read`) e `num_chapters_read`; `num_chapters` é 0 quando o total não é conhecido. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sincronizar a cada gravação da última página e gravar o capítulo no lugar do total | As duas falharam: três consultas ao MangaDex e três leituras e gravações em cada lista; `progress=141` no lugar de 139. |
+| `gofmt -l` nos 10 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes. |
+
+Não verificado: a sincronização com uma conta real do AniList ou do MyAnimeList, o leitor numa sessão real do app e o caminho do leitor no Android. O app não foi compilado.
+
 ## Pular abertura e encerramento — 14/12/2026
 
 Mudança na PR #49; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.

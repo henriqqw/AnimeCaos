@@ -14,14 +14,13 @@ import (
 // the stats screen; docs/specs/activity-log.md describes it.
 const activityBucket = "activity_log"
 
-// recordActivity adds e to the log under the local day of at. When the log
-// already has that episode or chapter on that day, the entry there stays:
-// resuming the end of an episode, or the reader saving the last page again,
-// is not a second time.
-func (s *Service) recordActivity(e domain.ActivityEntry, at time.Time) error {
+// recordActivity adds e to the log under the local day of at and reports
+// whether it did. When the log already has that episode or chapter on that
+// day, the entry there stays: resuming the end of an episode, or the reader
+// saving the last page again, is not a second time.
+func (s *Service) recordActivity(e domain.ActivityEntry, at time.Time) (bool, error) {
 	e.Day, e.At = at.Format(time.DateOnly), at.Unix()
-	_, err := s.db.PutIfAbsent(activityBucket, e.Key(), e)
-	return err
+	return s.db.PutIfAbsent(activityBucket, e.Key(), e)
 }
 
 // watchedEntry is the log entry of an episode the player reports as watched,

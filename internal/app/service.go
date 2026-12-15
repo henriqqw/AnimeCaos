@@ -82,7 +82,10 @@ type Service struct {
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
 	availabilityCache map[string]availabilityCacheEntry
-	backupMu          sync.Mutex // one export, restore or undo at a time
+	backupMu          sync.Mutex     // one export, restore or undo at a time
+	syncsMu           sync.Mutex     // guards closing and the start of a sync
+	syncs             sync.WaitGroup // AniList and MyAnimeList syncs in progress; Close waits for them
+	closing           bool           // set by Close; no sync starts after it
 }
 
 type availabilityCacheEntry struct {
@@ -178,12 +181,41 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 }
 func (s *Service) Close() {
 	s.cancel()
+	// The syncs end soon after the cancel; waiting for them keeps them from
+	// reading the store after it is closed.
+	s.syncsMu.Lock()
+	s.closing = true
+	s.syncsMu.Unlock()
+	s.syncs.Wait()
 	s.player.Close()
 	s.queue.Close()
 	s.discord.Close()
 	s.metadata.Close()
 	s.gateway.Close()
 	s.db.Close()
+}
+
+// goSync runs f, a sync with AniList and MyAnimeList, on its own goroutine.
+// Close waits for it; once Close has begun, f does not run.
+func (s *Service) goSync(f func()) {
+	s.syncsMu.Lock()
+	defer s.syncsMu.Unlock()
+	if s.closing {
+		return
+	}
+	s.syncs.Add(1)
+	go func() {
+		defer s.syncs.Done()
+		f()
+	}()
+}
+
+// syncFailed shows the error of a sync, unless the sync ended because the
+// app is closing: Close cancels the syncs and waits for them.
+func (s *Service) syncFailed(err error) {
+	if s.ctx.Err() == nil {
+		s.emit("error", "Sincronização: "+err.Error())
+	}
 }
 func (s *Service) operation(id string, timeout time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)
@@ -850,12 +882,13 @@ func (s *Service) onPlayer(state player.State) {
 			p.Release()
 		}
 		if entry, ok := watchedEntry(p.Anime, ep, state.Duration); state.Watched && ok {
-			if e := s.recordActivity(entry, time.Now()); e != nil {
+			if _, e := s.recordActivity(entry, time.Now()); e != nil {
 				s.emit("error", "Registro de atividade: "+e.Error())
 			}
 		}
 		if state.Watched && !p.Local {
-			go s.syncWatched(p.Anime, ep)
+			anime := p.Anime
+			s.goSync(func() { s.syncWatched(anime, ep) })
 		}
 		if state.EOF && autoplay && !p.Local && p.Index+1 < len(p.Episodes) {
 			go func() {
@@ -885,7 +918,7 @@ func (s *Service) syncWatched(a domain.Anime, ep domain.Episode) {
 			continue
 		}
 		if e := s.accounts.Sync(ctx, account.Provider, integrations.MALClientID, id, int(ep.Number), a.EpisodeCount); e != nil {
-			s.emit("error", "Sincronização: "+e.Error())
+			s.syncFailed(e)
 		}
 	}
 }
@@ -1194,8 +1227,19 @@ func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
 	if e := s.db.Put("manga_history", p.Manga.ID, p); e != nil {
 		return e
 	}
-	if entry, ok := readEntry(p); ok {
-		return s.recordActivity(entry, now)
+	entry, ok := readEntry(p)
+	if !ok {
+		return nil
+	}
+	// Only the first save of the last page in the day syncs: the reader saves
+	// the page on screen again and again, and each sync reads the lists even
+	// when nothing changes.
+	added, err := s.recordActivity(entry, now)
+	if err != nil {
+		return err
+	}
+	if added {
+		s.syncRead(p)
 	}
 	return nil
 }

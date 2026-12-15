@@ -1,5 +1,13 @@
 # Changelog
 
+## Progresso de mangá no AniList e no MyAnimeList (14/12/2026)
+
+- Com conta AniList ou MyAnimeList conectada, o capítulo lido até a última página move o progresso do mangá na lista da conta, como o player já fazia com episódios. Vale a parte inteira do número do capítulo, uma vez por capítulo e dia, e a lista nunca volta nem reabre uma obra concluída. A obra fica concluída quando o tracker conhece o total de capítulos e o capítulo chega a ele; em publicação, fica como lendo.
+- Os IDs da obra no AniList e no MyAnimeList vêm dos links que o MangaDex mantém para ela, consultados uma vez e guardados no cache. Em 14/12/2026, 44 das 47 obras das prateleiras da descoberta tinham link para o AniList e 43 para o MyAnimeList.
+- Os textos de Contas e Configurações passam a citar capítulos. Ao fechar, o app espera as sincronizações em andamento.
+- Regras e limites em `docs/specs/manga-sync.md` (PR #50). A sincronização não foi exercitada com conta real.
+- **Ainda não lançado:** entra na versão seguinte à v3.2.0.
+
 ## Pular abertura e encerramento (14/12/2026)
 
 - Quando o AniSkip tem os tempos de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar na abertura, no encerramento ou na recapitulação, e a tecla Tab pula até o fim do trecho. Só valem tempos marcados num arquivo com até 3 s de diferença de duração do que está tocando, porque a abertura muda de lugar entre arquivos do mesmo episódio. Regras em `docs/specs/skip-intro.md` (PR #49).

@@ -32,6 +32,8 @@ O item só é gravado se a chave ainda não existe (`Store.PutIfAbsent`). Com is
 - o leitor salva a última página de novo ao fechar, e o capítulo continua com um item só;
 - rever um episódio em outro dia cria outro item; rever no mesmo dia, não.
 
+A gravação do item de um capítulo também inicia a sincronização com AniList e MyAnimeList ([manga-sync.md](manga-sync.md)). Como o item só é gravado uma vez por dia, a sincronização também só sai uma vez.
+
 O dia fica gravado no item (`day`) e não é recalculado a partir do horário. Assim, num backup restaurado em outro fuso horário, a chave continua batendo com o conteúdo.
 
 ## Formato

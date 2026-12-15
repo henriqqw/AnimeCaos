@@ -22,6 +22,7 @@ Este diretório descreve o aplicativo Go/Wails desktop que está na raiz do repo
 | O que o backup leva e como restaurar e desfazer | [Especificação de backup e restauração](specs/backup.md) |
 | Quando um episódio ou capítulo entra no registro das estatísticas | [Especificação do registro de episódios e capítulos](specs/activity-log.md) |
 | Quando o MPV mostra "Pular abertura" e de onde vêm os tempos | [Especificação de pular abertura e encerramento](specs/skip-intro.md) |
+| Quando um capítulo lido move a lista do AniList e do MyAnimeList | [Especificação do progresso de mangá no AniList e no MyAnimeList](specs/manga-sync.md) |
 | Testar uma alteração ou entender o que ainda falta | [Testes](TESTING.md) e [matriz de migração](GO_MIGRATION_MATRIX.md) |
 | Executar ou distribuir localmente | [Desenvolvimento e operação](OPERATIONS.md) e [distribuição](DISTRIBUTION.md) |
 | O que cada versão publicada mudou | [Notas de release](release-notes/) e [changelog](../CHANGELOG.md) |

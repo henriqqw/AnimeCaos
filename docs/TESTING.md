@@ -4,6 +4,19 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Preparação da v3.3.0 — 15/12/2026
+
+A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.3.0; as notas estão em `docs/release-notes/v3.3.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run 'TestVersionDefaultsMatchWailsJSON\|TestWhatsNewCoversTheCurrentVersion' -count=1 -v` (Windows, Go 1.27.4) | Os dois passaram. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+| `gofmt -l`, `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Na primeira rodada, `whatsNew.test.ts` recusou um destaque de 119 caracteres (o limite é 110). Depois de encurtá-lo: sem diagnósticos; 74 de 74 testes. |
+
+O workflow de release mudou desde a v3.2.0 com o DES-16 (`git diff v3.2.0 -- .github deploy cmd/package`: `release.yml`, `cmd/package`, o bootstrapper do WebView2, `windows.iss` e os dois scripts de verificação), então a publicação passa antes por um ensaio com a tag `v3.3.0-rc1`.
+
 ## Falhas do atualizador — 15/12/2026
 
 Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.

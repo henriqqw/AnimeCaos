@@ -2,7 +2,7 @@
   #error Defina PackageDir para o stage produzido por go run ./cmd/package
 #endif
 #ifndef AppVersion
-  #define AppVersion "3.2.0"
+  #define AppVersion "3.3.0"
 #endif
 ; Microsoft's WebView2 Evergreen Bootstrapper, downloaded and checked by
 ; deploy/go/download-webview2-bootstrapper.ps1. Setup runs it only when the

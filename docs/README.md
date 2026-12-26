@@ -64,6 +64,8 @@ A [v3.0.4](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.4) foi public
 
 A [v3.0.6](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.6) foi publicada em 06/12/2026 pelo workflow `47605523915`. Ela corrige a janela vazia do AppImage, limita a 4 s a tradução dos destaques da Home, conserta os logins de AniList, MyAnimeList e Discord e acrescenta a fonte AnimesFHD. As notas estão em [release-notes/v3.0.6.md](release-notes/v3.0.6.md), e os pacotes e hashes, em [Distribuição](DISTRIBUTION.md).
 
+A [v3.4.3](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.3) foi publicada em 26/12/2026 pelo workflow `52012767491`. O player e os downloads passam a funcionar quando o computador bloqueia a conexão do app com `127.0.0.1`. As notas estão em [release-notes/v3.4.3.md](release-notes/v3.4.3.md).
+
 A [v3.4.1](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.1) foi publicada em 26/12/2026 pelo workflow `51996269990`. Ela corrige o login e os downloads em segundo plano no Android e a abertura de episódios com internet lenta. As notas estão em [release-notes/v3.4.1.md](release-notes/v3.4.1.md).
 
 A [v3.4.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.0) foi publicada em 26/12/2026 pelo workflow `51908015117`. É a primeira com o app Android, anexado como APK. No computador, os episódios são resolvidos em paralelo e os downloads terminam também em exFAT e FAT32. As notas estão em [release-notes/v3.4.0.md](release-notes/v3.4.0.md).

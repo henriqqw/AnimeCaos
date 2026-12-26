@@ -31,7 +31,7 @@ func TestOpenGivesTheSourceWhenTheGatewayIsBlocked(t *testing.T) {
 		!slices.Contains(mpv, "--user-agent="+netx.UserAgent) || !slices.Contains(mpv, "--demuxer-lavf-format=hls") {
 		t.Fatalf("MPV options = %q", mpv)
 	}
-	if ffmpeg := source.FFmpegArgs(); !slices.Contains(ffmpeg, "Referer: https://source.test/\r\n") || !slices.Contains(ffmpeg, "-extension_picky") {
+	if ffmpeg := source.FFmpegArgs("missing"); !slices.Contains(ffmpeg, "Referer: https://source.test/\r\n") || slices.Contains(ffmpeg, "-extension_picky") {
 		t.Fatalf("FFmpeg options = %q", ffmpeg)
 	}
 	if len(stream.Headers) != 1 {

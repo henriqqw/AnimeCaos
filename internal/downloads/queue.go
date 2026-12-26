@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/media"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -448,8 +450,6 @@ func (q *Queue) episode(ctx context.Context, item domain.Download, s domain.Stre
 	if e != nil {
 		return "", e
 	}
-	u, release := q.gateway.Register(s)
-	defer release()
 	folder := filepath.Join(dir, platform.SafeName(item.Anime.Title))
 	if e = os.MkdirAll(folder, 0755); e != nil {
 		return "", e
@@ -483,9 +483,11 @@ func (q *Queue) episode(ctx context.Context, item domain.Download, s domain.Stre
 	defer os.Remove(tmp)
 	q.update(item.ID, func(x *domain.Download) { x.Status = "downloading" })
 	if s.Kind == "hls" {
-		e = q.hls(ctx, item.ID, u, tmp)
+		source, release := q.gateway.Open(s)
+		e = q.hls(ctx, item.ID, source, tmp)
+		release()
 	} else {
-		e = q.direct(ctx, item.ID, u, tmp)
+		e = q.direct(ctx, item.ID, s, tmp)
 	}
 	if e != nil {
 		return "", e
@@ -507,9 +509,14 @@ func (q *Queue) episode(ctx context.Context, item domain.Download, s domain.Stre
 	}
 	return dest, nil
 }
-func (q *Queue) direct(ctx context.Context, id, u, path string) error {
-	r, e := q.stream(ctx, u, nil)
+func (q *Queue) direct(ctx context.Context, id string, s domain.Stream, path string) error {
+	r, e := q.stream(ctx, s.URL, s.Headers)
 	if e != nil {
+		// The address can be signed, and the error is saved with the download.
+		var failed *url.Error
+		if errors.As(e, &failed) {
+			return fmt.Errorf("falha de conexão: %w", failed.Err)
+		}
 		return e
 	}
 	defer r.Body.Close()
@@ -564,7 +571,7 @@ func (q *Queue) direct(ctx context.Context, id, u, path string) error {
 	}
 	return f.Sync()
 }
-func (q *Queue) hls(ctx context.Context, id, u, path string) error {
+func (q *Queue) hls(ctx context.Context, id string, source media.Source, path string) error {
 	bin, e := platform.Binary("ffmpeg")
 	if e != nil {
 		return e
@@ -572,14 +579,16 @@ func (q *Queue) hls(ctx context.Context, id, u, path string) error {
 	duration := 0.0
 	if probe, err := platform.Binary("ffprobe"); err == nil {
 		pc, done := context.WithTimeout(ctx, 20*time.Second)
-		command := exec.CommandContext(pc, probe, "-v", "error", "-allowed_extensions", "ALL", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", u)
+		command := exec.CommandContext(pc, probe, append(append([]string{"-v", "error"}, source.FFmpegArgs()...), "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source.URL)...)
 		platform.HideConsole(command)
 		if b, err := command.Output(); err == nil {
 			duration, _ = strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
 		}
 		done()
 	}
-	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-allowed_extensions", "ALL", "-i", u, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-progress", "pipe:1", "-n", path)
+	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"}, source.FFmpegArgs()...)
+	args = append(args, "-i", source.URL, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-progress", "pipe:1", "-n", path)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	platform.HideConsole(cmd)
 	out, e := cmd.StdoutPipe()
 	if e != nil {

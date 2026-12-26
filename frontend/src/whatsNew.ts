@@ -23,6 +23,16 @@ export type WhatsNewRelease = {
 
 export const releases: WhatsNewRelease[] = [
   {
+    version: "3.4.2",
+    date: "2026-12-26",
+    headline: "Episódios que ficavam em 0:00 voltam a abrir",
+    items: [
+      { icon: "play", title: "Player sem bloqueio", text: "O vídeo abre mesmo quando antivírus, firewall ou VPN bloqueia a conexão interna do app." },
+      { icon: "downloads", title: "Downloads também", text: "Nesse caso, o download vem direto da fonte do vídeo." },
+      { icon: "settings", title: "Diagnóstico", text: "A tela de Diagnóstico mostra se a conexão interna está bloqueada." },
+    ],
+  },
+  {
     version: "3.4.1",
     date: "2026-12-26",
     headline: "Episódios abrem também com internet lenta",

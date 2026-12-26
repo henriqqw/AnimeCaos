@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -389,5 +390,43 @@ func TestDownloadUsesTheNextSourceWhenOneFails(t *testing.T) {
 				t.Fatal("the download did not finish")
 			}
 		})
+	}
+}
+
+// A computer can discard the connections the app makes to itself. The download
+// must not depend on them, and its error must not carry a signed address.
+func TestDirectDownloadWorksWithTheGatewayBlocked(t *testing.T) {
+	video := []byte("video bytes")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "https://source.test/" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(video)
+	}))
+	defer server.Close()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	gateway, err := media.NewGateway()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway.Close()
+	q := New(db, gateway, nil, t.TempDir(), 1, func(domain.Download) {})
+	defer q.Close()
+	path := t.TempDir() + "/episode.mp4"
+	stream := domain.Stream{URL: server.URL + "/a.mp4?token=secret", Kind: "file", Headers: map[string]string{"Referer": "https://source.test/"}}
+	if err = q.direct(context.Background(), "id", stream, path); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(path); !bytes.Equal(saved, video) {
+		t.Fatalf("saved %q", saved)
+	}
+	server.Close()
+	if err = q.direct(context.Background(), "id", stream, path); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("error = %v, want one without the address", err)
 	}
 }

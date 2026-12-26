@@ -1,17 +1,17 @@
 name: Bug no Android
-description: Algo não funciona no APK Android de desenvolvimento.
+description: Algo não funciona no app Android.
 title: "[android] "
 labels: ["bug", "mobile"]
 body:
   - type: markdown
     attributes:
       value: |
-        O app Android está em desenvolvimento na branch `android-mobile` e ainda não tem release pública. Não cole tokens, cookies, senhas ou URLs assinadas.
+        O APK sai na página de releases a partir da v3.4.0. Não cole tokens, cookies, senhas ou URLs assinadas.
   - type: input
     id: build
     attributes:
       label: Build do APK
-      description: Commit da branch android-mobile ou SHA-256 do APK.
+      description: Versão em Ajustes, commit da branch android-mobile ou SHA-256 do APK.
     validations:
       required: true
   - type: input

@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// UserAgent goes with every request that does not bring its own. A source can
+// tie an address to it, so who checks an address and who plays it use the same.
+const UserAgent = "Mozilla/5.0 AnimeCaos/3.0"
+
 type HTTPError struct {
 	Status     int
 	RetryAfter time.Duration
@@ -49,15 +53,21 @@ func New() *Client {
 	return &Client{HTTP: &http.Client{Timeout: 20 * time.Second}, next: map[string]time.Time{}}
 }
 
+// streamTransport is shared by every Stream call, so that the segments of a
+// download reuse connections instead of opening a new pool each.
+var streamTransport = sync.OnceValue(func() http.RoundTripper {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return transport
+})
+
 // Stream bounds connection setup while allowing large bodies to run for the
 // lifetime chosen by the caller's context instead of the API's 20 second limit.
 func (c *Client) Stream(ctx context.Context, url string, headers map[string]string) (*http.Response, error) {
 	client := *c.HTTP
 	client.Timeout = 0
 	if client.Transport == nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.ResponseHeaderTimeout = 30 * time.Second
-		client.Transport = transport
+		client.Transport = streamTransport()
 	}
 	transfer := &Client{HTTP: &client, next: map[string]time.Time{}}
 	return transfer.Do(ctx, "GET", url, nil, headers)
@@ -79,7 +89,7 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, header
 		if e != nil {
 			return nil, e
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 AnimeCaos/3.0")
+		req.Header.Set("User-Agent", UserAgent)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}

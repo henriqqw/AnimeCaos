@@ -145,7 +145,7 @@ Se houver conflito, resolva localmente num worktree da `android-mobile`: `git me
 5. Não mova nem reutilize uma tag já enviada. Se um job falhar por causa externa (rede, cota de API), repita na mesma execução só o que falhou, com `gh run rerun <id> --failed`: o commit continua o da tag, os jobs que passaram não rodam de novo e a publicação vem em seguida. Se a falha estiver no código, corrija na `dev` e crie a próxima tag (`-rc6`, `v3.0.7`).
 6. Se a mudança mexer no próprio workflow de release, envie antes uma tag `-rcN` no mesmo commit para ensaiar o pipeline. Ela usa as notas da versão base e não vira Latest.
 
-Agentes só criam tag ou release quando o pedido for explícito. O app Android ainda não tem pipeline de release; quando tiver, as tags serão `mobile-vX.Y.Z` na `android-mobile`, que não disparam o workflow do desktop (ele só reage a tags `v*`).
+Agentes só criam tag ou release quando o pedido for explícito. O app Android ainda não tem pipeline de release: o APK é gerado localmente na `android-mobile` e anexado à release do desktop de mesma versão ([distribuição](docs/DISTRIBUTION.md#ci-assinatura-e-publicação)). Quando houver pipeline próprio, as tags serão `mobile-vX.Y.Z` na `android-mobile`, que não disparam o workflow do desktop (ele só reage a tags `v*`).
 
 ## Issues
 

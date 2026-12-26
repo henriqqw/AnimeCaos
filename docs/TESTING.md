@@ -4,6 +4,16 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Revisão do core e da interface desktop — 26/12/2026
+
+Revisão do código compartilhado antes da v3.4.0: resolução de episódios em paralelo, pacotes `internal/tracking` e `internal/backup` extraídos de `internal/app`, código sem uso removido e as correções registradas em [CODE_REVIEW.md](CODE_REVIEW.md).
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `staticcheck ./...` (Windows) | Só avisos de estilo (ST1005, S1021) e `securestore.unavailable`, usado na compilação Android. |
+| `npm exec -- tsc --noEmit --noUnusedLocals` e `npm test -- --run` | Sem diagnósticos; 74 de 74 testes. |
+
 ## Preparação da v3.3.0 — 15/12/2026
 
 A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.3.0; as notas estão em `docs/release-notes/v3.3.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
@@ -16,6 +26,29 @@ A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `inter
 | `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Na primeira rodada, `whatsNew.test.ts` recusou um destaque de 119 caracteres (o limite é 110). Depois de encurtá-lo: sem diagnósticos; 74 de 74 testes. |
 
 O workflow de release mudou desde a v3.2.0 com o DES-16 (`git diff v3.2.0 -- .github deploy cmd/package`: `release.yml`, `cmd/package`, o bootstrapper do WebView2, `windows.iss` e os dois scripts de verificação), então a publicação passa antes por um ensaio com a tag `v3.3.0-rc1`.
+
+### Publicação
+
+A tag `v3.3.0-rc1`, no commit `d9da531` da `main` (merge da PR #54), rodou o [workflow `49473858332`](https://github.com/henriqqw/AnimeCaos/actions/runs/49473858332); os cinco jobs passaram, inclusive o smoke do instalador com o WebView2 do sistema, a atualização, a desinstalação e o AppImage. A tag `v3.3.0`, no mesmo commit, rodou o [workflow `49475584156`](https://github.com/henriqqw/AnimeCaos/actions/runs/49475584156), também com os cinco jobs aprovados.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.3.0-rc1` | Pré-release, não é rascunho; seis arquivos. |
+| `gh release view v3.3.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.3.0`. |
+| `git ls-remote` da tag e da `main` | As duas em `d9da531`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.2.0". |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes:
+
+| Pacote | v3.2.0 | v3.3.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 278,2 MB | −305,9 MB |
+| Instalador | 415,8 MB | 199,4 MB | −216,4 MB |
+| AppImage | 273,0 MB | 273,1 MB | +0,1 MB |
+
+Não verificado: a instalação numa máquina sem WebView2 e a atualização real de uma instalação v3.2.0 para a v3.3.0 fora do runner.
 
 ## Falhas do atualizador — 15/12/2026
 
@@ -97,7 +130,7 @@ Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go
 |---|---|
 | Primeira execução dos testes novos: `go test ./internal/app/ ./internal/store/ -run 'Activity\|PutIfAbsent\|LastPage\|OfflineEpisode\|WatchedEpisode\|Backup\|Restore\|Undo' -count=1 -v` (Windows, Go 1.27.4) | Falhou `TestWatchedEpisodeEntersTheLogOncePerDay`: o teste recebeu seis "Sincronização: credencial da conta indisponível: … sql: database is closed". O serviço do teste lia as contas do cofre do Windows, e os episódios tinham os IDs reais de Frieren. Nenhuma requisição saiu ([CODE_REVIEW.md](CODE_REVIEW.md)). |
 | Os mesmos testes com o cofre vazio e, depois, com o `TestMain` | Passaram. |
-| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `recordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
+| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `tracking.RecordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
 | `TestOfflineEpisodeEntersTheLogUnderItsAnime` sem a exclusão de `provider` `local` em `watchedEntry` | Falhou: o arquivo local entrou no registro, com o caminho na chave. |
 | `go vet ./...` e `gofmt -l` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos, depois de dois ajustes de formatação. |
 | `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |

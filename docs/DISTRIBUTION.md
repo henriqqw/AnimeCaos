@@ -136,6 +136,13 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   seguem com a lista gerada pelo GitHub desde a última release final e
   terminam com os avisos fixos de atualização e assinatura. Releases finais
   são publicadas com `--latest`.
+- O APK Android não sai desse workflow: `mobile/` só existe na `android-mobile`,
+  e a tag `v*` aponta para a `main`. A partir da v3.4.0, o APK de mesma versão é
+  gerado localmente na `android-mobile`, assinado com a chave oficial (fora do
+  repositório) e anexado à release depois da publicação, com um arquivo
+  `.apk.sha256` próprio. `SHA256SUMS` e a assinatura Sigstore cobrem só os
+  pacotes desktop. O atualizador do desktop escolhe o arquivo pelo nome e ignora
+  o APK.
 - `download-browser-runtime.ps1` e `download-browser-runtime-linux.sh` fixam
   versão e hash de Firefox e GeckoDriver e, antes do download, conferem o
   digest do GeckoDriver na API do GitHub. No workflow, essa consulta leva o
@@ -151,7 +158,7 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
   Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
-  `info.productVersion` do `wails.json` (3.3.0); o teste
+  `info.productVersion` do `wails.json` (3.4.0); o teste
   `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
   `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
   O atualizador verifica a release no começo
@@ -362,6 +369,28 @@ pacotes Windows continuam sem Authenticode, como registra
 `WINDOWS-AUTHENTICODE-STATUS.txt`. Instalações v3.0.5 e v3.0.6-rc recebem a
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
+
+## Release v3.3.0 publicada — 15/12/2026
+
+A [v3.3.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.3.0) foi publicada em 15/12/2026 às 03:12
+(horário de Brasília) pelo [workflow `49475584156`](https://github.com/henriqqw/AnimeCaos/actions/runs/49475584156).
+A tag aponta para `d9da531`, o merge da PR #54 na `main`. Como o DES-16 mudou o
+empacotamento e os scripts de verificação, a tag `v3.3.0-rc1`, no mesmo commit, ensaiou
+o pipeline antes ([workflow `49473858332`](https://github.com/henriqqw/AnimeCaos/actions/runs/49473858332),
+os cinco jobs passaram e a pré-release saiu com os seis arquivos). O endpoint
+`/releases/latest` aponta para `v3.3.0`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.3.0-windows-amd64.zip` | 291.764.737 bytes | `f2b28bdd4539ae5f69ea310e97f07f93f0975b479c513ada5d5a473cee14b94a` |
+| `AnimeCaos-3.3.0-windows-setup.exe` | 209.125.704 bytes | `eaca720014016946b5b6be925fb6eacfd1664c7a17254d15f63b0e025a040304` |
+| `AnimeCaos-3.3.0-x86_64.AppImage` | 286.321.144 bytes | `c727f6ce30353ec4c4ff9d2d1e094c9c0fcdfb796405d2f570b9944583b3deae` |
+
+Os hashes de `SHA256SUMS` conferem com os digests SHA-256 dos três pacotes
+informados pela API do GitHub, e o manifesto tem assinatura Sigstore. Os
+pacotes Windows continuam sem Authenticode. Sem o WebView2 fixo, o ZIP ficou
+com 48% do tamanho da v3.2.0 e o instalador, com 48%. Instalações v3.0.5 a v3.2.0
+recebem a versão pelo atualizador, ainda pelo helper da versão instalada.
 
 ## Release v3.2.0 publicada — 07/12/2026
 

@@ -214,3 +214,13 @@ func TestSyncMangaRefusesWhatItCannotSync(t *testing.T) {
 		t.Fatalf("got %d requests, want none", got)
 	}
 }
+
+// A manga marked as reading again on AniList keeps that mark while the
+// progress moves.
+func TestSyncMangaKeepsTheRereadingMark(t *testing.T) {
+	lists := newMangaLists(t, `{"chapters":null,"mediaListEntry":{"progress":3,"status":"REPEATING"}}`, `{}`)
+	if err := lists.accounts(t).SyncManga(context.Background(), "anilist", "", 30013, 4); err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, lists.writes(), []string{"anilist 30013 progress=4 status=REPEATING"})
+}

@@ -177,7 +177,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 			req.Header.Set(k, v)
 		}
 		if req.Header.Get("User-Agent") == "" {
-			req.Header.Set("User-Agent", "Mozilla/5.0 AnimeCaos/3.0")
+			req.Header.Set("User-Agent", netx.UserAgent)
 		}
 		if v := r.Header.Get("Range"); v != "" {
 			req.Header.Set("Range", v)
@@ -197,7 +197,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if e != nil {
-		http.Error(w, "fonte indisponível", 502)
+		http.Error(w, "fonte indisponível", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -210,7 +210,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(strings.TrimSpace(string(prefix)), "#EXTM3U") {
 		b, e := io.ReadAll(io.LimitReader(reader, 4<<20))
 		if e != nil {
-			http.Error(w, "manifesto inválido", 502)
+			http.Error(w, "manifesto inválido", http.StatusBadGateway)
 			return
 		}
 		playlist := g.rewrite(string(b), resp.Request.URL.String(), t)
@@ -243,7 +243,7 @@ func Validate(ctx context.Context, s domain.Stream) error {
 		r.Header.Set(k, v)
 	}
 	if r.Header.Get("User-Agent") == "" {
-		r.Header.Set("User-Agent", "Mozilla/5.0 AnimeCaos/3.0")
+		r.Header.Set("User-Agent", netx.UserAgent)
 	}
 	r.Header.Set("Range", "bytes=0-1023")
 	client := http.Client{Timeout: 12 * time.Second, CheckRedirect: netx.RejectAdvertisingRedirect}

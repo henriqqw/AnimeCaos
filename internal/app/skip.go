@@ -2,12 +2,12 @@ package app
 
 import (
 	"context"
-	"math"
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/integrations"
 	"github.com/henriqqw/animecaos/internal/player"
+	"github.com/henriqqw/animecaos/internal/tracking"
 )
 
 // Skipping openings, endings and recaps with the times sent to AniSkip.
@@ -38,20 +38,6 @@ type skipState struct {
 	skipped  []bool  // stretches "Pular sozinho" already skipped
 	inside   int     // the stretch of the last position, or -1
 	position float64 // the last position MPV reported
-}
-
-// skipEpisode gives the MyAnimeList ID and the episode number AniSkip knows
-// the episode by. As in the progress sync, a season after the first needs a
-// MyAnimeList ID of its own, and an episode number that is not whole has no
-// times.
-func skipEpisode(a domain.Anime, ep domain.Episode) (int, int, bool) {
-	if a.MALID <= 0 || (ep.Season > 1 && a.Season != ep.Season) {
-		return 0, 0, false
-	}
-	if ep.Number < 1 || ep.Number != math.Trunc(ep.Number) {
-		return 0, 0, false
-	}
-	return a.MALID, int(ep.Number), true
 }
 
 // stretchAt returns the stretch that position falls in, or -1. The last
@@ -97,7 +83,7 @@ func (s *Service) followSkips(p playback, ep domain.Episode, state player.State)
 	if mode == "off" || !state.Playing || !(state.Duration > 0) {
 		return
 	}
-	malID, number, ok := skipEpisode(p.Anime, ep)
+	malID, number, ok := tracking.SkipEpisode(p.Anime, ep)
 	if !ok {
 		return
 	}

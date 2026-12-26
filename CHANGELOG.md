@@ -1,10 +1,27 @@
 # Changelog
 
+## Release v3.4.0
+
+- Primeira release com o app Android: o APK, gerado na `android-mobile` (PR #56, de @Deathfindyou), é anexado à mesma página dos pacotes Windows e Linux.
+- O episódio abre sem esperar a fonte mais lenta: quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s, e os endereços são conferidos até quatro ao mesmo tempo.
+- Cada fonte é procurada por todos os títulos da obra; antes, a primeira que respondia encerrava a busca das outras.
+- Um episódio visto até o fim volta a abrir do começo em "Continuar assistindo".
+- A releitura (`REPEATING`) marcada no AniList continua marcada enquanto o progresso sobe.
+- Importar a lista reconhece pelo título um anime salvo de uma fonte sem ID do AniList nem do MyAnimeList.
+- A página de um anime mostra o estado em português ("Em exibição", "Completo").
+- O `User-Agent` padrão das requisições é um só, em `netx.UserAgent`; quem confere um endereço e quem o toca usam o mesmo.
+- Descobertas de mangá incompletas ficam só um minuto no cache.
+- Downloads de mangá e de episódio terminam também onde não existe hard link: no Android e em pendrives exFAT ou FAT32. O arquivo existente continua sem ser substituído.
+- O registro de progresso e o backup saíram de `internal/app` para `internal/tracking` e `internal/backup`, usados também pelo Android. Código e estilos sem uso foram removidos.
+- A Minha Lista vazia mostra a mascote entediada, à espera de um anime, no lugar da que segurava um coração. Outras telas também ganharam a mascote: fim da Minha Lista, histórico e downloads vazios, título sem episódios, capítulo que não abre, app atualizado e "O que há de novo".
+- Notas da versão em `docs/release-notes/v3.4.0.md`.
+
 ## Release Go/Wails v3.3.0
 
 - Reúne o backup e a restauração (PR #47), o registro de episódios e capítulos (PR #48), o pular abertura com o AniSkip (PR #49), o progresso de mangá no AniList e no MyAnimeList (PR #50), a importação da lista dessas contas (PR #51), o WebView2 Evergreen no Windows (DES-16, PR #29) e a volta à versão anterior quando uma atualização falha (PR #52).
 - O DES-16 muda o empacotamento e os smokes do workflow de release, então a versão passa antes por um ensaio com a tag `v3.3.0-rc1`.
 - Notas da versão em `docs/release-notes/v3.3.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 15/12/2026** pelo workflow `49475584156`, no commit `d9da531`, depois do ensaio `v3.3.0-rc1` (workflow `49473858332`). O ZIP do Windows caiu de 584,1 MB para 278,2 MB e o instalador, de 415,8 MB para 199,4 MB.
 
 ## Atualização que falha não deixa mais o app fechado (15/12/2026)
 

@@ -122,9 +122,12 @@ const navPaths: Record<string, string> = {
 };
 const mascotAssets = {
   searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
-  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.webp",
+  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v2.webp",
   unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
   bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  offline: "/mascots/reactions/animecaos-reaction-crying-v2.webp",
+  upToDate: "/mascots/reactions/animecaos-reaction-thumbs-up-v2.webp",
+  listLove: "/mascots/reactions/animecaos-reaction-heart-v2.webp",
   mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.webp",
   homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.webp",
 } as const;
@@ -319,7 +322,7 @@ export default function App() {
     [settings, setSettings] = useState<Settings>(),
     [headerQuery, setHeaderQuery] = useState(""),
     [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("animecaos-sidebar-collapsed") === "true"),
-    [version, setVersion] = useState("3.0.2-dev"),
+    [version, setVersion] = useState(""),
     [error, setError] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [library, setLibrary] = useState<Anime[]>([]),
@@ -444,7 +447,7 @@ export default function App() {
   const failedUpdateError = pendingUpdateVersion ? startupUpdate.error ?? "" : "";
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
-    queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
+    queue.some((x) => activeDownload(x.status)) && "Os downloads em andamento serão interrompidos.",
     playerPlaying && "O episódio aberto será fechado.",
   ].filter(Boolean).join(" ");
   const restartForUpdate = () => {
@@ -634,7 +637,7 @@ export default function App() {
       !settings?.autoClose ||
       !panel ||
       queue.some((x) =>
-        ["queued", "resolving", "downloading"].includes(x.status),
+        activeDownload(x.status),
       )
     )
       return;
@@ -653,7 +656,7 @@ export default function App() {
       <>
         <main className="boot" data-theme={localStorage.getItem("animecaos-theme") || "system"} aria-busy="true" aria-hidden={startupSplashVisible}>
           <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="boot-logo" />
-          <small>v{version}</small>
+          <small>{version && `v${version}`}</small>
           <p>{error || "Abrindo sua biblioteca…"}</p>
         </main>
         {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
@@ -731,13 +734,13 @@ export default function App() {
           </form>
           <button
             className="download-toggle"
-            aria-label={`Downloads${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `, ${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} ativos` : ""}`}
+            aria-label={`Downloads${queue.filter((x) => activeDownload(x.status)).length ? `, ${queue.filter((x) => activeDownload(x.status)).length} ativos` : ""}`}
             title="Downloads"
             aria-expanded={panel}
             onClick={() => setPanel((v) => !v)}
           >
             <NavIcon name="downloads" />
-            {queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && <span className="download-badge">{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length}</span>}
+            {queue.some((x) => activeDownload(x.status)) && <span className="download-badge">{queue.filter((x) => activeDownload(x.status)).length}</span>}
           </button>
         </header>
         {error && (
@@ -797,6 +800,7 @@ export default function App() {
                 items={library}
                 open={(a) => navigate({ name: "detail", anime: a })}
               />
+              {library.length > 0 && <div className="page-mascot-anchor"><MascotArt asset="listLove" className="page-mascot-art" /></div>}
               {!library.length && (
                 <Empty mascot="listEmpty">
                   Adicione animes à Minha Lista na tela de detalhes ou importe sua lista do AniList ou do MyAnimeList.{" "}
@@ -888,7 +892,7 @@ export default function App() {
       {panel && (
         <section className="queue" aria-label="Downloads" aria-busy={!queueLoaded}>
           <header className="queue-heading">
-            <div><h3>Downloads</h3><small>{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
+            <div><h3>Downloads</h3><small>{queue.filter((x) => activeDownload(x.status)).length ? `${queue.filter((x) => activeDownload(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
             <button className="queue-close" aria-label="Fechar downloads" title="Fechar" onClick={() => setPanel(false)}>×</button>
           </header>
           <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} onItem={(d) => setQueue((v) => upsertDownload(v, d))} onList={setQueue} />
@@ -1453,6 +1457,10 @@ function upsertSearchAnime(items: Anime[], anime: Anime): Anime[] {
   updated[index] = anime;
   return updated;
 }
+// The sources answer the status in English or in Portuguese; what is not in
+// the list shows as it came.
+const animeStatus = (status: string) =>
+  ({ airing: "Em exibição", ongoing: "Em exibição", releasing: "Em exibição", completed: "Completo", complete: "Completo", finished: "Completo", upcoming: "Em breve", not_yet_released: "Em breve", hiatus: "Em pausa", cancelled: "Cancelado", canceled: "Cancelado" }[status.trim().toLowerCase().replace(/[\s-]+/g, "_")] || status);
 function Details({
   anime,
   favorite,
@@ -1525,7 +1533,7 @@ function Details({
   }, [anime.id]);
   if (!d)
     return failed ? (
-      <Empty>
+      <Empty mascot="searchEmpty">
         Escolha o título correspondente no catálogo atual.{" "}
         <button onClick={search}>Pesquisar</button>
       </Empty>
@@ -1566,7 +1574,7 @@ function Details({
         {d.anime.cover && <Image src={d.anime.cover} alt="" />}
         <div>
           <h1 className="anime-detail-title">{d.anime.title}</h1>
-          <div className="anime-detail-meta"><span>{d.episodes.length} episódios</span>{d.anime.status && <span>{d.anime.status}</span>}{d.anime.score > 0 && <span><span className="rating-star" aria-hidden="true">★</span> {d.anime.score.toFixed(1)}</span>}</div>
+          <div className="anime-detail-meta"><span>{d.episodes.length} episódios</span>{d.anime.status && <span>{animeStatus(d.anime.status)}</span>}{d.anime.score > 0 && <span><span className="rating-star" aria-hidden="true">★</span> {d.anime.score.toFixed(1)}</span>}</div>
           <p className="anime-detail-description">{d.anime.description?.replace(/<[^>]*>/g, "")}</p>
           <button
             className="favorite-toggle"
@@ -1671,7 +1679,7 @@ function Details({
         ))}
       </ol>
       {!d.episodes.length && (
-        <Empty>Este título ainda não tem episódios disponíveis.</Empty>
+        <Empty mascot="searchEmpty">Este título ainda não tem episódios disponíveis.</Empty>
       )}
     </>
   );
@@ -1762,7 +1770,7 @@ function HistoryView({
   return (
     <section className="history-page" aria-label="Histórico de animes">
       <div className="history-heading"><h3>Assistidos recentemente</h3><span>{h.length} títulos</span></div>
-      {!h.length && <Empty>Os episódios assistidos aparecerão aqui.</Empty>}
+      {!h.length && <Empty mascot="listEmpty">Os episódios assistidos aparecerão aqui.</Empty>}
       {pageCount > 1 && (
         <HistoryPagination
           currentPage={currentPage}
@@ -1966,7 +1974,7 @@ function DownloadsView({
       </div>
       <Queue items={queue} report={report} openAnime={openAnime} onItem={onItem} onList={onList} />
       <h3>Disponíveis offline</h3>
-      {!files.length && <Empty>Seus downloads aparecerão nesta pasta.</Empty>}
+      {!files.length && <Empty mascot="listEmpty">Seus downloads aparecerão nesta pasta.</Empty>}
       {files.map((f) => (
         <div className="row" key={f.path}>
           {f.cover && <Image src={f.cover} alt="" style={{width:48,height:68,objectFit:"cover"}} />}
@@ -2285,10 +2293,6 @@ function MangaView({
       if (id.current === requestID) setBusy(false);
     }
   };
-  const updateQuery = (value: string) => {
-    syncQuery(value);
-    if (searchError) setSearchError("");
-  };
   useEffect(() => {
     const query = initialQuery?.trim();
     if (!query) return;
@@ -2496,7 +2500,7 @@ function ChaptersView({
         </div>
         {chapters === null && <Busy />}
         {chapterError && <div className="manga-inline-error" role="alert"><MascotArt asset="unexpectedError" className="retry-mascot" /><span>Não foi possível carregar os capítulos: {chapterError}</span><button type="button" onClick={() => setRetry((value) => value + 1)}>Tentar novamente</button></div>}
-        {chapters?.length === 0 && !chapterError && <Empty>Não há capítulos disponíveis neste idioma. Tente outra tradução.</Empty>}
+        {chapters?.length === 0 && !chapterError && <Empty mascot="searchEmpty">Não há capítulos disponíveis neste idioma. Tente outra tradução.</Empty>}
         {ordered.length > 0 && <div className="manga-chapter-list">
           {ordered.map((chapter, index) => (
             <article className="manga-chapter-row" key={chapter.id}>
@@ -2660,7 +2664,7 @@ function Reader({
         {mode === "paged" && <label className="reader-direction-select">Ordem <select aria-label="Direção de leitura" value={direction} onChange={(event) => { const value = event.target.value as "rtl" | "ltr"; setDirection(value); localStorage.setItem("animecaos-manga-reader-direction", value); }}><option value="rtl">Direita para esquerda</option><option value="ltr">Esquerda para direita</option></select></label>}
       </div>
       {loading && <div className="reader-state" role="status"><Busy /><span>Carregando páginas do capítulo…</span></div>}
-      {!loading && loadError && <div className="reader-state reader-error" role="alert"><strong>Não foi possível abrir este capítulo.</strong><span>{loadError}</span><button type="button" onClick={reloadChapter}>Tentar novamente</button></div>}
+      {!loading && loadError && <div className="reader-state reader-error" role="alert"><MascotArt asset="offline" className="empty-mascot" /><strong>Não foi possível abrir este capítulo.</strong><span>{loadError}</span><button type="button" onClick={reloadChapter}>Tentar novamente</button></div>}
       {!loading && !loadError && pages.length === 0 && <Empty>Este arquivo não contém páginas para exibir.</Empty>}
       {!!pages.length && <div className={`reader-pages reader-${mode}`} ref={container}>
         {visiblePages.map((url, visibleIndex) => {
@@ -3154,6 +3158,7 @@ function SettingsView({
           {toolStatus && <p className={`settings-tool-status${toolError ? " is-error" : ""}`} role={toolError ? "alert" : "status"}>{toolStatus}</p>}
           {update && (
             <div className="settings-update" role="status">
+              {!update.managed && !update.available && <MascotArt asset="upToDate" className="retry-mascot" />}
               <strong>{update.managed ? "Atualize pelo Flatpak." : update.available ? `Versão ${update.version} disponível.` : "Você está na versão mais recente."}</strong>
               {update.notes && <pre>{update.notes}</pre>}
               {update.available && !update.managed && <button type="button" className="settings-secondary" onClick={() => void runTool("Atualização baixada e verificada.", async () => setPackage(await api.DownloadUpdate(op(), update)))}>Baixar e verificar</button>}

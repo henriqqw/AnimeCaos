@@ -65,6 +65,11 @@ A interface real (`frontend/src`) rodou no navegador com um backend simulado que
 - **DL-10 — Nome.** `<anime> - S<temporada>E<episódio>-<áudio>.<extensão>`, sem caracteres inválidos no Windows; sem temporada ou número, o nome usa `??` e um trecho do hash da chave do episódio.
 - **DL-11 — Fim do HLS.** O gateway entrega a playlist reescrita com `Content-Length`, e o download termina sem erro com o FFmpeg 9.0.2 empacotado (PR #34).
 
+### Fontes
+
+- **DL-20 — Próxima fonte.** Quando uma fonte falha, o download recomeça na próxima com o mesmo áudio. Se todas falham, o erro mostrado é o da primeira.
+- **DL-21 — Falha passageira.** Erro de conexão, HTTP 429 ou 5xx num pedido ao servidor de vídeo é repetido até duas vezes, desde que a falha tenha vindo em até 5 s. Um 404 não é repetido.
+
 ### Progresso
 
 - **DL-12 — Percentual.** O card mostra o percentual truncado; 100% só aparece em item concluído.
@@ -143,3 +148,5 @@ Cada teste novo da tabela falhou antes da correção: os de Go, contra stubs com
 | DL-17 | Ordem dos cards (`App.test.tsx`) | Implementado (PR #35) |
 | DL-18 | Rolagem ao trocar de tela (`App.test.tsx`) | Implementado (PR #35) |
 | DL-19 | Interface simulada na janela mínima; tooltip da linha do episódio (`App.test.tsx`) | Implementado (PR #35) |
+| DL-20 | `TestDownloadUsesTheNextSourceWhenOneFails`, `TestDownloadSourcesKeepTheAudioOfTheBestStream` | Implementado, não publicado |
+| DL-21 | `TestGatewayCountsTheMediaOfASessionAndRetriesPassingFailures` | Implementado, não publicado |

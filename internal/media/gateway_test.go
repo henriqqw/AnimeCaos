@@ -3,12 +3,15 @@ package media
 import (
 	"context"
 	"fmt"
-	"github.com/henriqqw/animecaos/internal/domain"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/henriqqw/animecaos/internal/domain"
 )
 
 func TestGatewayHLSDisguisedAsJPEG(t *testing.T) {
@@ -212,5 +215,61 @@ func TestGatewayDoesNotExposeRedirectToAdvertisingHost(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusBadGateway || strings.Contains(response.Header.Get("Location"), "dtscout") {
 		t.Fatalf("gateway exposed advertising redirect: status=%d location=%q", response.StatusCode, response.Header.Get("Location"))
+	}
+}
+
+func TestGatewayCountsTheMediaOfASessionAndRetriesPassingFailures(t *testing.T) {
+	previous := retryDelay
+	retryDelay = time.Millisecond
+	defer func() { retryDelay = previous }()
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/list.m3u8":
+			io.WriteString(w, "#EXTM3U\n#EXTINF:5,\nsegment.ts\n#EXTINF:5,\ngone.ts\n#EXT-X-ENDLIST\n")
+		case "/segment.ts":
+			if calls.Add(1) < 3 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			w.Write(make([]byte, 5000))
+		default:
+			calls.Add(100)
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	g, err := NewGateway()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	u, release := g.Register(domain.Stream{URL: upstream.URL + "/list.m3u8", Kind: "hls"})
+	read := func(address string) (int, string) {
+		response, err := http.Get(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return response.StatusCode, string(body)
+	}
+	_, playlist := read(u)
+	if got := g.Received(u); got != 0 {
+		t.Fatalf("the playlist counted as %d bytes of media", got)
+	}
+	lines := strings.Split(playlist, "\n")
+	if status, body := read(lines[2]); status != 200 || len(body) != 5000 || calls.Load() != 3 {
+		t.Fatalf("segment: status %d, %d bytes, %d requests; want it on the third", status, len(body), calls.Load())
+	}
+	if got := g.Received(u); got != 5000 {
+		t.Fatalf("Received = %d, want 5000", got)
+	}
+	if status, _ := read(lines[4]); status != 404 || calls.Load() != 103 {
+		t.Fatalf("a missing segment gave %d after %d requests; it must not be asked for again", status, calls.Load()-3)
+	}
+	release()
+	if got := g.Received(u); got != 0 {
+		t.Fatalf("a released session still counts %d bytes", got)
 	}
 }

@@ -4,6 +4,20 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Fontes lentas ou com falha — 26/12/2026
+
+Horimiya, episódio 7, com fontes reais, MPV 0.41.0 sem janela e a conexão limitada por um proxy local. O tempo conta desde o clique, com até 85 s de espera e uma execução por caso.
+
+| Conexão | Antes | Depois |
+|---|---|---|
+| 2 Mbps | Tocou em 28,3 s, na segunda fonte | Tocou em 21,8 s, na primeira |
+| 1 Mbps | Não tocou; abriu oito fontes | Tocou em 33,5 s, na primeira |
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `ANIMECAOS_DOWNLOAD_TEST=1 go test -run TestHLSDownloadThroughGatewayFinishes ./internal/downloads` | Passou, com o FFmpeg 9.0.2 do pacote. |
+
 ## Revisão do core e da interface desktop — 26/12/2026
 
 Revisão do código compartilhado antes da v3.4.0: resolução de episódios em paralelo, pacotes `internal/tracking` e `internal/backup` extraídos de `internal/app`, código sem uso removido e as correções registradas em [CODE_REVIEW.md](CODE_REVIEW.md).

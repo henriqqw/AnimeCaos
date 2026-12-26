@@ -1,13 +1,16 @@
 package media
 
 import (
+	"bytes"
 	"maps"
 	"net"
+	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/netx"
+	"github.com/henriqqw/animecaos/internal/platform"
 )
 
 // Source is where MPV and FFmpeg read a video from: a file, the gateway or,
@@ -53,8 +56,9 @@ func (g *Gateway) Open(s domain.Stream) (Source, func()) {
 	return Source{URL: s.URL, Direct: true, HLS: s.Kind == "hls", Headers: headers}, func() {}
 }
 
-// FFmpegArgs are the input options FFmpeg and FFprobe need, before the address.
-func (s Source) FFmpegArgs() []string {
+// FFmpegArgs are the input options that program, FFmpeg or FFprobe, needs before
+// the address.
+func (s Source) FFmpegArgs(program string) []string {
 	args := []string{"-allowed_extensions", "ALL"}
 	if !s.Direct {
 		return args
@@ -69,9 +73,22 @@ func (s Source) FFmpegArgs() []string {
 	if s.HLS {
 		// multiple_requests avoids the I/O error FFmpeg reports at the end of
 		// a download whose playlist came in chunks; see Gateway.serve.
-		args = append(args, "-multiple_requests", "1", "-allowed_segment_extensions", "ALL", "-extension_picky", "0", "-f", "hls")
+		args = append(args, "-multiple_requests", "1", "-f", "hls")
+		if checksSegmentNames(program) {
+			args = append(args, "-allowed_segment_extensions", "ALL", "-extension_picky", "0")
+		}
 	}
 	return args
+}
+
+// checksSegmentNames reports whether program refuses segments by extension.
+// FFmpeg 6.1, in the Linux package, does not, and an option it does not know is
+// an error. MPV only logs one.
+func checksSegmentNames(program string) bool {
+	command := exec.Command(program, "-hide_banner", "-h", "demuxer=hls")
+	platform.HideConsole(command)
+	help, _ := command.Output()
+	return bytes.Contains(help, []byte("-extension_picky"))
 }
 
 // MPVArgs are the options MPV needs besides the usual ones.

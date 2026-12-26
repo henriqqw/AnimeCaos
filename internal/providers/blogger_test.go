@@ -109,7 +109,7 @@ func TestLiveOnlineCCPlayback(t *testing.T) {
 		}
 	})
 	defer c.Close()
-	if e = c.Start(ctx, u, "mpv", "", 0, "onlinecc"); e != nil {
+	if e = c.Start(ctx, media.Source{URL: u}, "mpv", "", 0, "onlinecc"); e != nil {
 		t.Fatal(e)
 	}
 	seeked := false

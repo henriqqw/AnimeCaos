@@ -103,7 +103,7 @@ type availabilityCacheEntry struct {
 }
 
 type playerController interface {
-	Start(context.Context, string, string, string, float64, string) error
+	Start(context.Context, media.Source, string, string, float64, string) error
 	Stop()
 	Close()
 	State() player.State
@@ -680,7 +680,7 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 			}
 			return e
 		}
-		u, release := s.gateway.Register(stream)
+		source, release := s.gateway.Open(stream)
 		session = media.ID()
 		s.mu.Lock()
 		old = s.current
@@ -695,13 +695,13 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 		activeRelease = release
 		// The player process belongs to the service lifetime, not this Play
 		// operation: end() cancels the operation context as soon as startup returns.
-		if e = s.player.Start(s.ctx, u, settings.PlayerMode, settings.PlayerPath, position, session); e != nil {
+		if e = s.player.Start(s.ctx, source, settings.PlayerMode, settings.PlayerPath, position, session); e != nil {
 			lastStartErr = e
 			continue
 		}
 		started = true
 		if settings.PlayerMode == "mpv" {
-			go s.monitorStartup(request, session, u, streams[i+1:], position, settings)
+			go s.monitorStartup(request, session, source, streams[i+1:], position, settings)
 		}
 		break
 	}
@@ -743,7 +743,7 @@ const startupMinimum = 64 << 10
 // play. On a slow connection the first picture can take longer than
 // playerStartupTimeout, so a source that keeps sending video stays: stopping it
 // would lose what already came, and the next one would be just as slow.
-func (s *Service) monitorStartup(request uint64, session, address string, remaining []domain.Stream, startPosition float64, settings domain.Settings) {
+func (s *Service) monitorStartup(request uint64, session string, source media.Source, remaining []domain.Stream, startPosition float64, settings domain.Settings) {
 	timer := time.NewTimer(playerStartupTimeout)
 	defer timer.Stop()
 	limit := time.Now().Add(playerStartupLimit)
@@ -768,8 +768,9 @@ func (s *Service) monitorStartup(request uint64, session, address string, remain
 		case <-s.ctx.Done():
 			return
 		case <-timer.C:
-			now := s.gateway.Received(address)
-			if now-received < startupMinimum || time.Now().After(limit) {
+			now := s.gateway.Received(source.URL)
+			// Nothing counts what a direct source sends, so only the limit applies.
+			if !source.Direct && now-received < startupMinimum || time.Now().After(limit) {
 				goto retry
 			}
 			received = now
@@ -804,7 +805,7 @@ func (s *Service) startNextCandidate(request uint64, previousSession string, rem
 		if s.ctx.Err() != nil || s.playRequest != request {
 			return
 		}
-		u, release := s.gateway.Register(stream)
+		source, release := s.gateway.Open(stream)
 		session := media.ID()
 		s.mu.Lock()
 		if s.current.Request != request || s.current.ID != previousSession {
@@ -828,7 +829,7 @@ func (s *Service) startNextCandidate(request uint64, previousSession string, rem
 		}
 		previousSession = session
 		previous = playback{ID: session, Request: request, Release: release}
-		if err := s.player.Start(s.ctx, u, settings.PlayerMode, settings.PlayerPath, startPosition, session); err != nil {
+		if err := s.player.Start(s.ctx, source, settings.PlayerMode, settings.PlayerPath, startPosition, session); err != nil {
 			release()
 			s.mu.Lock()
 			if s.current.ID == session {
@@ -838,7 +839,7 @@ func (s *Service) startNextCandidate(request uint64, previousSession string, rem
 			continue
 		}
 		if settings.PlayerMode == "mpv" {
-			go s.monitorStartup(request, session, u, remaining[i+1:], startPosition, settings)
+			go s.monitorStartup(request, session, source, remaining[i+1:], startPosition, settings)
 		}
 		return
 	}
@@ -1079,7 +1080,7 @@ func (s *Service) PlayLocal(path string) error {
 	if s.db.Get("history", a.Key(), &history) == nil && !history.NeedsResolve && history.Episode.Season == ep.Season && history.Episode.Number == ep.Number {
 		position = history.Position
 	}
-	e = s.player.Start(s.ctx, resolved, v.PlayerMode, v.PlayerPath, position, session)
+	e = s.player.Start(s.ctx, media.Source{URL: resolved}, v.PlayerMode, v.PlayerPath, position, session)
 	if e != nil {
 		s.onPlayer(player.State{Session: session, Error: e.Error()})
 	}
@@ -1326,6 +1327,10 @@ func (s *Service) Diagnose() Diagnosis {
 			path = e.Error()
 		}
 		d.Dependencies[name] = path
+	}
+	d.Dependencies["servidor local"] = "funcionando"
+	if !s.gateway.Reachable() {
+		d.Dependencies["servidor local"] = "bloqueado por antivírus, firewall ou VPN; o vídeo vem direto da fonte"
 	}
 	return d
 }

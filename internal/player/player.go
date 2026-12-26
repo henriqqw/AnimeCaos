@@ -131,8 +131,8 @@ func (c *Controller) Stop() {
 		conn.Close()
 	}
 }
-func (c *Controller) Start(parent context.Context, url, mode, path string, start float64, session string) error {
-	return c.start(parent, url, mode, path, start, session, nil)
+func (c *Controller) Start(parent context.Context, source media.Source, mode, path string, start float64, session string) error {
+	return c.start(parent, source, mode, path, start, session, nil)
 }
 
 // mpvArgs builds the MPV command line. The demuxer limits replace mpv's
@@ -147,12 +147,12 @@ func mpvArgs(url, ipc string, start float64) []string {
 
 // start accepts extra MPV options for package integration tests. Production
 // callers use Start and always keep the normal visible-window arguments.
-func (c *Controller) start(parent context.Context, url, mode, path string, start float64, session string, testMPVArgs []string) error {
+func (c *Controller) start(parent context.Context, source media.Source, mode, path string, start float64, session string, testMPVArgs []string) error {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
 	c.Stop()
 	if mode == "system" {
-		return platform.Open(url)
+		return platform.Open(source.URL)
 	}
 	if mode == "mpv" {
 		var e error
@@ -166,9 +166,9 @@ func (c *Controller) start(parent context.Context, url, mode, path string, start
 	}
 	ctx, cancel := context.WithCancel(parent)
 	ipc := ipcPath(media.ID())
-	args := []string{url}
+	args := []string{source.URL}
 	if mode == "mpv" {
-		args = append(mpvArgs(url, ipc, start), testMPVArgs...)
+		args = append(append(mpvArgs(source.URL, ipc, start), source.MPVArgs()...), testMPVArgs...)
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	platform.HideConsole(cmd)

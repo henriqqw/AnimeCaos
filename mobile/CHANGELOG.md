@@ -1,5 +1,9 @@
 # Changelog Android
 
+## 3.4.2 (26/12/2026)
+
+- Sem mudanças no app; a versão acompanha a do desktop.
+
 ## 3.4.1 (26/12/2026)
 
 - O login do Discord, do AniList e do MyAnimeList termina com o navegador na frente. O Android cortava a rede do app nesse momento, e a conexão falhava com `no such host`.

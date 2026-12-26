@@ -1,7 +1,16 @@
 # Changelog
 
+## Release v3.4.1
+
+- O APK corrige o login e os downloads com o app fora da tela (PR #64, na `android-mobile`).
+- O episódio abre em conexão lenta. O player trocava de fonte a cada 10 s sem imagem, mesmo com o vídeo chegando, e podia percorrer todas sem tocar nenhuma. Agora ele espera até 45 s enquanto a fonte envia vídeo, e continua trocando após 10 s quando ela para.
+- O download de um episódio usa a próxima fonte com o mesmo áudio quando a primeira falha. Antes, uma falha encerrava o download.
+- Uma falha passageira do servidor de vídeo é repetida até duas vezes antes de derrubar o player ou o download.
+- Notas da versão em `docs/release-notes/v3.4.1.md`.
+
 ## Release v3.4.0
 
+- **Publicada em 26/12/2026** pelo workflow `51908015117`, no commit `49fbccc`, com o APK Android anexado.
 - Primeira release com o app Android: o APK, gerado na `android-mobile` (PR #56, de @Deathfindyou), é anexado à mesma página dos pacotes Windows e Linux.
 - O episódio abre sem esperar a fonte mais lenta: quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s, e os endereços são conferidos até quatro ao mesmo tempo.
 - Cada fonte é procurada por todos os títulos da obra; antes, a primeira que respondia encerrava a busca das outras.

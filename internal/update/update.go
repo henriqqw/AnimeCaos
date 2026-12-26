@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var Version = "3.4.0"
+var Version = "3.4.1"
 
 type Info struct {
 	Version     string `json:"version"`

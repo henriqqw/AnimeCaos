@@ -64,7 +64,7 @@ A [v3.0.4](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.4) foi public
 
 A [v3.0.6](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.0.6) foi publicada em 06/12/2026 pelo workflow `47605523915`. Ela corrige a janela vazia do AppImage, limita a 4 s a tradução dos destaques da Home, conserta os logins de AniList, MyAnimeList e Discord e acrescenta a fonte AnimesFHD. As notas estão em [release-notes/v3.0.6.md](release-notes/v3.0.6.md), e os pacotes e hashes, em [Distribuição](DISTRIBUTION.md).
 
-A [v3.3.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.3.0) foi publicada em 15/12/2026 pelo workflow `49475584156`, depois do ensaio `v3.3.0-rc1`. Ela importa a lista e sincroniza o progresso de mangá com o AniList e o MyAnimeList, pula aberturas com o AniSkip, traz backup e restauração, usa o WebView2 do sistema no Windows e volta à versão anterior quando uma atualização falha. As notas estão em [release-notes/v3.3.0.md](release-notes/v3.3.0.md).
+A [v3.4.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.0) foi publicada em 26/12/2026 pelo workflow `51908015117`. É a primeira com o app Android, anexado como APK. No computador, os episódios são resolvidos em paralelo e os downloads terminam também em exFAT e FAT32. As notas estão em [release-notes/v3.4.0.md](release-notes/v3.4.0.md).
 
 A [v3.1.1](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.1.1) foi publicada em 07/12/2026 pelo workflow `47811827547`. Ela faz os downloads HLS voltarem a terminar no Windows, revisa a fila e a interface de downloads (requisitos em [specs/downloads.md](specs/downloads.md)) e mostra a capa do anime no Rich Presence. As notas estão em [release-notes/v3.1.1.md](release-notes/v3.1.1.md).
 

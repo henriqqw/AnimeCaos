@@ -2,6 +2,13 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] Episódio que não abre e download que falha — corrigido na v3.4.1
+
+- **Evidência:** em 26/12/2026, um usuário relatou que o player fica em 0:00 (Horimiya, episódio 7) e que o download falha. No computador de desenvolvimento, o mesmo episódio abriu e baixou. Com a conexão limitada a 1 Mbps, a v3.4.0 passou por oito fontes em 85 s, uma a cada 10 s, e não tocou nenhuma.
+- **Causa:** `monitorStartup` trocava de fonte após 10 s sem imagem, mesmo com vídeo chegando. O download usava só a primeira fonte, e o FFmpeg (`-xerror`) desiste no primeiro segmento que falha.
+- **Correção:** a troca depende do vídeo recebido (`Gateway.Received`), o download passa para a próxima fonte e o gateway repete falhas passageiras.
+- **Limites:** a causa na máquina do usuário não foi confirmada; faltam a versão do app e o texto de "Detalhes". O player continua em 0:00, sem aviso, enquanto espera ou troca de fonte. Trocar de fonte no download recomeça do zero.
+
 ### [P1] Atualização que falhava deixava o app fechado e se repetia a cada abertura — corrigido na v3.3.0; vale para as atualizações que partem dela
 
 - **Evidência:** em 14/12/2026, um usuário relatou que o app "atualiza, mas não abre mais". O relatório de diagnóstico dessa máquina ainda não chegou, então a causa lá não está identificada. A leitura do código da v3.2.0 mostrou quatro defeitos no caminho de falha:

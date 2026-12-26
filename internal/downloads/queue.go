@@ -23,7 +23,9 @@ import (
 	"time"
 )
 
-type Resolver func(context.Context, domain.Anime, domain.Episode) (domain.Stream, error)
+// Resolver gives the streams of an episode, best first. The queue uses the next
+// one when a stream fails.
+type Resolver func(context.Context, domain.Anime, domain.Episode) ([]domain.Stream, error)
 type MangaDownloader func(context.Context, domain.Manga, domain.Chapter, string, func(int, int)) (string, error)
 type Queue struct {
 	mu      sync.Mutex
@@ -417,11 +419,29 @@ func (q *Queue) run(ctx context.Context, item domain.Download, dir string) (stri
 		}
 		return path, nil
 	}
-	s, e := q.resolve(ctx, item.Anime, item.Episode)
-	if e != nil {
-		return "", e
+	streams, err := q.resolve(ctx, item.Anime, item.Episode)
+	if err != nil {
+		return "", err
 	}
-	if e = media.Validate(ctx, s); e != nil {
+	// The first failure is the one of the best source, and the one to show.
+	failure := fmt.Errorf("nenhuma fonte de vídeo disponível para este episódio")
+	for i, stream := range streams {
+		path, err := q.episode(ctx, item, stream, dir)
+		if err == nil || ctx.Err() != nil {
+			return path, err
+		}
+		if i == 0 {
+			failure = err
+		}
+		q.update(item.ID, func(x *domain.Download) { x.Percent, x.Speed, x.ETA = 0, "", "" })
+	}
+	return "", failure
+}
+
+// episode downloads item from one stream.
+func (q *Queue) episode(ctx context.Context, item domain.Download, s domain.Stream, dir string) (string, error) {
+	e := media.Validate(ctx, s)
+	if e != nil {
 		return "", e
 	}
 	s, e = media.Best(ctx, s)

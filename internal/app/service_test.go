@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,6 +68,103 @@ func (p *playbackProvider) Resolve(_ context.Context, ep domain.Episode) ([]doma
 	return p.streams[ep.ID], nil
 }
 
+func firstStream(s *Service, ctx context.Context, a domain.Anime, ep domain.Episode) (domain.Stream, error) {
+	streams, err := s.downloadSources(ctx, a, ep)
+	if err != nil {
+		return domain.Stream{}, err
+	}
+	return streams[0], nil
+}
+
+func TestDownloadSourcesKeepTheAudioOfTheBestStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("video bytes"))
+	}))
+	defer server.Close()
+	ep := domain.Episode{ID: "e1", Provider: "animefire", Season: 1, Number: 1}
+	fire := &playbackProvider{name: "animefire", streams: map[string][]domain.Stream{ep.ID: {
+		{URL: server.URL + "/dub", Audio: "dublado", Qualities: []string{"1080p"}},
+		{URL: server.URL + "/high", Audio: "legendado", Qualities: []string{"720p"}},
+		{URL: server.URL + "/low", Audio: "legendado", Qualities: []string{"480p"}},
+	}}}
+	s := &Service{catalog: &providers.Catalog{Providers: []domain.AnimeProvider{fire}}, settings: domain.Settings{Audio: "legendado"}}
+	streams, err := s.downloadSources(context.Background(), domain.Anime{ID: "a", Provider: "animefire", Title: "A"}, ep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(streams) != 2 || streams[0].URL != server.URL+"/high" || streams[1].URL != server.URL+"/low" {
+		t.Fatalf("sources = %+v, want the two subtitled streams, best first", streams)
+	}
+}
+
+// loadingPlayer opens and never shows a picture; send runs once per source.
+type loadingPlayer struct {
+	scriptedPlayer
+	send func(address string)
+}
+
+func (p *loadingPlayer) Start(_ context.Context, address, _, _ string, _ float64, session string) error {
+	p.mu.Lock()
+	p.starts = append(p.starts, address)
+	p.state = player.State{Session: session, Playing: true}
+	p.mu.Unlock()
+	go p.send(address)
+	return nil
+}
+
+func (p *loadingPlayer) attempts() int { p.mu.Lock(); defer p.mu.Unlock(); return len(p.starts) }
+
+func TestSlowSourceStaysWhileItSendsVideo(t *testing.T) {
+	previousTimeout, previousLimit := playerStartupTimeout, playerStartupLimit
+	playerStartupTimeout, playerStartupLimit = 150*time.Millisecond, 700*time.Millisecond
+	defer func() { playerStartupTimeout, playerStartupLimit = previousTimeout, previousLimit }()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		if r.Header.Get("Range") != "" {
+			_, _ = w.Write([]byte("video bytes"))
+			return
+		}
+		for r.Context().Err() == nil {
+			_, _ = w.Write(make([]byte, 32<<10))
+			w.(http.Flusher).Flush()
+			time.Sleep(15 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+	s, err := New(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ep := domain.Episode{ID: "e1", Provider: "animefire", Season: 1, Number: 1}
+	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{&playbackProvider{name: "animefire", streams: map[string][]domain.Stream{ep.ID: {
+		{URL: server.URL + "/slow", Audio: "legendado", Qualities: []string{"1080p"}},
+		{URL: server.URL + "/next", Audio: "legendado", Qualities: []string{"720p"}},
+	}}}}}
+	s.settings.Audio, s.settings.PlayerMode = "legendado", "mpv"
+	fake := &loadingPlayer{send: func(address string) {
+		if response, err := http.Get(address); err == nil {
+			_, _ = io.Copy(io.Discard, response.Body)
+			response.Body.Close()
+		}
+	}}
+	s.player = fake
+	started := time.Now()
+	if err = s.Play("play", domain.Anime{ID: "a", Provider: "animefire", Title: "A"}, []domain.Episode{ep}, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	for fake.attempts() < 2 {
+		if time.Since(started) > 5*time.Second {
+			t.Fatal("a source that never plays held the player")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if elapsed := time.Since(started); elapsed < playerStartupLimit {
+		t.Fatalf("source changed after %v although it was still sending video", elapsed)
+	}
+}
+
 func TestResolveFallsBackAfterPrimaryVideoReturns404(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/missing" {
@@ -89,7 +187,7 @@ func TestResolveFallsBackAfterPrimaryVideoReturns404(t *testing.T) {
 	s := &Service{catalog: &providers.Catalog{Providers: []domain.AnimeProvider{primary, alternate}}, settings: domain.Settings{Audio: "legendado"}}
 	anime := domain.Anime{ID: "fire-a", Provider: "animefire", Title: "Same anime", Variants: []domain.Anime{{ID: "cc-a", Provider: "animesonlinecc", Title: "Same anime"}}}
 
-	stream, err := s.resolve(context.Background(), anime, primaryEpisode)
+	stream, err := firstStream(s, context.Background(), anime, primaryEpisode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +213,7 @@ func TestResolveRanksQualityAcrossSourcesAfterAudioPreference(t *testing.T) {
 	}}}
 	anime := domain.Anime{ID: "fire", Provider: "animefire", Title: "Same anime", Variants: []domain.Anime{{ID: "cc", Provider: "animesonlinecc", Title: "Same anime"}}}
 	s := &Service{catalog: &providers.Catalog{Providers: []domain.AnimeProvider{primary, alternate}}, settings: domain.Settings{Audio: "legendado"}}
-	selected, err := s.resolve(context.Background(), anime, primaryEpisode)
+	selected, err := firstStream(s, context.Background(), anime, primaryEpisode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +221,7 @@ func TestResolveRanksQualityAcrossSourcesAfterAudioPreference(t *testing.T) {
 		t.Fatalf("audio preference and global quality ranking selected the wrong stream: %+v", selected)
 	}
 	s.settings.Audio = ""
-	selected, err = s.resolve(context.Background(), anime, primaryEpisode)
+	selected, err = firstStream(s, context.Background(), anime, primaryEpisode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +334,7 @@ func TestLivePlaybackUsesAvailableVariant(t *testing.T) {
 	var lastErr error
 	for i, episode := range detail.Episodes[:min(3, len(detail.Episodes))] {
 		streamCtx, streamCancel := context.WithTimeout(ctx, 25*time.Second)
-		stream, resolveErr := s.resolve(streamCtx, detail.Anime, episode)
+		stream, resolveErr := firstStream(s, streamCtx, detail.Anime, episode)
 		streamCancel()
 		if resolveErr == nil {
 			t.Logf("playable episode resolved: title=%q episode=%q input=%s kind=%s", detail.Anime.Title, episode.Title, episode.Key(), stream.Kind)

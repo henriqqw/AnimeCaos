@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -187,7 +188,7 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	s.player, s.skipPlayer = mpv, mpv
 	s.aniskip = newAniSkip(c, db)
 	s.discord.Configure(s.settings.Discord)
-	s.queue = downloads.New(db, g, s.resolve, s.settings.DownloadsDir, s.settings.Concurrent, func(d domain.Download) { emit("download", d) })
+	s.queue = downloads.New(db, g, s.downloadSources, s.settings.DownloadsDir, s.settings.Concurrent, func(d domain.Download) { emit("download", d) })
 	s.queue.SetStreamClient(c.Stream)
 	s.queue.SetMangaDownloader(s.manga.Download)
 	return s, nil
@@ -537,15 +538,17 @@ func (s *Service) Resume(id, key string) error {
 	}
 	return fmt.Errorf("o episódio salvo não está mais disponível; escolha outro na lista")
 }
-func (s *Service) resolve(ctx context.Context, a domain.Anime, ep domain.Episode) (domain.Stream, error) {
+
+// downloadSources gives the streams a download may use, best first: the others
+// replace the first when it fails. All have its audio, because a file with
+// another one is not what the user asked for.
+func (s *Service) downloadSources(ctx context.Context, a domain.Anime, ep domain.Episode) ([]domain.Stream, error) {
 	streams, err := s.resolveCandidates(ctx, a, ep)
 	if err != nil {
-		return domain.Stream{}, err
+		return nil, err
 	}
-	if len(streams) == 0 {
-		return domain.Stream{}, fmt.Errorf("nenhuma fonte de vídeo disponível para este episódio")
-	}
-	return streams[0], nil
+	audio := streams[0].Audio
+	return slices.DeleteFunc(streams, func(stream domain.Stream) bool { return !strings.EqualFold(stream.Audio, audio) }), nil
 }
 
 func (s *Service) resolveCandidates(ctx context.Context, a domain.Anime, ep domain.Episode) ([]domain.Stream, error) {
@@ -698,7 +701,7 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 		}
 		started = true
 		if settings.PlayerMode == "mpv" {
-			go s.monitorStartup(request, session, streams[i+1:], position, settings)
+			go s.monitorStartup(request, session, u, streams[i+1:], position, settings)
 		}
 		break
 	}
@@ -724,11 +727,27 @@ func (s *Service) play(id string, a domain.Anime, episodes []domain.Episode, ind
 	return nil
 }
 
-var playerStartupTimeout = 10 * time.Second
+var (
+	// playerStartupTimeout is how long a source may go without sending video
+	// before the next one takes its place.
+	playerStartupTimeout = 10 * time.Second
+	// playerStartupLimit is for a source that sends data and never plays.
+	playerStartupLimit = 45 * time.Second
+)
 
-func (s *Service) monitorStartup(request uint64, session string, remaining []domain.Stream, startPosition float64, settings domain.Settings) {
+// startupMinimum is what a source has to send in each playerStartupTimeout to
+// count as alive.
+const startupMinimum = 64 << 10
+
+// monitorStartup changes to the next source when the one that opened does not
+// play. On a slow connection the first picture can take longer than
+// playerStartupTimeout, so a source that keeps sending video stays: stopping it
+// would lose what already came, and the next one would be just as slow.
+func (s *Service) monitorStartup(request uint64, session, address string, remaining []domain.Stream, startPosition float64, settings domain.Settings) {
 	timer := time.NewTimer(playerStartupTimeout)
 	defer timer.Stop()
+	limit := time.Now().Add(playerStartupLimit)
+	var received int64
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -749,7 +768,12 @@ func (s *Service) monitorStartup(request uint64, session string, remaining []dom
 		case <-s.ctx.Done():
 			return
 		case <-timer.C:
-			goto retry
+			now := s.gateway.Received(address)
+			if now-received < startupMinimum || time.Now().After(limit) {
+				goto retry
+			}
+			received = now
+			timer.Reset(playerStartupTimeout)
 		case <-ticker.C:
 		}
 	}
@@ -814,7 +838,7 @@ func (s *Service) startNextCandidate(request uint64, previousSession string, rem
 			continue
 		}
 		if settings.PlayerMode == "mpv" {
-			go s.monitorStartup(request, session, remaining[i+1:], startPosition, settings)
+			go s.monitorStartup(request, session, u, remaining[i+1:], startPosition, settings)
 		}
 		return
 	}

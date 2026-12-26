@@ -75,7 +75,9 @@ func TestHLSDownloadThroughGatewayFinishes(t *testing.T) {
 	}
 	defer db.Close()
 	finished := make(chan domain.Download, 1)
-	resolve := func(_ context.Context, _ domain.Anime, _ domain.Episode) (domain.Stream, error) { return stream, nil }
+	resolve := func(_ context.Context, _ domain.Anime, _ domain.Episode) ([]domain.Stream, error) {
+		return []domain.Stream{stream}, nil
+	}
 	q := New(db, gateway, resolve, t.TempDir(), 1, func(d domain.Download) {
 		if d.Status == "done" || d.Status == "failed" || d.Status == "cancelled" {
 			select {

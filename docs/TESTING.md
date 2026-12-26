@@ -4,6 +4,17 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Conexão local bloqueada — 26/12/2026
+
+O bloqueio foi simulado com o gateway encerrado, e as fontes eram reais.
+
+| Verificação | Resultado |
+|---|---|
+| Seis fontes de Horimiya e seis de Kusuriya no Hitorigoto, episódio 1, no MPV 0.41.0 sem janela | As 12 tocaram (uma HLS e cinco arquivos por anime) |
+| Download HLS de Kusuriya no Hitorigoto, episódio 1 | Concluído em 2 min 2 s |
+| `ANIMECAOS_DOWNLOAD_TEST=1 go test -run TestHLSDownloadThroughGatewayFinishes ./internal/downloads` | Passou com o gateway e sem ele, com a playlist em blocos |
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram |
+
 ## Fontes lentas ou com falha — 26/12/2026
 
 Horimiya, episódio 7, com fontes reais, MPV 0.41.0 sem janela e a conexão limitada por um proxy local. O tempo conta desde o clique, com até 85 s de espera e uma execução por caso.

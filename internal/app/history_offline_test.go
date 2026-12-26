@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/henriqqw/animecaos/internal/domain"
+	"github.com/henriqqw/animecaos/internal/media"
 	"github.com/henriqqw/animecaos/internal/player"
 	"github.com/henriqqw/animecaos/internal/store"
 )
@@ -16,7 +17,8 @@ type historyTestPlayer struct {
 	position float64
 }
 
-func (p *historyTestPlayer) Start(_ context.Context, path, _, _ string, position float64, _ string) error {
+func (p *historyTestPlayer) Start(_ context.Context, source media.Source, _, _ string, position float64, _ string) error {
+	path := source.URL
 	p.path = path
 	p.position = position
 	return nil

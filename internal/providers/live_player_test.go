@@ -160,7 +160,7 @@ func liveMPVDecodeAndSeek(parent context.Context, stream domain.Stream, provider
 	})
 	defer controller.Close()
 	session := fmt.Sprintf("live-%s-%d", provider, candidate)
-	if err := controller.Start(ctx, localURL, "mpv", "", 0, session); err != nil {
+	if err := controller.Start(ctx, media.Source{URL: localURL}, "mpv", "", 0, session); err != nil {
 		return player.State{}, fmt.Errorf("start MPV: %w", err)
 	}
 	seekTarget := -1.0

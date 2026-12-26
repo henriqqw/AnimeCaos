@@ -1,7 +1,14 @@
 # Changelog
 
+## Release v3.4.2
+
+- O player e o download funcionam quando o computador bloqueia a conexão do app com ele mesmo (`127.0.0.1`), como podem fazer antivírus, firewall e VPN. Antes, o player ficava em 0:00 e o download falhava.
+- Diagnóstico mostra se o servidor local está bloqueado.
+- Notas da versão em `docs/release-notes/v3.4.2.md`.
+
 ## Release v3.4.1
 
+- **Publicada em 26/12/2026** pelo workflow `51996269990`, no commit `412c8c2`, com o APK Android anexado.
 - O APK corrige o login e os downloads com o app fora da tela (PR #64, na `android-mobile`).
 - O episódio abre em conexão lenta. O player trocava de fonte a cada 10 s sem imagem, mesmo com o vídeo chegando, e podia percorrer todas sem tocar nenhuma. Agora ele espera até 45 s enquanto a fonte envia vídeo, e continua trocando após 10 s quando ela para.
 - O download de um episódio usa a próxima fonte com o mesmo áudio quando a primeira falha. Antes, uma falha encerrava o download.

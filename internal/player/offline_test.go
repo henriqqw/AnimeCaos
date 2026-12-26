@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/henriqqw/animecaos/internal/media"
 )
 
 func TestDownloadedEpisodeOffline(t *testing.T) {
@@ -17,7 +19,7 @@ func TestDownloadedEpisodeOffline(t *testing.T) {
 	defer c.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if e := c.Start(ctx, file, "mpv", "", 0, "offline"); e != nil {
+	if e := c.Start(ctx, media.Source{URL: file}, "mpv", "", 0, "offline"); e != nil {
 		t.Fatal(e)
 	}
 	seeked := false

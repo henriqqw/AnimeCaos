@@ -2,6 +2,21 @@
 
 > As capturas citadas como `artifacts/...` foram salvas em `mobile/artifacts/` na máquina onde a rodada foi feita. Essa pasta é ignorada pelo Git, então os arquivos não estão no repositório.
 
+## Revisão "1000 vezes melhor" — permissão de notificação, resumo de downloads e retry de claim (26/12/2026)
+
+Validação feita em Windows 11 Pro 10.0.26300 x64 com Node v24.24.0, Temurin JDK 21.0.13.1+2, Android SDK API 36/Build Tools 36.1.0 e NDK 29.0.14206865, usando o clone esparso com `mobile/`, `internal/` e `frontend/public`. Go e AAR não mudaram nesta rodada.
+
+| Comando/observação | Resultado |
+|---|---|
+| `mobile/frontend`: `tsc --noEmit` | Exit 0, sem diagnósticos. |
+| `mobile/frontend`: `npx vitest run` | 2 arquivos, 27/27 testes (22 de `App.test.tsx` + 5 de `bridge`), 7,67 s. Novo caso: resumo de 5 downloads (1 baixando 40%, 1 na fila, 1 concluído de 1 MB, 2 falhos), `aria-valuenow="20"` na barra dos ativos, textos "40 KB de 100 KB" e "1 MB de 1 MB", "Repetir falhos (2)" reenfileirando cada item no áudio original. |
+| `gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintRelease --no-daemon --console=plain` (com `ANIMECAOS_KEYSTORE_PROPERTIES` apontando para `%USERPROFILE%\.animecaos\android-release\keystore.properties`) | `BUILD SUCCESSFUL in 1m 35s`; testes unitários Gradle 5/5 (`LocalBridgePolicyTest` 2, `OAuthUrlPolicyTest` 1, `StartupReadinessTest` 2); `lintRelease` com 0 erros e 16 avisos (8 `SetTextI18n`, 6 `GradleDependency`, 1 `DiscouragedApi`, 1 `UseKtx`). Vite gerou `assets/assets/index-Bb7Lrcu0.js` (292.628 bytes) e `assets/assets/index-U89PEcys.css` (23.853 bytes), com "Repetir falhos" e "Resumo dos downloads" presentes no bundle do APK. |
+| `apksigner verify --print-certs` | Certificado `CN=AnimeCaos Mobile, OU=Android, O=AnimeCaos, L=Sao Paulo, ST=SP, C=BR`; SHA-256 `1d1bf7057427174492552c7feb672aad0a7fe3175cb6bcdf2b564c82b890d73a` (mesmo keystore do 3.0.2). |
+| `zipalign -c -P 16 -v 4` | `Verification successful`. |
+| `aapt2 dump badging` | `com.animecaos.mobile`, versionCode 3, versionName 3.1.0, minSdk 26, targetSdk 36, label `AnimeCaos`, `arm64-v8a`/`x86_64`, permissões `INTERNET`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` e `ACCESS_NETWORK_STATE`. |
+| Artefato final | `app-release.apk` com 34.506.966 bytes e SHA-256 `05D197B0DBDEDD6A96CEF6DEBE096E81CEAB9768074EF294D9DF2D7E9287FBB1`; cópias em `mobile/artifacts/AnimeCaos-3.1.0.apk` (workspace) e `AnimeCaos-3.1.0.apk` na raiz do workspace. |
+| Runtime em aparelho/emulador | Não executado: sem ADB e sem hipervisor na máquina. Diálogo de `POST_NOTIFICATIONS`, retry de claim em 5 s, painel de downloads, download real e temporada em segundo plano não foram exercitados em runtime. |
+
 ## Revisão da PR #56 — downloads em pipeline, polling, autoria e limpeza (26/12/2026)
 
 Validação feita em Windows 11 Pro 10.0.26300 x64 com Go 1.26.12, Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0/NDK 29.0.14206865. O clone de trabalho incluiu `mobile/`, `internal/` e `frontend/public` (assets compartilhados copiados pelo Vite). O frontend não mudou nesta rodada; o Go, o Kotlin e a documentação mudaram.

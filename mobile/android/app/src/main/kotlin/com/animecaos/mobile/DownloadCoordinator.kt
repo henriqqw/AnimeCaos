@@ -54,6 +54,8 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         pump()
     }
 
+    private val claimRetry = Runnable { pump() }
+
     private val managerListener = object : DownloadManager.Listener {
         override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
             report(download, finalException)
@@ -97,6 +99,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             return
         }
         main.removeCallbacks(blockedRetry)
+        main.removeCallbacks(claimRetry)
         blockedRetryScheduled = false
         updateProgressPolling()
         pump()
@@ -163,6 +166,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         app.callEngineAsync("download.claim", JSONObject()) { outcome ->
             if (outcome.error != null) {
                 pumping.set(false)
+                scheduleClaimRetry()
                 return@callEngineAsync
             }
             val item = outcome.result?.optJSONObject("item")
@@ -347,6 +351,14 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         main.postDelayed(blockedRetry, BLOCKED_RETRY_MS)
     }
 
+    // A transient engine error while claiming the next item must not strand
+    // queued downloads until the next app foreground or unrelated event.
+    private fun scheduleClaimRetry() {
+        if (!ready) return
+        main.removeCallbacks(claimRetry)
+        main.postDelayed(claimRetry, CLAIM_RETRY_MS)
+    }
+
     private fun isPollable(state: Int): Boolean =
         state == Download.STATE_QUEUED ||
             state == Download.STATE_DOWNLOADING ||
@@ -459,5 +471,6 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
     private companion object {
         const val PROGRESS_POLL_MS = 1000L
         const val BLOCKED_RETRY_MS = 30_000L
+        const val CLAIM_RETRY_MS = 5_000L
     }
 }

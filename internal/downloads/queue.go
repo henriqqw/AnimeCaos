@@ -579,14 +579,14 @@ func (q *Queue) hls(ctx context.Context, id string, source media.Source, path st
 	duration := 0.0
 	if probe, err := platform.Binary("ffprobe"); err == nil {
 		pc, done := context.WithTimeout(ctx, 20*time.Second)
-		command := exec.CommandContext(pc, probe, append(append([]string{"-v", "error"}, source.FFmpegArgs()...), "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source.URL)...)
+		command := exec.CommandContext(pc, probe, append(append([]string{"-v", "error"}, source.FFmpegArgs(probe)...), "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source.URL)...)
 		platform.HideConsole(command)
 		if b, err := command.Output(); err == nil {
 			duration, _ = strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
 		}
 		done()
 	}
-	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"}, source.FFmpegArgs()...)
+	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"}, source.FFmpegArgs(bin)...)
 	args = append(args, "-i", source.URL, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-progress", "pipe:1", "-n", path)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	platform.HideConsole(cmd)

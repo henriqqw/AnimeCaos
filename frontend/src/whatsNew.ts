@@ -23,7 +23,7 @@ export type WhatsNewRelease = {
 
 export const releases: WhatsNewRelease[] = [
   {
-    version: "3.4.2",
+    version: "3.4.3",
     date: "2026-12-26",
     headline: "Episódios que ficavam em 0:00 voltam a abrir",
     items: [

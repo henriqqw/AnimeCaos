@@ -11,9 +11,12 @@ Ambiente: Windows 10 x64, Temurin JDK 21, SDK 36 e um AVD Android 15 (API 35) x8
 | `go vet ./...` e `go test ./...` em `mobile/core` | 4 pacotes passaram |
 | `tsc --noEmit` e Vitest em `mobile/frontend` | 29 testes passaram |
 | `gradlew :app:testDebugUnitTest` | Passou |
+| `gradlew :app:lintDebug` | 0 erros; os avisos que ficaram são de versões de dependência e estilo |
 | Testes instrumentados no AVD | 6/6 |
 
 **Jornadas no emulador, com fontes reais:** abertura, tema do sistema, escuro e claro, interface em 100% e 135%, catálogo, busca, detalhes, player (qualidade, fonte, toque duplo, próximo episódio, pular abertura, encerramento, próximo automático, janela flutuante, outro episódio com um flutuando, tela bloqueada), episódio baixado em modo avião, capítulo baixado e lido em modo avião, leitor por rolagem e por páginas com zoom, salvar e restaurar backup, procurar atualização e página de login da AniList.
+
+**APK de release assinado:** instalado no mesmo emulador, com abertura, catálogo, detalhes, reprodução e um download que continuou depois de o app ser encerrado à força.
 
 **Defeitos encontrados nessas jornadas e corrigidos:** ver [CODE_REVIEW.md](CODE_REVIEW.md).
 

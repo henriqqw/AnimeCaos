@@ -25,20 +25,6 @@ type Info struct {
 	Duration   float64
 }
 
-// Probe reads video height/bitrate from a direct stream when ffprobe is
-// installed. The caller should first validate the URL and use this only when
-// provider or HLS metadata did not identify quality.
-func Probe(ctx context.Context, stream domain.Stream) (int, int, error) {
-	info, err := Inspect(ctx, stream)
-	if err != nil {
-		return 0, 0, err
-	}
-	if info.Height == 0 && info.Bitrate == 0 {
-		return 0, 0, fmt.Errorf("ffprobe não identificou altura ou bitrate")
-	}
-	return info.Height, info.Bitrate, nil
-}
-
 // Inspect reads stream codecs and dimensions for an already validated direct
 // file. Callers can reject an obvious teaser/ad without starting an MPV process
 // for every search card. If FFprobe is unavailable, callers may retain provider
@@ -136,28 +122,4 @@ func parseProbeInfo(output string) (Info, error) {
 		return info, fmt.Errorf("ffprobe não identificou faixa de vídeo")
 	}
 	return info, nil
-}
-
-func parseProbe(output string) (int, int, error) {
-	var height, bitrate int
-	for _, line := range strings.Split(output, "\n") {
-		key, raw, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		value, err := strconv.Atoi(strings.TrimSpace(raw))
-		if err != nil || value <= 0 {
-			continue
-		}
-		switch strings.TrimSpace(key) {
-		case "height":
-			height = value
-		case "bit_rate":
-			bitrate = value
-		}
-	}
-	if height == 0 && bitrate == 0 {
-		return 0, 0, fmt.Errorf("ffprobe não identificou altura ou bitrate")
-	}
-	return height, bitrate, nil
 }

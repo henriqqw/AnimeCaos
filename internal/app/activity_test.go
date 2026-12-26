@@ -9,6 +9,7 @@ import (
 
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/player"
+	"github.com/henriqqw/animecaos/internal/tracking"
 )
 
 // newActivityService opens a service that fails the test on any error the
@@ -30,7 +31,7 @@ func newActivityService(t *testing.T) *Service {
 // activityLog reads the whole log, by key.
 func activityLog(t *testing.T, s *Service) map[string]domain.ActivityEntry {
 	t.Helper()
-	records, err := s.db.Records(activityBucket)
+	records, err := s.db.Records(tracking.ActivityBucket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func TestActivityLogKeepsOneEntryPerEpisodePerDay(t *testing.T) {
 	entry := domain.ActivityEntry{Kind: "anime", Work: "animefire:frieren", Title: "Frieren", Season: 1, Episode: 5}
 	morning := time.Date(2026, 12, 14, 9, 30, 0, 0, time.Local)
 	for _, at := range []time.Time{morning, morning.Add(12 * time.Hour), morning.Add(24 * time.Hour)} {
-		if _, err := s.recordActivity(entry, at); err != nil {
+		if _, err := tracking.RecordActivity(s.db, entry, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -166,11 +167,29 @@ func TestLastPageOfAChapterEntersTheLog(t *testing.T) {
 }
 
 func TestActivityEntryKeepsOnlyWebCovers(t *testing.T) {
-	entry, ok := watchedEntry(domain.Anime{ID: "x", Provider: "animefire", Cover: "data:image/png;base64,AAAA"}, domain.Episode{Number: 1}, 0)
+	entry, ok := tracking.WatchedEntry(domain.Anime{ID: "x", Provider: "animefire", Cover: "data:image/png;base64,AAAA"}, domain.Episode{Number: 1}, 0)
 	if !ok || entry.Cover != "" || entry.Seconds != 0 {
 		t.Fatalf("entry = %+v", entry)
 	}
-	if _, ok := watchedEntry(domain.Anime{}, domain.Episode{Number: 1}, 1400); ok {
+	if _, ok := tracking.WatchedEntry(domain.Anime{}, domain.Episode{Number: 1}, 1400); ok {
 		t.Fatal("an episode without an anime entered the log")
+	}
+}
+
+// The end of an episode is not a place to resume from.
+func TestEpisodePlayedToTheEndResumesFromTheStart(t *testing.T) {
+	s, err := New(context.Background(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	anime := domain.Anime{ID: "frieren", Provider: "animefire", Title: "Frieren"}
+	s.mu.Lock()
+	s.current = playback{ID: "session", Anime: anime, Episodes: []domain.Episode{{ID: "ep", Provider: "animefire", Season: 1, Number: 1}}}
+	s.mu.Unlock()
+	s.onPlayer(player.State{Session: "session", Position: 1420, Duration: 1420, EOF: true, Watched: true})
+	history, err := s.History()
+	if err != nil || len(history) != 1 || history[0].Position != 0 {
+		t.Fatalf("history = %+v, %v", history, err)
 	}
 }

@@ -818,6 +818,9 @@ func (a *Accounts) Sync(ctx context.Context, p, clientID string, mediaID, episod
 		if entry := current.Media.Entry; entry != nil && keepsEntry(entry.Status, entry.Progress, "COMPLETED", status, episode) {
 			return nil
 		}
+		if current.Media.Entry != nil {
+			status = keepRepeating(current.Media.Entry.Status, status)
+		}
 		var result any
 		return a.Meta.Query(ctx, `mutation($id:Int,$ep:Int,$status:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$ep,status:$status){id progress}}`, map[string]any{"id": mediaID, "ep": episode, "status": status}, t.Access, &result)
 	}
@@ -849,6 +852,15 @@ func (a *Accounts) Sync(ctx context.Context, p, clientID string, mediaID, episod
 		r.Body.Close()
 	}
 	return e
+}
+
+// keepRepeating is the status an AniList entry gets with the new progress. One
+// marked as watching or reading again keeps that mark until it is finished.
+func keepRepeating(entryStatus, status string) string {
+	if entryStatus == "REPEATING" && status == "CURRENT" {
+		return entryStatus
+	}
+	return status
 }
 
 // keepsEntry reports whether a list entry stays as it is when the app has
@@ -898,6 +910,9 @@ func (a *Accounts) SyncManga(ctx context.Context, p, clientID string, mediaID, c
 		progress, status := readTo(chapter, current.Media.Chapters, "CURRENT", "COMPLETED")
 		if entry := current.Media.Entry; entry != nil && keepsEntry(entry.Status, entry.Progress, "COMPLETED", status, progress) {
 			return nil
+		}
+		if current.Media.Entry != nil {
+			status = keepRepeating(current.Media.Entry.Status, status)
 		}
 		var result any
 		return a.Meta.Query(ctx, `mutation($id:Int,$progress:Int,$status:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$progress,status:$status){id progress}}`, map[string]any{"id": mediaID, "progress": progress, "status": status}, t.Access, &result)

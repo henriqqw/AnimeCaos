@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/henriqqw/animecaos/internal/backup"
 	"github.com/henriqqw/animecaos/internal/catalogsearch"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/downloads"
@@ -25,6 +26,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/player"
 	"github.com/henriqqw/animecaos/internal/providers"
 	"github.com/henriqqw/animecaos/internal/store"
+	"github.com/henriqqw/animecaos/internal/tracking"
 	"github.com/henriqqw/animecaos/internal/update"
 )
 
@@ -86,7 +88,8 @@ type Service struct {
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
 	availabilityCache map[string]availabilityCacheEntry
-	backupMu          sync.Mutex     // one export, restore or undo at a time
+	backups           *backup.Manager
+	tracker           *tracking.Sync
 	syncsMu           sync.Mutex     // guards closing and the start of a sync
 	syncs             sync.WaitGroup // AniList and MyAnimeList syncs in progress; Close waits for them
 	closing           bool           // set by Close; no sync starts after it
@@ -175,6 +178,8 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 	s.metadata = integrations.NewMetadata(c, db)
 	s.accounts = newAccounts(db, s.metadata)
 	s.manga = manga.New(c)
+	s.tracker = &tracking.Sync{Store: db, Accounts: s.accounts, Manga: s.manga}
+	s.backups = &backup.Manager{Store: db, AppVersion: update.Version, Settings: s.Settings, SaveSettings: s.storeSettings}
 	s.updater = update.New(c)
 	s.lastAttempt, s.hasLastAttempt = lastUpdateAttempt(filepath.Join(dir, "updates"), update.Version)
 	mpv := player.New(s.onPlayer)
@@ -203,9 +208,10 @@ func (s *Service) Close() {
 	s.db.Close()
 }
 
-// goSync runs f, a sync with AniList and MyAnimeList, on its own goroutine.
-// Close waits for it; once Close has begun, f does not run.
-func (s *Service) goSync(f func()) {
+// goSync runs f, a sync with AniList and MyAnimeList, on its own goroutine and
+// shows its error, unless the sync ended because the app is closing. Close
+// waits for it; once Close has begun, f does not run.
+func (s *Service) goSync(f func() error) {
 	s.syncsMu.Lock()
 	defer s.syncsMu.Unlock()
 	if s.closing {
@@ -214,17 +220,12 @@ func (s *Service) goSync(f func()) {
 	s.syncs.Add(1)
 	go func() {
 		defer s.syncs.Done()
-		f()
+		if err := f(); err != nil && s.ctx.Err() == nil {
+			s.emit("error", "Sincronização: "+err.Error())
+		}
 	}()
 }
 
-// syncFailed shows the error of a sync, unless the sync ended because the
-// app is closing: Close cancels the syncs and waits for them.
-func (s *Service) syncFailed(err error) {
-	if s.ctx.Err() == nil {
-		s.emit("error", "Sincronização: "+err.Error())
-	}
-}
 func (s *Service) operation(id string, timeout time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)
 	token := media.ID()
@@ -259,7 +260,7 @@ func (s *Service) Initial() Initial {
 	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS, WhatsNew: whatsNew}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
-	if e := validatePreferences(preferencesOf(v)); e != nil {
+	if e := backup.PreferencesOf(v).Validate(); e != nil {
 		return e
 	}
 	if v.PlayerMode != "mpv" && v.PlayerMode != "custom" && v.PlayerMode != "system" {
@@ -272,27 +273,6 @@ func (s *Service) SaveSettings(v domain.Settings) error {
 		return e
 	}
 	return s.storeSettings(v)
-}
-
-// validatePreferences checks the settings a backup carries, with the rules
-// SaveSettings applies to them.
-func validatePreferences(p preferences) error {
-	if p.Theme != "system" && p.Theme != "light" && p.Theme != "dark" {
-		return fmt.Errorf("tema inválido")
-	}
-	if p.UIScale < 1 || p.UIScale > 1.5 {
-		return fmt.Errorf("escala deve ficar entre 1 e 1,5")
-	}
-	if p.Concurrent < 1 || p.Concurrent > 5 {
-		return fmt.Errorf("downloads simultâneos: 1 a 5")
-	}
-	if p.AutoCloseMS < 0 || p.AutoCloseMS > 60000 {
-		return fmt.Errorf("tempo de fechamento inválido")
-	}
-	if p.SkipMode != "ask" && p.SkipMode != "auto" && p.SkipMode != "off" {
-		return fmt.Errorf("opção de abertura e encerramento inválida")
-	}
-	return nil
 }
 
 // storeSettings saves v and puts it in force without checking it: callers
@@ -573,36 +553,28 @@ func (s *Service) resolveCandidates(ctx context.Context, a domain.Anime, ep doma
 	if err != nil {
 		return nil, err
 	}
+	checked := make([]domain.Stream, len(streams))
+	failures := make([]error, len(streams))
+	slots := make(chan struct{}, maxStreamChecks)
+	var wg sync.WaitGroup
+	for i, stream := range streams {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			checked[i], failures[i] = playableStream(ctx, stream)
+		}()
+	}
+	wg.Wait()
 	var lastErr error
 	var valid []domain.Stream
-	for _, stream := range streams {
-		if stream.Kind == "hls" {
-			best, resolveErr := media.Best(ctx, stream)
-			if resolveErr == nil {
-				valid = append(valid, best)
-				continue
-			}
-			lastErr = resolveErr
+	for i, stream := range checked {
+		if failures[i] != nil {
+			lastErr = failures[i]
 			continue
 		}
-		if validateErr := media.Validate(ctx, stream); validateErr == nil {
-			if info, inspectErr := media.Inspect(ctx, stream); inspectErr == nil {
-				if info.AudioCodec == "" {
-					lastErr = fmt.Errorf("o arquivo de vídeo não contém faixa de áudio")
-					continue
-				}
-				if info.Height > 0 {
-					stream.Height = info.Height
-				}
-				if info.Bitrate > 0 {
-					stream.Bandwidth = info.Bitrate
-				}
-			}
-			stream.Height = max(stream.Height, streamQualityHeight(stream))
-			valid = append(valid, stream)
-		} else {
-			lastErr = validateErr
-		}
+		valid = append(valid, stream)
 	}
 	if len(valid) > 0 {
 		preferred := s.Settings().Audio
@@ -613,6 +585,34 @@ func (s *Service) resolveCandidates(ctx context.Context, a domain.Anime, ep doma
 		return nil, fmt.Errorf("não foi possível iniciar este episódio: %w", lastErr)
 	}
 	return nil, fmt.Errorf("nenhuma fonte de vídeo disponível para este episódio")
+}
+
+// maxStreamChecks is how many streams of an episode are checked at once. Each
+// check may start an ffprobe.
+const maxStreamChecks = 4
+
+// playableStream checks that stream answers as media and fills in the quality
+// that its source did not give.
+func playableStream(ctx context.Context, stream domain.Stream) (domain.Stream, error) {
+	if stream.Kind == "hls" {
+		return media.Best(ctx, stream)
+	}
+	if err := media.Validate(ctx, stream); err != nil {
+		return stream, err
+	}
+	if info, err := media.Inspect(ctx, stream); err == nil {
+		if info.AudioCodec == "" {
+			return stream, errors.New("o arquivo de vídeo não contém faixa de áudio")
+		}
+		if info.Height > 0 {
+			stream.Height = info.Height
+		}
+		if info.Bitrate > 0 {
+			stream.Bandwidth = info.Bitrate
+		}
+	}
+	stream.Height = max(stream.Height, streamQualityHeight(stream))
+	return stream, nil
 }
 func (s *Service) Play(id string, a domain.Anime, episodes []domain.Episode, index int, resume bool) error {
 	return s.play(id, a, episodes, index, resume, nil)
@@ -883,20 +883,26 @@ func (s *Service) onPlayer(state player.State) {
 	s.followSkips(p, ep, state)
 	if save {
 		p.Anime.Availability = nil
-		s.db.Put("history", p.Anime.Key(), domain.History{Anime: p.Anime, Episode: ep, Position: state.Position, Updated: time.Now().Unix()})
+		position := state.Position
+		if state.EOF {
+			// The end is not a place to resume from: the player would open and
+			// close at once.
+			position = 0
+		}
+		s.db.Put("history", p.Anime.Key(), domain.History{Anime: p.Anime, Episode: ep, Position: position, Updated: time.Now().Unix()})
 	}
 	if finish {
 		if p.Release != nil {
 			p.Release()
 		}
-		if entry, ok := watchedEntry(p.Anime, ep, state.Duration); state.Watched && ok {
-			if _, e := s.recordActivity(entry, time.Now()); e != nil {
+		if entry, ok := tracking.WatchedEntry(p.Anime, ep, state.Duration); state.Watched && ok {
+			if _, e := tracking.RecordActivity(s.db, entry, time.Now()); e != nil {
 				s.emit("error", "Registro de atividade: "+e.Error())
 			}
 		}
 		if state.Watched && !p.Local {
 			anime := p.Anime
-			s.goSync(func() { s.syncWatched(anime, ep) })
+			s.goSync(func() error { return s.tracker.Watched(s.ctx, anime, ep) })
 		}
 		if state.EOF && autoplay && !p.Local && p.Index+1 < len(p.Episodes) {
 			go func() {
@@ -907,28 +913,13 @@ func (s *Service) onPlayer(state player.State) {
 		}
 	}
 }
-func (s *Service) syncWatched(a domain.Anime, ep domain.Episode) {
-	// A season must have an explicit tracker mapping before a progress mutation.
-	if ep.Season > 1 && a.Season != ep.Season {
-		return
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
-	defer cancel()
-	for _, account := range s.accounts.Profiles() {
-		if !account.Connected || (account.Provider != "anilist" && account.Provider != "mal") {
-			continue
-		}
-		id := a.AniListID
-		if account.Provider == "mal" {
-			id = a.MALID
-		}
-		if id <= 0 {
-			continue
-		}
-		if e := s.accounts.Sync(ctx, account.Provider, integrations.MALClientID, id, int(ep.Number), a.EpisodeCount); e != nil {
-			s.syncFailed(e)
-		}
-	}
+
+// ImportList adds to Minha Lista what the connected AniList or MyAnimeList
+// account has as watching or planning.
+func (s *Service) ImportList(id, provider string) (domain.ListImport, error) {
+	ctx, end := s.operation(id, tracking.ListImportTimeout)
+	defer end()
+	return s.tracker.ImportList(ctx, provider)
 }
 func (s *Service) PlayerCommand(command string, value float64) error {
 	if command == "stop" {
@@ -1152,7 +1143,11 @@ func (s *Service) MangaDiscover(id string) (domain.MangaDiscovery, error) {
 		}
 		return domain.MangaDiscovery{}, err
 	}
-	if err := s.db.CachePut(cacheKey, fresh, 15*time.Minute, 6*time.Hour); err != nil {
+	keep := 15 * time.Minute
+	if fresh.Warning != "" {
+		keep = time.Minute // some shelves failed; ask again soon
+	}
+	if err := s.db.CachePut(cacheKey, fresh, keep, 6*time.Hour); err != nil {
 		fresh.Warning = strings.TrimSpace(strings.Join([]string{fresh.Warning, "Não foi possível atualizar o cache local."}, "; "))
 	}
 	return fresh, nil
@@ -1235,19 +1230,19 @@ func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
 	if e := s.db.Put("manga_history", p.Manga.ID, p); e != nil {
 		return e
 	}
-	entry, ok := readEntry(p)
+	entry, ok := tracking.ReadEntry(p)
 	if !ok {
 		return nil
 	}
 	// Only the first save of the last page in the day syncs: the reader saves
 	// the page on screen again and again, and each sync reads the lists even
 	// when nothing changes.
-	added, err := s.recordActivity(entry, now)
+	added, err := tracking.RecordActivity(s.db, entry, now)
 	if err != nil {
 		return err
 	}
 	if added {
-		s.syncRead(p)
+		s.goSync(func() error { return s.tracker.Read(s.ctx, p) })
 	}
 	return nil
 }

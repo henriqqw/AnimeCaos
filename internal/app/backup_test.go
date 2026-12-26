@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/henriqqw/animecaos/internal/backup"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/store"
+	"github.com/henriqqw/animecaos/internal/tracking"
 )
 
 // newBackupService opens a service whose downloads folder is a temporary one,
@@ -122,8 +124,8 @@ func TestBackupMovesListsAndPreferencesToAnotherInstall(t *testing.T) {
 			t.Fatalf("backup file carries %q", private)
 		}
 	}
-	var header backupFile
-	if err := json.Unmarshal(data, &header); err != nil || header.Format != backupFormat || header.Version != backupVersion || header.AppVersion == "" {
+	var header backup.File
+	if err := json.Unmarshal(data, &header); err != nil || header.Format != backup.Format || header.Version != backup.Version || header.AppVersion == "" {
 		t.Fatalf("header = %+v, %v", header, err)
 	}
 	if _, err := time.Parse(time.RFC3339, header.CreatedAt); err != nil {
@@ -139,7 +141,7 @@ func TestBackupMovesListsAndPreferencesToAnotherInstall(t *testing.T) {
 	if restored.Library != (domain.RestoreCount{Added: 1}) || restored.History != (domain.RestoreCount{Added: 2}) || restored.Manga != (domain.RestoreCount{Added: 1}) || restored.Ignored != 0 || restored.Preferences != "applied" || restored.CreatedAt != header.CreatedAt {
 		t.Fatalf("restore = %+v", restored)
 	}
-	want := preferencesOf(prefs).applyTo(before)
+	want := backup.PreferencesOf(prefs).ApplyTo(before)
 	if restored.Settings != want || dst.Settings() != want {
 		t.Fatalf("settings after restore = %+v; want the backup's preferences on this computer's player, folder and window: %+v", dst.Settings(), want)
 	}
@@ -245,7 +247,7 @@ func TestRestoreRefusesFilesThatAreNotBackups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(maxBackupBytes + 1); err != nil {
+	if err := f.Truncate(backup.MaxBytes + 1); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
@@ -279,7 +281,7 @@ func TestRestoreLeavesOutWhatABackupMustNotCarry(t *testing.T) {
 	frieren := anime("frieren", "Frieren")
 	future := time.Now().Add(240 * time.Hour).Unix()
 	path := writeBackupFile(t, map[string]any{
-		"format": backupFormat, "version": 1, "createdAt": "ontem",
+		"format": backup.Format, "version": 1, "createdAt": "ontem",
 		"preferences": map[string]any{"theme": "amoled", "uiScale": 1.5},
 		"records": []store.Record{
 			record(t, "auth", "anilist", 10, map[string]string{"token": "forged"}),
@@ -417,7 +419,7 @@ func TestRestoreWritesNothingWhenTheUndoJournalCannotBeSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A folder where the journal goes makes saving it fail.
-	if err := os.Mkdir(filepath.Join(dst.db.Dir, undoFileName), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(dst.db.Dir, backup.UndoFileName), 0700); err != nil {
 		t.Fatal(err)
 	}
 	settings := dst.Settings()
@@ -461,7 +463,7 @@ func TestPreferencesCoverEverySetting(t *testing.T) {
 	v := domain.Settings{UIScale: 1.25, Theme: "dark", PlayerMode: "custom", PlayerPath: "p", DownloadsDir: "d", Concurrent: 4, AutoClose: true, AutoCloseMS: 900, Autoplay: true, SkipMode: "auto", Audio: "dublado", Discord: true, Width: 1, Height: 2, X: 3, Y: 4}
 	var all, prefs map[string]any
 	settingsJSON, _ := json.Marshal(v)
-	prefsJSON, _ := json.Marshal(preferencesOf(v))
+	prefsJSON, _ := json.Marshal(backup.PreferencesOf(v))
 	if json.Unmarshal(settingsJSON, &all) != nil || json.Unmarshal(prefsJSON, &prefs) != nil {
 		t.Fatal("decode")
 	}
@@ -479,20 +481,8 @@ func TestPreferencesCoverEverySetting(t *testing.T) {
 	if len(prefs)+len(machine) != len(all) {
 		t.Errorf("preferences %v and machine fields do not add up to the settings %v", prefs, all)
 	}
-	if back := preferencesOf(v).applyTo(domain.Settings{}); preferencesOf(back) != preferencesOf(v) || back.DownloadsDir != "" {
+	if back := backup.PreferencesOf(v).ApplyTo(domain.Settings{}); backup.PreferencesOf(back) != backup.PreferencesOf(v) || back.DownloadsDir != "" {
 		t.Errorf("applyTo = %+v", back)
-	}
-}
-
-func TestPreferencesUndoKeepsWhatChangedSince(t *testing.T) {
-	before := preferences{UIScale: 1, Theme: "light", Concurrent: 2, Audio: "legendado"}
-	after := preferences{UIScale: 1.25, Theme: "dark", Concurrent: 2, Audio: "dublado", Autoplay: true}
-	current := after
-	current.Theme = "system"
-	got := current.undo(before, after)
-	want := preferences{UIScale: 1, Theme: "system", Concurrent: 2, Audio: "legendado"}
-	if got != want {
-		t.Fatalf("undo = %+v; want %+v", got, want)
 	}
 }
 
@@ -502,7 +492,7 @@ func TestBackupCarriesTheActivityLog(t *testing.T) {
 	watched := domain.ActivityEntry{Kind: "anime", Work: "animefire:frieren", Title: "Frieren", Season: 1, Episode: 3, Seconds: 1420}
 	read := domain.ActivityEntry{Kind: "manga", Work: "a1c7c817", Title: "One Piece", Chapter: "ch-1100", Number: "1100", Pages: 17}
 	for _, e := range []domain.ActivityEntry{watched, read} {
-		if _, err := src.recordActivity(e, evening); err != nil {
+		if _, err := tracking.RecordActivity(src.db, e, evening); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -523,7 +513,7 @@ func TestBackupCarriesTheActivityLog(t *testing.T) {
 	// Entries this version would never write stay out; a cover that is not a
 	// web address is dropped from an entry that is otherwise fine.
 	entry := func(key string, e domain.ActivityEntry) store.Record {
-		return record(t, activityBucket, key, evening.Unix(), e)
+		return record(t, tracking.ActivityBucket, key, evening.Unix(), e)
 	}
 	local := domain.ActivityEntry{Kind: "anime", Work: `local:D:\Videos\ep1.mkv`, Day: "2026-12-10", Episode: 1}
 	noDay := watched

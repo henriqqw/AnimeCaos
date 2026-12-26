@@ -142,10 +142,6 @@ func pagePlayerCandidates(doc *goquery.Document, pageURL string) []playerURLCand
 	return uniquePlayerCandidates(candidates)
 }
 
-func hasPlayerRoot(doc *goquery.Document) bool {
-	return doc.Find(playerRootSelector).Length() > 0
-}
-
 func hasAdvertisingAncestor(element *goquery.Selection) bool {
 	for parent, depth := element, 0; parent.Length() > 0 && depth < 9; parent, depth = parent.Parent(), depth+1 {
 		for _, name := range []string{"id", "class", "aria-label", "title", "data-ad", "data-ad-slot"} {

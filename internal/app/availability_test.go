@@ -134,13 +134,13 @@ func TestSearchAvailabilityHidesUnplayableAndCachesNegative(t *testing.T) {
 }
 
 func TestFirstEpisodeRequiresExplicitUniqueEpisodeOne(t *testing.T) {
-	if _, ok := firstEpisode([]domain.Episode{{ID: "e1", Number: 1.5}, {ID: "e2", Number: 2}}); ok {
+	if _, ok := firstEpisodeForSeason([]domain.Episode{{ID: "e1", Number: 1.5}, {ID: "e2", Number: 2}}, 0); ok {
 		t.Fatal("must not infer episode 1 from list position")
 	}
-	if _, ok := firstEpisode([]domain.Episode{{ID: "a", Season: 1, Number: 1}, {ID: "b", Season: 1, Number: 1}}); ok {
+	if _, ok := firstEpisodeForSeason([]domain.Episode{{ID: "a", Season: 1, Number: 1}, {ID: "b", Season: 1, Number: 1}}, 0); ok {
 		t.Fatal("ambiguous episode 1 must remain unavailable")
 	}
-	if got, ok := firstEpisode([]domain.Episode{{ID: "special", Season: 0, Number: 1}, {ID: "episode", Season: 1, Number: 1}, {ID: "season-2", Season: 2, Number: 1}}); !ok || got.ID != "episode" {
+	if got, ok := firstEpisodeForSeason([]domain.Episode{{ID: "special", Season: 0, Number: 1}, {ID: "episode", Season: 1, Number: 1}, {ID: "season-2", Season: 2, Number: 1}}, 0); !ok || got.ID != "episode" {
 		t.Fatalf("expected explicit season 1 episode 1, got %+v (%t)", got, ok)
 	}
 }

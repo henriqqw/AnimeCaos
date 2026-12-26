@@ -1,9 +1,10 @@
 # Changelog
 
-## Não publicado
+## Release v3.4.2
 
 - O player e o download funcionam quando o computador bloqueia a conexão do app com ele mesmo (`127.0.0.1`), como podem fazer antivírus, firewall e VPN. Antes, o player ficava em 0:00 e o download falhava.
 - Diagnóstico mostra se o servidor local está bloqueado.
+- Notas da versão em `docs/release-notes/v3.4.2.md`.
 
 ## Release v3.4.1
 

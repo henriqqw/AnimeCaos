@@ -197,7 +197,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if e != nil {
-		http.Error(w, "fonte indisponível", 502)
+		http.Error(w, "fonte indisponível", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -210,7 +210,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(strings.TrimSpace(string(prefix)), "#EXTM3U") {
 		b, e := io.ReadAll(io.LimitReader(reader, 4<<20))
 		if e != nil {
-			http.Error(w, "manifesto inválido", 502)
+			http.Error(w, "manifesto inválido", http.StatusBadGateway)
 			return
 		}
 		playlist := g.rewrite(string(b), resp.Request.URL.String(), t)

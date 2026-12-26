@@ -21,7 +21,8 @@ func listMedia(id, mal int, title string, adult bool) string {
 
 // Minha Lista already has Frieren as an AniList item, Fullmetal Alchemist:
 // Brotherhood as a source item with its AniList ID and One Piece as a source
-// item with only its MyAnimeList ID. The AniList list has those three, an
+// item with only its MyAnimeList ID, and Death Note as a source item without
+// any ID, known by its title. The AniList list has those four, an
 // adult title and Dandadan: only Dandadan goes in, once.
 func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 	var entries []string
@@ -31,6 +32,7 @@ func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 		listMedia(21, 21, "ONE PIECE", false),
 		listMedia(7001, 7002, "Adult title", true),
 		listMedia(171018, 57334, "Dandadan", false),
+		listMedia(1535, 1535, "DEATH NOTE", false),
 	} {
 		entries = append(entries, `{"media":`+m+`}`)
 	}
@@ -60,10 +62,12 @@ func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 	s.metadata.URL = anilist.URL
 	s.metadata.Gate.Interval = 0
 	s.accounts = integrations.NewAccountsWithCredentials(s.db, s.metadata, tokenVault{"oauth:anilist": `{"accessToken":"ani-token"}`})
+	s.tracker.Accounts = s.accounts
 	for _, a := range []domain.Anime{
 		{ID: "154587", Provider: "anilist", Title: "Sousou no Frieren", AniListID: 154587, MALID: 52991},
 		{ID: "fmab", Provider: "animefire", Title: "Fullmetal Alchemist: Brotherhood", AniListID: 5114},
 		{ID: "one-piece", Provider: "animesonlinecc", Title: "One Piece", MALID: 21},
+		{ID: "death-note", Provider: "animefire", Title: "Death Note"},
 	} {
 		if err := s.Favorite(a, true); err != nil {
 			t.Fatal(err)
@@ -77,8 +81,8 @@ func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Provider != "anilist" || first.Added != 1 || first.Existing != 3 || first.Adult != 1 || first.Unmatched == nil || len(first.Unmatched) != 0 {
-		t.Fatalf("first import = %+v, want 1 added, 3 existing, 1 adult and an empty unmatched list", first)
+	if first.Provider != "anilist" || first.Added != 1 || first.Existing != 4 || first.Adult != 1 || first.Unmatched == nil || len(first.Unmatched) != 0 {
+		t.Fatalf("first import = %+v, want 1 added, 4 existing, 1 adult and an empty unmatched list", first)
 	}
 	library, err := s.Library()
 	if err != nil {
@@ -90,7 +94,7 @@ func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 			dandadan = &library[i]
 		}
 	}
-	if len(library) != 4 || dandadan == nil || dandadan.Title != "Dandadan" || dandadan.AniListID != 171018 || dandadan.MALID != 57334 {
+	if len(library) != 5 || dandadan == nil || dandadan.Title != "Dandadan" || dandadan.AniListID != 171018 || dandadan.MALID != 57334 {
 		t.Fatalf("Minha Lista after the import: %+v", library)
 	}
 
@@ -98,10 +102,10 @@ func TestImportListAddsOnlyWhatIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Added != 0 || second.Existing != 4 {
-		t.Fatalf("second import = %+v, want nothing added and 4 existing", second)
+	if second.Added != 0 || second.Existing != 5 {
+		t.Fatalf("second import = %+v, want nothing added and 5 existing", second)
 	}
-	if library, _ = s.Library(); len(library) != 4 {
+	if library, _ = s.Library(); len(library) != 5 {
 		t.Fatalf("Minha Lista after the second import has %d anime", len(library))
 	}
 }

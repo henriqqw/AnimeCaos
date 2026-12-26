@@ -4,6 +4,16 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Revisão do core e da interface desktop — 26/12/2026
+
+Revisão do código compartilhado antes da v3.4.0: resolução de episódios em paralelo, pacotes `internal/tracking` e `internal/backup` extraídos de `internal/app`, código sem uso removido e as correções registradas em [CODE_REVIEW.md](CODE_REVIEW.md).
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `staticcheck ./...` (Windows) | Só avisos de estilo (ST1005, S1021) e `securestore.unavailable`, usado na compilação Android. |
+| `npm exec -- tsc --noEmit --noUnusedLocals` e `npm test -- --run` | Sem diagnósticos; 74 de 74 testes. |
+
 ## Preparação da v3.3.0 — 15/12/2026
 
 A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.3.0; as notas estão em `docs/release-notes/v3.3.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
@@ -120,7 +130,7 @@ Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go
 |---|---|
 | Primeira execução dos testes novos: `go test ./internal/app/ ./internal/store/ -run 'Activity\|PutIfAbsent\|LastPage\|OfflineEpisode\|WatchedEpisode\|Backup\|Restore\|Undo' -count=1 -v` (Windows, Go 1.27.4) | Falhou `TestWatchedEpisodeEntersTheLogOncePerDay`: o teste recebeu seis "Sincronização: credencial da conta indisponível: … sql: database is closed". O serviço do teste lia as contas do cofre do Windows, e os episódios tinham os IDs reais de Frieren. Nenhuma requisição saiu ([CODE_REVIEW.md](CODE_REVIEW.md)). |
 | Os mesmos testes com o cofre vazio e, depois, com o `TestMain` | Passaram. |
-| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `recordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
+| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `tracking.RecordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
 | `TestOfflineEpisodeEntersTheLogUnderItsAnime` sem a exclusão de `provider` `local` em `watchedEntry` | Falhou: o arquivo local entrou no registro, com o caminho na chave. |
 | `go vet ./...` e `gofmt -l` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos, depois de dois ajustes de formatação. |
 | `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |

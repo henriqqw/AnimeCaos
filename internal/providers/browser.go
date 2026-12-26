@@ -206,20 +206,6 @@ func findBrowser() (string, error) {
 	return "", fmt.Errorf("não há Chromium, Chrome ou Edge instalado para abrir o player dinâmico")
 }
 
-func uniqueURLs(urls []string) []string {
-	seen := make(map[string]bool, len(urls))
-	out := make([]string, 0, len(urls))
-	for _, raw := range urls {
-		key := strings.TrimSpace(raw)
-		if key == "" || seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, key)
-	}
-	return out
-}
-
 func browserLocations() []string {
 	switch runtime.GOOS {
 	case "windows":

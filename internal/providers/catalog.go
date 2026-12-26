@@ -84,21 +84,10 @@ func (c *Catalog) SearchExpanded(ctx context.Context, q string, page int, matche
 	// crowded out by several titles belonging to the same adaptation.
 	for _, match := range matches {
 		addQuery(match.Title)
-		if len(queries) == 8 {
-			break
-		}
 	}
-	if len(queries) < 8 {
-		for _, match := range matches {
-			for _, title := range append(append([]string{match.Title}, match.PrimaryTitles...), match.Titles...) {
-				addQuery(title)
-				if len(queries) == 8 {
-					break
-				}
-			}
-			if len(queries) == 8 {
-				break
-			}
+	for _, match := range matches {
+		for _, title := range append(append([]string{}, match.PrimaryTitles...), match.Titles...) {
+			addQuery(title)
 		}
 	}
 	jobs := make(chan searchJob, len(c.Providers)*len(queries))
@@ -707,71 +696,62 @@ func (c *Catalog) Details(ctx context.Context, a domain.Anime) (domain.Detail, e
 		a = matches[0]
 	}
 	if len(a.Variants) > 0 {
-		candidates := append([]domain.Anime{a}, a.Variants...)
-		type detailResult struct {
-			domain.Detail
-			quality int
-			err     error
+		if best, ok := c.bestVariantDetails(ctx, a); ok {
+			return annotate(best, original), nil
 		}
-		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
-		results := make(chan detailResult, len(candidates))
-		var wg sync.WaitGroup
-		for _, candidate := range candidates {
-			candidate := candidate
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				p, err := c.Provider(candidate.Provider)
-				if err != nil {
-					results <- detailResult{err: err}
-					return
-				}
-				key := "detail:" + candidate.Key()
-				var d domain.Detail
-				if ok, stale := c.Store.CacheGet(key, &d); ok && !stale {
-					results <- detailResult{Detail: d, quality: seasonQuality(d.Episodes)}
-					return
-				}
-				d, err = p.Details(ctx, candidate)
-				if err == nil {
-					c.Store.CachePut(key, d, 30*time.Minute, 24*time.Hour)
-					results <- detailResult{Detail: d, quality: seasonQuality(d.Episodes)}
-					return
-				}
-				results <- detailResult{err: err}
-			}()
-		}
-		go func() { wg.Wait(); close(results) }()
-		var best detailResult
-		for result := range results {
-			if result.err == nil && len(result.Episodes) > 0 && result.quality > best.quality {
-				best = result
+	}
+	d, err := c.providerDetails(ctx, a)
+	return annotate(d, original), err
+}
+
+// bestVariantDetails asks every source of the anime for its episodes and
+// keeps the most complete answer.
+func (c *Catalog) bestVariantDetails(ctx context.Context, a domain.Anime) (domain.Detail, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	candidates := append([]domain.Anime{a}, a.Variants...)
+	results := make(chan domain.Detail, len(candidates))
+	for _, candidate := range candidates {
+		go func() {
+			d, err := c.providerDetails(ctx, candidate)
+			if err != nil {
+				d = domain.Detail{}
 			}
-		}
-		if len(best.Episodes) > 0 {
-			best.Anime.AniListID = a.AniListID
-			best.Anime.MALID = a.MALID
-			best.Anime.Variants = a.Variants
-			return annotate(best.Detail, original), nil
+			results <- d
+		}()
+	}
+	var best domain.Detail
+	for range candidates {
+		if d := <-results; len(d.Episodes) > 0 && seasonQuality(d.Episodes) > seasonQuality(best.Episodes) {
+			best = d
 		}
 	}
-	p, e := c.Provider(a.Provider)
-	if e != nil {
-		return domain.Detail{}, e
+	if len(best.Episodes) == 0 {
+		return domain.Detail{}, false
 	}
-	var d domain.Detail
+	best.Anime.AniListID, best.Anime.MALID, best.Anime.Variants = a.AniListID, a.MALID, a.Variants
+	return best, true
+}
+
+// providerDetails reads the episodes of the anime in its own source, from the
+// cache when it is fresh.
+func (c *Catalog) providerDetails(ctx context.Context, a domain.Anime) (domain.Detail, error) {
+	p, err := c.Provider(a.Provider)
+	if err != nil {
+		return domain.Detail{}, err
+	}
 	key := "detail:" + a.Key()
+	var d domain.Detail
 	if c.Store != nil {
 		if ok, stale := c.Store.CacheGet(key, &d); ok && !stale {
-			return annotate(d, original), nil
+			return d, nil
 		}
 	}
-	d, e = p.Details(ctx, a)
-	if e == nil && c.Store != nil {
-		c.Store.CachePut(key, d, 30*time.Minute, 24*time.Hour)
+	d, err = p.Details(ctx, a)
+	if err == nil && c.Store != nil {
+		_ = c.Store.CachePut(key, d, 30*time.Minute, 24*time.Hour)
 	}
-	return annotate(d, original), e
+	return d, err
 }
 
 func seasonQuality(episodes []domain.Episode) int {
@@ -839,135 +819,216 @@ func (c *Catalog) Resolve(ctx context.Context, ep domain.Episode, audio string) 
 	return domain.Stream{}, fmt.Errorf("nenhuma fonte de vídeo disponível")
 }
 
+// alternateGrace is how long the other sources may still answer once the
+// selected one has streams with the wanted audio. They only serve as a
+// fallback then, and a slow one must not hold the player.
+var alternateGrace = 6 * time.Second
+
+// sourceOutcome is what one source answered for the episode. Order is the
+// place of the source in the list of alternates.
+type sourceOutcome struct {
+	order   int
+	source  string
+	streams []domain.Stream
+	err     error
+}
+
+// alternateSource is a provider to try besides the selected one, with the
+// catalog variants already known for it. Without variants, the provider is
+// searched for the exact title.
+type alternateSource struct {
+	provider domain.AnimeProvider
+	variants []domain.Anime
+}
+
 // ResolveCandidates returns the selected episode's streams first, followed by
 // streams for the same episode from other catalog variants. It prefers an
 // explicit season/number match; when provider season layouts differ, it accepts
 // only a unique exact normalized episode-title match. Repeated titles are
 // ambiguous and are never mapped by list position.
+//
+// Every source runs on its own goroutine. When the selected source answers
+// with the wanted audio, the others get alternateGrace to join it.
 func (c *Catalog) ResolveCandidates(ctx context.Context, anime domain.Anime, ep domain.Episode, audio string) ([]domain.Stream, error) {
-	var candidates []domain.Stream
-	var failures []error
-	type alternateResult struct {
-		streams []domain.Stream
-		err     error
-	}
-
 	primary, err := c.Provider(ep.Provider)
 	if err != nil {
 		return nil, err
 	}
-	// Start the selected source immediately. Discovery and resolution of an
-	// alternate source can proceed even while the primary is slow or failing.
-	primaryDone := make(chan alternateResult, 1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	primaryDone := make(chan sourceOutcome, 1)
 	go func() {
 		streams, resolveErr := primary.Resolve(ctx, ep)
-		primaryDone <- alternateResult{streams: streams, err: resolveErr}
+		primaryDone <- sourceOutcome{source: ep.Provider, streams: streams, err: resolveErr}
 	}()
 
-	variants := append([]domain.Anime{}, anime.Variants...)
-	seen := map[string]bool{ep.Provider: true}
-	for _, variant := range variants {
-		if variant.Provider != "" {
-			seen[variant.Provider] = true
+	alternates := c.alternateSources(anime, ep.Provider)
+	alternatesDone := make(chan sourceOutcome, len(alternates))
+	for i, alternate := range alternates {
+		go func() {
+			streams, resolveErr := alternate.resolve(ctx, anime, ep)
+			alternatesDone <- sourceOutcome{order: i, source: alternate.provider.Name(), streams: streams, err: resolveErr}
+		}()
+	}
+
+	// The selected source comes first and the others keep their order, however
+	// fast each one answers.
+	outcomes := make([]sourceOutcome, 1+len(alternates))
+	var grace <-chan time.Time
+	for waiting := len(outcomes); waiting > 0; {
+		select {
+		case outcome := <-primaryDone:
+			outcomes[0] = outcome
+			waiting--
+			if offersAudio(outcome.streams, audio) {
+				timer := time.NewTimer(alternateGrace)
+				defer timer.Stop()
+				grace = timer.C
+			}
+		case outcome := <-alternatesDone:
+			outcomes[1+outcome.order] = outcome
+			waiting--
+		case <-grace:
+			waiting = 0
+		case <-ctx.Done():
+			waiting = 0
 		}
 	}
-	// Search may return a source without a canonical metadata match. In that
-	// case discover only exact title/alias matches in other providers; fuzzy
-	// ranking is intentionally not sufficient to map playback across sources.
-	for _, provider := range c.Providers {
-		if seen[provider.Name()] {
-			continue
+
+	var candidates []domain.Stream
+	var firstFailure error
+	for _, outcome := range outcomes {
+		if outcome.err != nil && firstFailure == nil {
+			firstFailure = outcome.err
 		}
-		for _, title := range append([]string{anime.Title}, anime.Titles...) {
-			if strings.TrimSpace(title) == "" {
-				continue
-			}
-			result, searchErr := provider.Search(ctx, title, 1)
-			if searchErr != nil {
-				failures = append(failures, searchErr)
-				continue
-			}
-			for _, item := range result.Items {
-				if SameTitle(anime, item) {
-					variants = append(variants, item)
-				}
-			}
-			if len(variants) > len(anime.Variants) {
-				break
-			}
-		}
-		seen[provider.Name()] = true
+		candidates = append(candidates, sourceStreams(outcome.streams, outcome.source)...)
 	}
-	resolvedVariants := map[string]bool{}
-	var alternateJobs []struct {
-		provider domain.AnimeProvider
-		variant  domain.Anime
+	candidates = dedupeStreams(rankStreams(candidates, audio))
+	if len(candidates) > 0 {
+		return candidates, nil
 	}
-	for _, variant := range variants {
-		if variant.Provider == "" || variant.Provider == ep.Provider {
+	if firstFailure != nil {
+		return nil, firstFailure
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, fmt.Errorf("nenhuma fonte de vídeo disponível para este episódio")
+}
+
+// alternateSources lists the providers other than the selected one: first
+// those with a known variant of the anime, in the order of the variants, and
+// then the ones that still have to be searched.
+func (c *Catalog) alternateSources(anime domain.Anime, selected string) []alternateSource {
+	var out []alternateSource
+	index := map[string]int{}
+	seen := map[string]bool{}
+	for _, variant := range anime.Variants {
+		if variant.Provider == "" || variant.Provider == selected || seen[variant.Key()] {
 			continue
 		}
-		variantKey := variant.Key()
-		if resolvedVariants[variantKey] {
-			continue
-		}
-		resolvedVariants[variantKey] = true
+		seen[variant.Key()] = true
 		provider, err := c.Provider(variant.Provider)
 		if err != nil {
-			failures = append(failures, err)
 			continue
 		}
-		alternateJobs = append(alternateJobs, struct {
-			provider domain.AnimeProvider
-			variant  domain.Anime
-		}{provider: provider, variant: variant})
+		i, ok := index[variant.Provider]
+		if !ok {
+			i = len(out)
+			index[variant.Provider] = i
+			out = append(out, alternateSource{provider: provider})
+		}
+		out[i].variants = append(out[i].variants, variant)
 	}
-	// Each provider is an independent fallback. Resolve them concurrently, but
-	// gather results by their original order so the selected source stays stable.
-	results := make([]alternateResult, len(alternateJobs))
+	for _, provider := range c.Providers {
+		if _, known := index[provider.Name()]; !known && provider.Name() != selected {
+			out = append(out, alternateSource{provider: provider})
+		}
+	}
+	return out
+}
+
+// resolve finds the episode in the alternate source and returns its streams.
+// A source without the anime, or without that exact episode, gives none and
+// no error.
+func (s alternateSource) resolve(ctx context.Context, anime domain.Anime, ep domain.Episode) ([]domain.Stream, error) {
+	variants, err := s.variants, error(nil)
+	if len(variants) == 0 {
+		variants, err = s.discover(ctx, anime)
+	}
+	results := make([]sourceOutcome, len(variants))
 	var wg sync.WaitGroup
-	for i, job := range alternateJobs {
+	for i, variant := range variants {
 		wg.Add(1)
-		go func(i int, job struct {
-			provider domain.AnimeProvider
-			variant  domain.Anime
-		}) {
+		go func() {
 			defer wg.Done()
-			detail, detailErr := job.provider.Details(ctx, job.variant)
+			detail, detailErr := s.provider.Details(ctx, variant)
 			if detailErr != nil {
 				results[i].err = detailErr
 				return
 			}
-			alternate, ok := matchingEpisode(ep, detail.Episodes)
-			if !ok {
-				return
+			if episode, ok := matchingEpisode(ep, detail.Episodes); ok {
+				results[i].streams, results[i].err = s.provider.Resolve(ctx, episode)
 			}
-			results[i].streams, results[i].err = job.provider.Resolve(ctx, alternate)
-		}(i, job)
+		}()
 	}
 	wg.Wait()
-	primaryResult := <-primaryDone
-	if primaryResult.err != nil {
-		failures = append(failures, primaryResult.err)
-	} else {
-		candidates = append(candidates, sourceStreams(primaryResult.streams, ep.Provider)...)
+	var streams []domain.Stream
+	for _, result := range results {
+		streams = append(streams, result.streams...)
+		if err == nil {
+			err = result.err
+		}
 	}
-	for i, result := range results {
-		if result.err != nil {
-			failures = append(failures, result.err)
+	if len(streams) > 0 {
+		return streams, nil
+	}
+	return nil, err
+}
+
+// discover searches the source for the anime by each of its titles and stops
+// at the first one that finds it. Only exact title or alias matches count:
+// fuzzy ranking is not enough to map playback across sources.
+func (s alternateSource) discover(ctx context.Context, anime domain.Anime) ([]domain.Anime, error) {
+	var firstFailure error
+	for _, title := range uniqueStrings(append([]string{anime.Title}, anime.Titles...)) {
+		result, err := s.provider.Search(ctx, title, 1)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if firstFailure == nil {
+				firstFailure = err
+			}
 			continue
 		}
-		candidates = append(candidates, sourceStreams(result.streams, alternateJobs[i].provider.Name())...)
+		var found []domain.Anime
+		seen := map[string]bool{}
+		for _, item := range result.Items {
+			if SameTitle(anime, item) && !seen[item.Key()] {
+				seen[item.Key()] = true
+				found = append(found, item)
+			}
+		}
+		if len(found) > 0 {
+			return found, nil
+		}
 	}
-	candidates = rankStreams(candidates, audio)
-	candidates = dedupeStreams(candidates)
-	if len(candidates) > 0 {
-		return candidates, nil
+	return nil, firstFailure
+}
+
+// offersAudio reports whether a stream has the wanted audio. A stream without
+// a label counts: most sources with a single track do not name it.
+func offersAudio(streams []domain.Stream, audio string) bool {
+	audio = strings.ToLower(strings.TrimSpace(audio))
+	for _, stream := range streams {
+		label := strings.ToLower(strings.TrimSpace(stream.Audio))
+		if audio == "" || label == "" || strings.Contains(label, audio) {
+			return true
+		}
 	}
-	if len(failures) > 0 {
-		return nil, failures[0]
-	}
-	return nil, fmt.Errorf("nenhuma fonte de vídeo disponível para este episódio")
+	return false
 }
 
 func sourceStreams(streams []domain.Stream, source string) []domain.Stream {

@@ -9,7 +9,7 @@ Com uma conta AniList ou MyAnimeList conectada, o leitor de mangá passa a mover
 - O leitor salva o progresso 350 ms depois de cada troca de página e de novo ao sair. O capítulo conta como lido quando a página salva é a última (`readEntry`).
 - Só a primeira vez no dia sincroniza. `SaveMangaProgress` inicia a sincronização quando o `PutIfAbsent` do registro grava o capítulo; gravar a última página de novo, ou voltar a ela, não lê as listas outra vez. Reler o capítulo em outro dia sincroniza de novo, e a leitura prévia vê que a lista já chegou nele.
 - É preciso uma conta AniList ou MyAnimeList conectada e um número de capítulo. Sem conta, o app não pede nada, nem ao MangaDex.
-- A sincronização roda em segundo plano, e o leitor não espera por ela. `Service.Close` espera as sincronizações em andamento, que terminam logo depois do cancelamento do contexto do serviço; nenhuma começa depois do `Close`, e a que termina por causa do fechamento não mostra erro (`syncFailed`).
+- A sincronização roda em segundo plano, e o leitor não espera por ela. `Service.Close` espera as sincronizações em andamento, que terminam logo depois do cancelamento do contexto do serviço; nenhuma começa depois do `Close`, e a que termina por causa do fechamento não mostra erro.
 - A leitura offline de CBZ não salva progresso e não sincroniza.
 
 ## Número do capítulo

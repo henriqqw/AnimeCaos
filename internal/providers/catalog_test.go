@@ -673,3 +673,52 @@ func TestDetailsPreferExplicitSeasonGroupsWithoutMergingEpisodes(t *testing.T) {
 		t.Fatalf("season groups or canonical identity lost: %+v", detail)
 	}
 }
+
+type slowProvider struct {
+	fixtureProvider
+	stopped chan struct{}
+}
+
+func (p *slowProvider) Search(ctx context.Context, _ string, _ int) (domain.SearchResult, error) {
+	<-ctx.Done()
+	close(p.stopped)
+	return domain.SearchResult{}, ctx.Err()
+}
+
+// A source that never answers must not hold the episode once the selected one
+// has its streams, and it is cancelled when they are returned.
+func TestResolveCandidatesDoesNotWaitForASlowAlternate(t *testing.T) {
+	previous := alternateGrace
+	alternateGrace = 20 * time.Millisecond
+	t.Cleanup(func() { alternateGrace = previous })
+	primary := &fixtureProvider{name: "animefire", streams: map[string][]domain.Stream{"ep": {{URL: "https://video.test/ep", Audio: "legendado"}}}}
+	slow := &slowProvider{fixtureProvider: fixtureProvider{name: "animesonlinecc"}, stopped: make(chan struct{})}
+	catalog := &Catalog{Providers: []domain.AnimeProvider{primary, slow}}
+	got, err := catalog.ResolveCandidates(context.Background(), domain.Anime{ID: "a", Provider: "animefire", Title: "Anime"}, domain.Episode{ID: "ep", Provider: "animefire", Season: 1, Number: 1}, "legendado")
+	if err != nil || len(got) != 1 || got[0].URL != "https://video.test/ep" {
+		t.Fatalf("streams = %+v, %v", got, err)
+	}
+	select {
+	case <-slow.stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow source kept running")
+	}
+}
+
+// Each source is searched by every title on its own: one source knowing the
+// main title must not stop the search of another that only knows the alias.
+func TestResolveCandidatesSearchesEverySourceByItsOwnTitles(t *testing.T) {
+	source := func(name, title string) *fixtureProvider {
+		return &fixtureProvider{
+			name:    name,
+			items:   map[string][]domain.Anime{title: {{ID: name, Provider: name, Title: title}}},
+			detail:  domain.Detail{Episodes: []domain.Episode{{ID: name + "-1", Provider: name, Season: 1, Number: 1}}},
+			streams: map[string][]domain.Stream{name + "-1": {{URL: "https://video.test/" + name}}},
+		}
+	}
+	catalog := &Catalog{Providers: []domain.AnimeProvider{&fixtureProvider{name: "animefire"}, source("animesonlinecc", "Main"), source("otakulogia", "Alias")}}
+	got, err := catalog.ResolveCandidates(context.Background(), domain.Anime{ID: "a", Provider: "animefire", Title: "Main", Titles: []string{"Alias"}}, domain.Episode{ID: "ep", Provider: "animefire", Season: 1, Number: 1}, "")
+	if err != nil || len(got) != 2 || got[0].Source != "animesonlinecc" || got[1].Source != "otakulogia" {
+		t.Fatalf("streams = %+v, %v", got, err)
+	}
+}

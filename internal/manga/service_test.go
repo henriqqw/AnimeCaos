@@ -387,7 +387,7 @@ func TestLiveMangaDex(t *testing.T) {
 	if e != nil || len(chapters) == 0 {
 		t.Fatalf("chapters: %v", e)
 	}
-	pages, e := s.Pages(ctx, chapters[0].ID)
+	pages, e := s.PageSources(ctx, chapters[0].ID)
 	if e != nil || len(pages) == 0 {
 		t.Fatalf("pages: %v", e)
 	}

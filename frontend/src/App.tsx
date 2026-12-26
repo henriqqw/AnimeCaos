@@ -319,7 +319,7 @@ export default function App() {
     [settings, setSettings] = useState<Settings>(),
     [headerQuery, setHeaderQuery] = useState(""),
     [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("animecaos-sidebar-collapsed") === "true"),
-    [version, setVersion] = useState("3.0.2-dev"),
+    [version, setVersion] = useState(""),
     [error, setError] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [library, setLibrary] = useState<Anime[]>([]),
@@ -444,7 +444,7 @@ export default function App() {
   const failedUpdateError = pendingUpdateVersion ? startupUpdate.error ?? "" : "";
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
-    queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
+    queue.some((x) => activeDownload(x.status)) && "Os downloads em andamento serão interrompidos.",
     playerPlaying && "O episódio aberto será fechado.",
   ].filter(Boolean).join(" ");
   const restartForUpdate = () => {
@@ -634,7 +634,7 @@ export default function App() {
       !settings?.autoClose ||
       !panel ||
       queue.some((x) =>
-        ["queued", "resolving", "downloading"].includes(x.status),
+        activeDownload(x.status),
       )
     )
       return;
@@ -653,7 +653,7 @@ export default function App() {
       <>
         <main className="boot" data-theme={localStorage.getItem("animecaos-theme") || "system"} aria-busy="true" aria-hidden={startupSplashVisible}>
           <img src="/animecaos-wordmark.webp" alt="AnimeCaos" className="boot-logo" />
-          <small>v{version}</small>
+          <small>{version && `v${version}`}</small>
           <p>{error || "Abrindo sua biblioteca…"}</p>
         </main>
         {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
@@ -731,13 +731,13 @@ export default function App() {
           </form>
           <button
             className="download-toggle"
-            aria-label={`Downloads${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `, ${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} ativos` : ""}`}
+            aria-label={`Downloads${queue.filter((x) => activeDownload(x.status)).length ? `, ${queue.filter((x) => activeDownload(x.status)).length} ativos` : ""}`}
             title="Downloads"
             aria-expanded={panel}
             onClick={() => setPanel((v) => !v)}
           >
             <NavIcon name="downloads" />
-            {queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && <span className="download-badge">{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length}</span>}
+            {queue.some((x) => activeDownload(x.status)) && <span className="download-badge">{queue.filter((x) => activeDownload(x.status)).length}</span>}
           </button>
         </header>
         {error && (
@@ -888,7 +888,7 @@ export default function App() {
       {panel && (
         <section className="queue" aria-label="Downloads" aria-busy={!queueLoaded}>
           <header className="queue-heading">
-            <div><h3>Downloads</h3><small>{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
+            <div><h3>Downloads</h3><small>{queue.filter((x) => activeDownload(x.status)).length ? `${queue.filter((x) => activeDownload(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
             <button className="queue-close" aria-label="Fechar downloads" title="Fechar" onClick={() => setPanel(false)}>×</button>
           </header>
           <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} onItem={(d) => setQueue((v) => upsertDownload(v, d))} onList={setQueue} />
@@ -1453,6 +1453,10 @@ function upsertSearchAnime(items: Anime[], anime: Anime): Anime[] {
   updated[index] = anime;
   return updated;
 }
+// The sources answer the status in English or in Portuguese; what is not in
+// the list shows as it came.
+const animeStatus = (status: string) =>
+  ({ airing: "Em exibição", ongoing: "Em exibição", releasing: "Em exibição", completed: "Completo", complete: "Completo", finished: "Completo", upcoming: "Em breve", not_yet_released: "Em breve", hiatus: "Em pausa", cancelled: "Cancelado", canceled: "Cancelado" }[status.trim().toLowerCase().replace(/[\s-]+/g, "_")] || status);
 function Details({
   anime,
   favorite,
@@ -1566,7 +1570,7 @@ function Details({
         {d.anime.cover && <Image src={d.anime.cover} alt="" />}
         <div>
           <h1 className="anime-detail-title">{d.anime.title}</h1>
-          <div className="anime-detail-meta"><span>{d.episodes.length} episódios</span>{d.anime.status && <span>{d.anime.status}</span>}{d.anime.score > 0 && <span><span className="rating-star" aria-hidden="true">★</span> {d.anime.score.toFixed(1)}</span>}</div>
+          <div className="anime-detail-meta"><span>{d.episodes.length} episódios</span>{d.anime.status && <span>{animeStatus(d.anime.status)}</span>}{d.anime.score > 0 && <span><span className="rating-star" aria-hidden="true">★</span> {d.anime.score.toFixed(1)}</span>}</div>
           <p className="anime-detail-description">{d.anime.description?.replace(/<[^>]*>/g, "")}</p>
           <button
             className="favorite-toggle"
@@ -2284,10 +2288,6 @@ function MangaView({
     } finally {
       if (id.current === requestID) setBusy(false);
     }
-  };
-  const updateQuery = (value: string) => {
-    syncQuery(value);
-    if (searchError) setSearchError("");
   };
   useEffect(() => {
     const query = initialQuery?.trim();

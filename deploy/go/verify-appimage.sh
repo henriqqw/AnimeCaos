@@ -111,7 +111,7 @@ if [[ -s "$root/updater-error.log" ]]; then
   echo "O helper do updater registrou uma falha" >&2
   exit 1
 fi
-if [[ -e "$target.failed" ]] || ! compgen -G "$target.previous-*" >/dev/null; then
+if compgen -G "$target.failed*" >/dev/null || ! compgen -G "$target.previous-*" >/dev/null; then
   cat "$root/update.log" >&2
   echo "O updater não substituiu o AppImage nem preservou um backup" >&2
   exit 1

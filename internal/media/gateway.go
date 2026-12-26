@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -212,8 +213,14 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "manifesto inválido", 502)
 			return
 		}
+		playlist := g.rewrite(string(b), resp.Request.URL.String(), t)
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		io.WriteString(w, g.rewrite(string(b), resp.Request.URL.String(), t))
+		// Without a declared length, net/http chunks any playlist over 2 KB.
+		// FFmpeg closes a chunked input at its last chunk and records an I/O
+		// error on the next read; at the end of a download it reports that
+		// error in place of the end of the file, and -xerror fails the episode.
+		w.Header().Set("Content-Length", strconv.Itoa(len(playlist)))
+		io.WriteString(w, playlist)
 		return
 	}
 	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {

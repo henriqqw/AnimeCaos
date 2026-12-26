@@ -78,7 +78,7 @@ chmod +x AnimeCaos-3.0.2-x86_64.AppImage
 
 | Ambiente | Requisitos e limites conhecidos |
 |---|---|
-| Windows | Windows x64. WebView2, MPV, FFmpeg/FFprobe, Firefox e GeckoDriver vêm no pacote; não é necessário instalá-los separadamente. |
+| Windows | Windows x64. MPV, FFmpeg/FFprobe, Firefox e GeckoDriver vêm no pacote. A interface usa o Microsoft Edge WebView2 Runtime, que já vem no Windows 11 e na maioria das máquinas com Windows 10; quando falta, o instalador ou o app o instalam pela internet. |
 | Linux | AppImage x86_64. Ubuntu 24.04 LTS é o alvo validado; outras distribuições não têm compatibilidade confirmada. O sistema ainda precisa atender às dependências de kernel, gráficos e glibc do AppImage. |
 | Rede | Internet para catálogo, metadados, streams, login externo e consulta de atualizações. Arquivos já baixados permanecem acessíveis localmente. |
 
@@ -186,7 +186,7 @@ As builds instaladas do Windows e o AppImage consultam a release mais recente ao
 <details>
 <summary>Preciso instalar Python, Go, Node ou um player?</summary>
 
-Não para usar os pacotes de release. Os componentes de execução de mídia e WebView2 necessários estão incluídos nos pacotes de distribuição. Go, Node/npm e Wails são necessários apenas para desenvolvimento.
+Não para usar os pacotes de release. Os componentes de mídia e de navegador usados pelas fontes estão incluídos nos pacotes de distribuição. No Windows, o WebView2 Runtime vem do sistema; se faltar, o instalador ou o app o instalam pela internet. Go, Node/npm e Wails são necessários apenas para desenvolvimento.
 </details>
 
 <details>

@@ -815,10 +815,8 @@ func (a *Accounts) Sync(ctx context.Context, p, clientID string, mediaID, episod
 		if e := a.Meta.Query(ctx, `query($id:Int){Media(id:$id){mediaListEntry{progress status}}}`, map[string]any{"id": mediaID}, t.Access, &current); e != nil {
 			return fmt.Errorf("AniList: leitura do progresso atual: %w", e)
 		}
-		if entry := current.Media.Entry; entry != nil {
-			if entry.Status == "COMPLETED" || entry.Progress > episode || (entry.Progress == episode && entry.Status == status) {
-				return nil
-			}
+		if entry := current.Media.Entry; entry != nil && keepsEntry(entry.Status, entry.Progress, "COMPLETED", status, episode) {
+			return nil
 		}
 		var result any
 		return a.Meta.Query(ctx, `mutation($id:Int,$ep:Int,$status:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$ep,status:$status){id progress}}`, map[string]any{"id": mediaID, "ep": episode, "status": status}, t.Access, &result)
@@ -840,10 +838,8 @@ func (a *Accounts) Sync(ctx context.Context, p, clientID string, mediaID, episod
 	if e = a.Client.JSON(ctx, "GET", fmt.Sprintf("%s/anime/%d?fields=my_list_status", a.malAPIBase(), mediaID), nil, map[string]string{"Authorization": "Bearer " + t.Access, "X-MAL-CLIENT-ID": clientID}, &current); e != nil {
 		return fmt.Errorf("MyAnimeList: leitura do progresso atual: %w", e)
 	}
-	if entry := current.ListStatus; entry != nil {
-		if entry.Status == "completed" || entry.Episodes > episode || (entry.Episodes == episode && entry.Status == status) {
-			return nil
-		}
+	if entry := current.ListStatus; entry != nil && keepsEntry(entry.Status, entry.Episodes, "completed", status, episode) {
+		return nil
 	}
 	if e = a.MALGate.Wait(ctx); e != nil {
 		return e
@@ -853,4 +849,94 @@ func (a *Accounts) Sync(ctx context.Context, p, clientID string, mediaID, episod
 		r.Body.Close()
 	}
 	return e
+}
+
+// keepsEntry reports whether a list entry stays as it is when the app has
+// progress and status for it. A completed entry is never reopened, and an
+// entry past progress, or at it with the same status, is neither moved back
+// nor written again.
+func keepsEntry(entryStatus string, entryProgress int, completed, status string, progress int) bool {
+	return entryStatus == completed || entryProgress > progress || (entryProgress == progress && entryStatus == status)
+}
+
+// SyncManga moves the reading progress of a manga on the AniList or
+// MyAnimeList list to chapter, by the rules of Sync: it reads the entry
+// first, never moves it back and never reopens a completed one. The chapter
+// total comes from the tracker in that same read. Neither tracker has one
+// while the manga is being published, and the entry then stays as reading;
+// when the total is known and chapter reaches it, the entry is completed,
+// with the total as its progress.
+func (a *Accounts) SyncManga(ctx context.Context, p, clientID string, mediaID, chapter int) error {
+	if p != "anilist" && p != "mal" {
+		return fmt.Errorf("integração desconhecida")
+	}
+	if mediaID <= 0 {
+		return fmt.Errorf("mangá sem correspondência no tracker")
+	}
+	if chapter <= 0 {
+		return fmt.Errorf("número de capítulo inválido para sincronização")
+	}
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	t, e := a.token(ctx, p, clientID)
+	if e != nil {
+		return e
+	}
+	if p == "anilist" {
+		var current struct {
+			Media struct {
+				Chapters int `json:"chapters"`
+				Entry    *struct {
+					Progress int    `json:"progress"`
+					Status   string `json:"status"`
+				} `json:"mediaListEntry"`
+			} `json:"Media"`
+		}
+		if e := a.Meta.Query(ctx, `query($id:Int){Media(id:$id,type:MANGA){chapters mediaListEntry{progress status}}}`, map[string]any{"id": mediaID}, t.Access, &current); e != nil {
+			return fmt.Errorf("AniList: leitura do progresso atual: %w", e)
+		}
+		progress, status := readTo(chapter, current.Media.Chapters, "CURRENT", "COMPLETED")
+		if entry := current.Media.Entry; entry != nil && keepsEntry(entry.Status, entry.Progress, "COMPLETED", status, progress) {
+			return nil
+		}
+		var result any
+		return a.Meta.Query(ctx, `mutation($id:Int,$progress:Int,$status:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$progress,status:$status){id progress}}`, map[string]any{"id": mediaID, "progress": progress, "status": status}, t.Access, &result)
+	}
+	headers := map[string]string{"Authorization": "Bearer " + t.Access, "X-MAL-CLIENT-ID": clientID}
+	if e = a.MALGate.Wait(ctx); e != nil {
+		return e
+	}
+	var current struct {
+		Chapters   int `json:"num_chapters"`
+		ListStatus *struct {
+			Status   string `json:"status"`
+			Chapters int    `json:"num_chapters_read"`
+		} `json:"my_list_status"`
+	}
+	if e = a.Client.JSON(ctx, "GET", fmt.Sprintf("%s/manga/%d?fields=num_chapters,my_list_status", a.malAPIBase(), mediaID), nil, headers, &current); e != nil {
+		return fmt.Errorf("MyAnimeList: leitura do progresso atual: %w", e)
+	}
+	progress, status := readTo(chapter, current.Chapters, "reading", "completed")
+	if entry := current.ListStatus; entry != nil && keepsEntry(entry.Status, entry.Chapters, "completed", status, progress) {
+		return nil
+	}
+	if e = a.MALGate.Wait(ctx); e != nil {
+		return e
+	}
+	headers["Content-Type"] = "application/x-www-form-urlencoded"
+	r, e := a.Client.Do(ctx, "PATCH", fmt.Sprintf("%s/manga/%d/my_list_status", a.malAPIBase(), mediaID), []byte(url.Values{"status": {status}, "num_chapters_read": {fmt.Sprint(progress)}}.Encode()), headers)
+	if r != nil {
+		r.Body.Close()
+	}
+	return e
+}
+
+// readTo is the progress and status a manga entry gets when chapter is
+// read: the chapter, still reading, or, once chapter reaches a known total,
+// the total, completed.
+func readTo(chapter, total int, reading, completed string) (int, string) {
+	if total > 0 && chapter >= total {
+		return total, completed
+	}
+	return chapter, reading
 }

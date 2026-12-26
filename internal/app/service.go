@@ -52,6 +52,7 @@ type Service struct {
 	ctx               context.Context
 	cancel            context.CancelFunc
 	mu                sync.Mutex
+	whatsNew          *WhatsNew // guarded by mu; cleared by MarkWhatsNewSeen
 	playMu            sync.Mutex
 	playRequest       uint64
 	ops               map[string]operation
@@ -66,6 +67,10 @@ type Service struct {
 	manga             *manga.Service
 	gateway           *media.Gateway
 	player            playerController
+	skipPlayer        skipControls // the same MPV as player, for skipping openings
+	aniskip           *integrations.AniSkip
+	skipMu            sync.Mutex
+	skip              skipState // guarded by skipMu
 	queue             *downloads.Queue
 	updater           *update.Service
 	startupUpdateMu   sync.RWMutex
@@ -73,10 +78,18 @@ type Service struct {
 	startupUpdate     StartupUpdateStatus
 	autoUpdateRunning bool      // guarded by startupUpdateMu
 	lastUpdateCheck   time.Time // last check that found no update; guarded by startupUpdateMu
+	// lastAttempt is the installation that the previous run started and that
+	// did not install its version (lastUpdateAttempt); guarded by startupUpdateMu.
+	lastAttempt       update.Attempt
+	hasLastAttempt    bool
 	bookRelease       func()
 	imageSlots        chan struct{}
 	availabilityMu    sync.Mutex
 	availabilityCache map[string]availabilityCacheEntry
+	backupMu          sync.Mutex     // one export, restore or undo at a time
+	syncsMu           sync.Mutex     // guards closing and the start of a sync
+	syncs             sync.WaitGroup // AniList and MyAnimeList syncs in progress; Close waits for them
+	closing           bool           // set by Close; no sync starts after it
 }
 
 type availabilityCacheEntry struct {
@@ -104,12 +117,17 @@ type Initial struct {
 	// Platform is runtime.GOOS. On Linux, Wails forces WebKitGTK to render
 	// without the GPU, and the interface turns off effects painted on the CPU.
 	Platform string `json:"platform"`
+	// WhatsNew, when set, opens the "O que há de novo" dialog once.
+	WhatsNew *WhatsNew `json:"whatsNew,omitempty"`
 }
 type StartupUpdateStatus struct {
 	State   string `json:"state"`
 	Percent int    `json:"percent"`
 	Version string `json:"version"`
 	Done    bool   `json:"done"`
+	// Error is set with State "pending" when installing Version failed less
+	// than updateRetryDelay ago: automatic installation of it is paused.
+	Error string `json:"error,omitempty"`
 }
 type PlayerEvent struct {
 	State   player.State   `json:"state"`
@@ -121,13 +139,27 @@ type Diagnosis struct {
 	DataDir      string            `json:"dataDir"`
 	Dependencies map[string]string `json:"dependencies"`
 	Discord      bool              `json:"discord"`
+	// DiscordError is the last activity Discord rejected, if any.
+	DiscordError string `json:"discordError,omitempty"`
 }
+
+// newAccounts builds the account integrations. The package's tests replace it
+// with one that uses an empty vault: the credential vault is the computer's,
+// not the data folder's, and a test that ends a watched episode starts the
+// AniList and MyAnimeList sync.
+var newAccounts = integrations.NewAccounts
+
+// newAniSkip builds the AniSkip client. The package's tests replace it with
+// one that asks a local server, so that no test reaches aniskip.com.
+var newAniSkip = integrations.NewAniSkip
 
 func New(parent context.Context, dir string, emit func(string, any)) (*Service, error) {
 	db, e := store.Open(dir)
 	if e != nil {
 		return nil, e
 	}
+	// Before anything else writes: the check tells a used install from a fresh one.
+	whatsNew := loadWhatsNew(db, update.Version)
 	g, e := media.NewGateway()
 	if e != nil {
 		db.Close()
@@ -138,13 +170,17 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 		emit = func(string, any) {}
 	}
 	c := netx.New()
-	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}}
+	s := &Service{ctx: ctx, cancel: cancel, ops: map[string]operation{}, db: db, gateway: g, emit: emit, settings: db.Defaults(), discord: &integrations.Discord{}, imageSlots: make(chan struct{}, 3), availabilityCache: map[string]availabilityCacheEntry{}, startupUpdate: StartupUpdateStatus{State: "ready", Done: true}, whatsNew: whatsNew}
 	s.catalog = &providers.Catalog{Providers: []domain.AnimeProvider{providers.NewAnimeFire(c), providers.NewSushiAnimes(c), providers.NewOnlineCC(c), providers.NewOtakulogia(c), providers.NewAnimesFHD(c)}, Store: db}
 	s.metadata = integrations.NewMetadata(c, db)
-	s.accounts = integrations.NewAccounts(db, s.metadata)
+	s.accounts = newAccounts(db, s.metadata)
 	s.manga = manga.New(c)
 	s.updater = update.New(c)
-	s.player = player.New(s.onPlayer)
+	s.lastAttempt, s.hasLastAttempt = lastUpdateAttempt(filepath.Join(dir, "updates"), update.Version)
+	mpv := player.New(s.onPlayer)
+	mpv.OnMessage(s.onPlayerMessage)
+	s.player, s.skipPlayer = mpv, mpv
+	s.aniskip = newAniSkip(c, db)
 	s.discord.Configure(s.settings.Discord)
 	s.queue = downloads.New(db, g, s.resolve, s.settings.DownloadsDir, s.settings.Concurrent, func(d domain.Download) { emit("download", d) })
 	s.queue.SetStreamClient(c.Stream)
@@ -153,12 +189,41 @@ func New(parent context.Context, dir string, emit func(string, any)) (*Service, 
 }
 func (s *Service) Close() {
 	s.cancel()
+	// The syncs end soon after the cancel; waiting for them keeps them from
+	// reading the store after it is closed.
+	s.syncsMu.Lock()
+	s.closing = true
+	s.syncsMu.Unlock()
+	s.syncs.Wait()
 	s.player.Close()
 	s.queue.Close()
 	s.discord.Close()
 	s.metadata.Close()
 	s.gateway.Close()
 	s.db.Close()
+}
+
+// goSync runs f, a sync with AniList and MyAnimeList, on its own goroutine.
+// Close waits for it; once Close has begun, f does not run.
+func (s *Service) goSync(f func()) {
+	s.syncsMu.Lock()
+	defer s.syncsMu.Unlock()
+	if s.closing {
+		return
+	}
+	s.syncs.Add(1)
+	go func() {
+		defer s.syncs.Done()
+		f()
+	}()
+}
+
+// syncFailed shows the error of a sync, unless the sync ended because the
+// app is closing: Close cancels the syncs and waits for them.
+func (s *Service) syncFailed(err error) {
+	if s.ctx.Err() == nil {
+		s.emit("error", "Sincronização: "+err.Error())
+	}
 }
 func (s *Service) operation(id string, timeout time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)
@@ -188,17 +253,14 @@ func (s *Service) Cancel(id string) {
 }
 func (s *Service) Settings() domain.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 func (s *Service) Initial() Initial {
-	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS}
+	s.mu.Lock()
+	whatsNew := s.whatsNew
+	s.mu.Unlock()
+	return Initial{Settings: s.Settings(), Version: update.Version, Accounts: s.accounts.Profiles(), Restartable: runtime.GOOS == "windows", Platform: runtime.GOOS, WhatsNew: whatsNew}
 }
 func (s *Service) SaveSettings(v domain.Settings) error {
-	if v.Theme != "system" && v.Theme != "light" && v.Theme != "dark" {
-		return fmt.Errorf("tema inválido")
-	}
-	if v.UIScale < 1 || v.UIScale > 1.5 {
-		return fmt.Errorf("escala deve ficar entre 1 e 1,5")
-	}
-	if v.Concurrent < 1 || v.Concurrent > 5 {
-		return fmt.Errorf("downloads simultâneos: 1 a 5")
+	if e := validatePreferences(preferencesOf(v)); e != nil {
+		return e
 	}
 	if v.PlayerMode != "mpv" && v.PlayerMode != "custom" && v.PlayerMode != "system" {
 		return fmt.Errorf("player inválido")
@@ -206,12 +268,36 @@ func (s *Service) SaveSettings(v domain.Settings) error {
 	if !filepath.IsAbs(v.DownloadsDir) {
 		return fmt.Errorf("escolha uma pasta absoluta para downloads")
 	}
-	if v.AutoCloseMS < 0 || v.AutoCloseMS > 60000 {
-		return fmt.Errorf("tempo de fechamento inválido")
-	}
 	if e := os.MkdirAll(v.DownloadsDir, 0755); e != nil {
 		return e
 	}
+	return s.storeSettings(v)
+}
+
+// validatePreferences checks the settings a backup carries, with the rules
+// SaveSettings applies to them.
+func validatePreferences(p preferences) error {
+	if p.Theme != "system" && p.Theme != "light" && p.Theme != "dark" {
+		return fmt.Errorf("tema inválido")
+	}
+	if p.UIScale < 1 || p.UIScale > 1.5 {
+		return fmt.Errorf("escala deve ficar entre 1 e 1,5")
+	}
+	if p.Concurrent < 1 || p.Concurrent > 5 {
+		return fmt.Errorf("downloads simultâneos: 1 a 5")
+	}
+	if p.AutoCloseMS < 0 || p.AutoCloseMS > 60000 {
+		return fmt.Errorf("tempo de fechamento inválido")
+	}
+	if p.SkipMode != "ask" && p.SkipMode != "auto" && p.SkipMode != "off" {
+		return fmt.Errorf("opção de abertura e encerramento inválida")
+	}
+	return nil
+}
+
+// storeSettings saves v and puts it in force without checking it: callers
+// check what they change.
+func (s *Service) storeSettings(v domain.Settings) error {
 	if e := s.db.Put("settings", "app", v); e != nil {
 		return e
 	}
@@ -785,6 +871,7 @@ func (s *Service) onPlayer(state player.State) {
 			Season:       ep.Season,
 			Episode:      ep.Number,
 			EpisodeTitle: ep.Title,
+			Cover:        p.Anime.Cover,
 			Position:     state.Position,
 			Playing:      state.Playing,
 			Paused:       state.Paused,
@@ -793,6 +880,7 @@ func (s *Service) onPlayer(state player.State) {
 		s.discord.Update("", 0)
 	}
 	s.emit("player", PlayerEvent{state, p.Anime, ep})
+	s.followSkips(p, ep, state)
 	if save {
 		p.Anime.Availability = nil
 		s.db.Put("history", p.Anime.Key(), domain.History{Anime: p.Anime, Episode: ep, Position: state.Position, Updated: time.Now().Unix()})
@@ -801,8 +889,14 @@ func (s *Service) onPlayer(state player.State) {
 		if p.Release != nil {
 			p.Release()
 		}
+		if entry, ok := watchedEntry(p.Anime, ep, state.Duration); state.Watched && ok {
+			if _, e := s.recordActivity(entry, time.Now()); e != nil {
+				s.emit("error", "Registro de atividade: "+e.Error())
+			}
+		}
 		if state.Watched && !p.Local {
-			go s.syncWatched(p.Anime, ep)
+			anime := p.Anime
+			s.goSync(func() { s.syncWatched(anime, ep) })
 		}
 		if state.EOF && autoplay && !p.Local && p.Index+1 < len(p.Episodes) {
 			go func() {
@@ -832,7 +926,7 @@ func (s *Service) syncWatched(a domain.Anime, ep domain.Episode) {
 			continue
 		}
 		if e := s.accounts.Sync(ctx, account.Provider, integrations.MALClientID, id, int(ep.Number), a.EpisodeCount); e != nil {
-			s.emit("error", "Sincronização: "+e.Error())
+			s.syncFailed(e)
 		}
 	}
 }
@@ -878,6 +972,16 @@ func (s *Service) Enqueue(a domain.Anime, episodes []domain.Episode) ([]domain.D
 }
 func (s *Service) Downloads() []domain.Download { return s.queue.List() }
 func (s *Service) CancelDownload(id string)     { s.queue.Cancel(id); s.Cancel(id) }
+
+// RetryDownload puts a failed, cancelled or interrupted download back in the
+// queue with the same record.
+func (s *Service) RetryDownload(id string) (domain.Download, error) { return s.queue.Retry(id) }
+
+// RemoveDownload takes a finished download out of the list; the file stays.
+func (s *Service) RemoveDownload(id string) ([]domain.Download, error) { return s.queue.Remove(id) }
+
+// ClearDownloads removes every finished download from the list.
+func (s *Service) ClearDownloads() ([]domain.Download, error) { return s.queue.ClearFinished() }
 func (s *Service) LocalFiles() ([]domain.LocalFile, error) {
 	return downloads.Scan(s.Settings().DownloadsDir, s.db)
 }
@@ -1111,9 +1215,41 @@ func (s *Service) Pages(id, chapterID string) ([]string, error) {
 func (s *Service) MangaHistory() ([]domain.MangaProgress, error) {
 	return store.DecodeList[domain.MangaProgress](s.db, "manga_history")
 }
+
+// SetSection tells the Discord presence which screen is open, by frontend
+// route name. Leaving the reader route ends the reading presence.
+func (s *Service) SetSection(route string) { s.discord.UpdateSection(route) }
+
+// SetReading publishes the manga page on screen to the Discord presence; nil
+// ends the reading. It only counts while the section is the reader.
+func (s *Service) SetReading(r *domain.ReadingActivity) {
+	if r == nil {
+		s.discord.UpdateReading(integrations.DiscordReading{})
+		return
+	}
+	s.discord.UpdateReading(integrations.DiscordReading{Title: r.Title, Chapter: r.Chapter, Cover: r.Cover, Page: r.Page, Pages: r.Pages})
+}
 func (s *Service) SaveMangaProgress(p domain.MangaProgress) error {
-	p.Updated = time.Now().Unix()
-	return s.db.Put("manga_history", p.Manga.ID, p)
+	now := time.Now()
+	p.Updated = now.Unix()
+	if e := s.db.Put("manga_history", p.Manga.ID, p); e != nil {
+		return e
+	}
+	entry, ok := readEntry(p)
+	if !ok {
+		return nil
+	}
+	// Only the first save of the last page in the day syncs: the reader saves
+	// the page on screen again and again, and each sync reads the lists even
+	// when nothing changes.
+	added, err := s.recordActivity(entry, now)
+	if err != nil {
+		return err
+	}
+	if added {
+		s.syncRead(p)
+	}
+	return nil
 }
 func (s *Service) DownloadManga(id string, m domain.Manga, chapters []domain.Chapter) error {
 	for _, ch := range chapters {
@@ -1164,7 +1300,7 @@ func (s *Service) DownloadUpdate(id string, info update.Info) (string, error) {
 func (s *Service) ClearCache() error { _, e := s.db.DB.Exec("DELETE FROM cache"); return e }
 
 func (s *Service) Diagnose() Diagnosis {
-	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected()}
+	d := Diagnosis{Platform: runtime.GOOS + "/" + runtime.GOARCH, DataDir: s.db.Dir, Dependencies: map[string]string{}, Discord: s.discord.Connected(), DiscordError: s.discord.LastError()}
 	for _, name := range []string{"mpv", "ffmpeg", "ffprobe"} {
 		path, e := platform.Binary(name)
 		if e != nil {

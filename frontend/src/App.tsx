@@ -2,7 +2,9 @@ import Image from "./Image";
 import { createPortal } from "react-dom";
 import { Children, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createStore, type Store } from "./store";
-import { api, desktop, on, op, type StartupUpdateStatus } from "./api";
+import { api, desktop, on, op, type StartupUpdateStatus, type WhatsNewState } from "./api";
+import WhatsNewDialog from "./WhatsNewDialog";
+import { releasesFor } from "./whatsNew";
 import {
   key,
   type Anime,
@@ -18,7 +20,13 @@ import {
   type MangaDiscovery,
   type MangaProgress,
   type PlayerEvent,
+  type ReadingActivity,
   type Update,
+  type BackupSummary,
+  type RestoreSummary,
+  type UndoSummary,
+  type LastRestore,
+  type ListImport,
 } from "./types";
 
 type Route = {
@@ -30,6 +38,8 @@ type Route = {
   chapters?: Chapter[];
   pages?: string[];
   page?: number;
+  /** Offline CBZ open in the reader; its title and cover go to the Discord presence. */
+  local?: LocalFile;
 };
 const names: Record<string, string> = {
   home: "Início",
@@ -60,6 +70,33 @@ const userMessage = (value: string) =>
   value
     .replace(/https?:\/\/[^\s)]+/gi, "serviço externo")
     .replace(/animefire|animesonlinecc|betteranime/gi, "fonte de conteúdo");
+// DL-16: FFmpeg logs and Go network errors become a short sentence; the
+// original text stays in "Detalhes". Messages the backend already writes in
+// Portuguese pass through unchanged.
+export function downloadError(raw: string): { message: string; details: string } {
+  const text = raw.trim();
+  const details = userMessage(text);
+  const explained = (message: string) => ({ message, details });
+  // Versions before 3.1.1 marked downloads stopped by closing the app as
+  // cancelled, with the Go context error as their message.
+  if (/^context canceled$/i.test(text)) return { message: "O download foi interrompido antes de terminar.", details: "" };
+  if (/no space left on device|not enough space on the disk/i.test(text)) return explained("Não há espaço livre no disco da pasta de downloads.");
+  if (/^FFmpeg:/.test(text)) {
+    if (/Server returned 4\d\d|HTTP error 4\d\d/i.test(text)) return explained("A fonte recusou ou não tem mais o vídeo deste episódio. Tente de novo mais tarde.");
+    return explained("O download parou antes de terminar. Tente de novo.");
+  }
+  if (/deadline exceeded|i\/o timeout|Client\.Timeout/i.test(text)) return explained("A fonte demorou demais para responder. Tente de novo.");
+  if (/connection reset|connection refused|no such host|network is unreachable|unexpected EOF|broken pipe|forcibly closed/i.test(text)) return explained("A conexão com a fonte caiu. Tente de novo.");
+  return { message: details, details: "" };
+}
+const activeDownload = (status: string) => ["queued", "resolving", "downloading"].includes(status);
+// DL-17: what will run comes first, in queue order; then the finished
+// downloads, newest first.
+const orderDownloads = (items: Download[]) => [...items.filter((x) => activeDownload(x.status)), ...items.filter((x) => !activeDownload(x.status)).reverse()];
+const upsertDownload = (items: Download[], d: Download) => {
+  const i = items.findIndex((x) => x.id === d.id);
+  return i < 0 ? [...items, d] : items.map((x) => (x.id === d.id ? d : x));
+};
 const hasStartupUpdateAPI = () => {
   const service = window.go?.app?.Service as unknown as Record<string, unknown> | undefined;
   return typeof service?.StartupUpdateStatus === "function";
@@ -81,6 +118,7 @@ const navPaths: Record<string, string> = {
   arrow: "M5 12h14m-7-7 7 7-7 7",
   bug: "M12 8a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3ZM8 9 5.5 6.5M16 9l2.5-2.5M8 13H4m16 0h-4M8 17H5m14 0h-3M10 5 9 3m5 2 1-2M8 21l1.5-2M16 21l-1.5-2",
   message: "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
 };
 const mascotAssets = {
   searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
@@ -311,6 +349,11 @@ export default function App() {
   const [playerStore] = useState(() => createStore<PlayerEvent | undefined>(undefined));
   const playerPlaying = useSyncExternalStore(playerStore.subscribe, () => playerStore.get()?.state.playing ?? false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
+  // "O que há de novo": whatsNewPending comes from Initial and waits for the
+  // splash; whatsNew is the open dialog (auto: opened after an update).
+  const [whatsNewPending, setWhatsNewPending] = useState<WhatsNewState | null>(null);
+  const [whatsNew, setWhatsNew] = useState<(WhatsNewState & { auto: boolean }) | null>(null);
+  const whatsNewOpener = useRef<HTMLElement | null>(null);
   const [startupAssets, setStartupAssets] = useState<StartupAssets>({ mascot: false, wordmark: false });
   const [startupSplashArtEntranceComplete, setStartupSplashArtEntranceComplete] = useState(false);
   const startupSplashCanDismiss =
@@ -321,6 +364,18 @@ export default function App() {
   const settingsRef = useRef<Settings | null>(null);
   const pendingSettingsRef = useRef<Settings | null>(null);
   const settingsSaveTimer = useRef<number | null>(null);
+  // DL-18: <main> is the scroll container of every page; without this, a new
+  // page opened at the offset where the previous one was.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [route]);
+  // The Discord presence names the open screen. The Go side ends a reading
+  // when the route leaves the reader, so a reload that skips the Reader's
+  // cleanup cannot leave an old page on the profile.
+  useEffect(() => {
+    void api.SetSection(route.name).catch(() => {});
+  }, [route.name]);
   const settingsSaveRunning = useRef(false);
   const markStartupAssetLoaded = (asset: StartupAsset) => {
     setStartupAssets((current) => current[asset] ? current : { ...current, [asset]: true });
@@ -385,6 +440,8 @@ export default function App() {
     !startupSplashVisible && startupUpdate.state === "pending" && startupUpdate.version !== dismissedUpdateVersion
       ? startupUpdate.version
       : "";
+  // Installing this version failed a short while ago: the helper reopened this version, and the backend waits a few hours before installing it again by itself.
+  const failedUpdateError = pendingUpdateVersion ? startupUpdate.error ?? "" : "";
   // Restarting closes the player, and the queue marks unfinished downloads as interrupted.
   const restartInterrupts = [
     queue.some((x) => ["queued", "resolving", "downloading"].includes(x.status)) && "Os downloads em andamento serão interrompidos.",
@@ -473,6 +530,19 @@ export default function App() {
     setHeaderQuery(route.name === "search" || route.name === "manga" ? route.query || route.anime?.title || "" : "");
   }, [route.name, route.query, route.anime?.id]);
   const refreshLibrary = () => api.Library().then(setLibrary).catch(report);
+  // A restore, or its undo, changed the settings and Minha Lista in the
+  // backend. An edit still waiting to be saved holds the settings from before
+  // and would write them back over the restore, so it is dropped.
+  const applyRestoredData = (next: Settings) => {
+    if (settingsSaveTimer.current) window.clearTimeout(settingsSaveTimer.current);
+    settingsSaveTimer.current = null;
+    pendingSettingsRef.current = null;
+    settingsRef.current = next;
+    setSettings(next);
+    setSettingsSaveState("idle");
+    localStorage.setItem("animecaos-theme", next.theme || "system");
+    refreshLibrary();
+  };
   const favorite = async (a: Anime) => {
     const enabled = !library.some((v) => key(v) === key(a));
     await api.Favorite(a, enabled);
@@ -493,6 +563,7 @@ export default function App() {
         setVersion(v.version);
         setRestartable(Boolean(v.restartable));
         setPlatform(v.platform ?? "");
+        if (v.whatsNew) setWhatsNewPending(v.whatsNew);
         setStartupInitialReady(true);
       })
       .catch((e) => { report(e); setStartupInitialReady(true); });
@@ -508,11 +579,7 @@ export default function App() {
       on<StartupUpdateStatus>("startup-update", setStartupUpdate),
       on<Download>("download", (d) => {
         setQueueLoaded(true);
-        setQueue((v) => {
-          const i = v.findIndex((x) => x.id === d.id);
-          if (i < 0) return [...v, d];
-          return v.map((x) => (x.id === d.id ? d : x));
-        });
+        setQueue((v) => upsertDownload(v, d));
       }),
     ];
     return () => off.forEach((f) => f());
@@ -538,6 +605,30 @@ export default function App() {
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [route, trail]);
+  // Opens after the splash. With an update waiting to be installed it waits
+  // for the next launch, and the version stays unseen.
+  useEffect(() => {
+    if (!whatsNewPending || startupSplashVisible || startupUpdate.state === "pending") return;
+    setWhatsNewPending(null);
+    if (releasesFor(whatsNewPending.version).current) setWhatsNew({ ...whatsNewPending, auto: true });
+  }, [whatsNewPending, startupSplashVisible, startupUpdate.state]);
+  const hasWhatsNew = !!releasesFor(version).current;
+  const openWhatsNew = () => {
+    whatsNewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setWhatsNew({ version, since: "", auto: false });
+  };
+  const closeWhatsNew = () => {
+    if (whatsNew?.auto) void api.MarkWhatsNewSeen().catch(() => {});
+    setWhatsNew(null);
+  };
+  // Runs once .app is no longer inert: back to the button that opened the
+  // dialog, or to the page after the automatic opening.
+  const returnFocusAfterWhatsNew = () => {
+    const opener = whatsNewOpener.current;
+    whatsNewOpener.current = null;
+    if (opener?.isConnected && opener !== document.body) opener.focus();
+    else mainRef.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     if (
       !settings?.autoClose ||
@@ -574,8 +665,8 @@ export default function App() {
         className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}`}
         data-theme={settings.theme || "system"}
         style={{ fontSize: `${settings.uiScale}rem` }}
-        aria-hidden={startupSplashVisible}
-        inert={startupSplashVisible}
+        aria-hidden={startupSplashVisible || !!whatsNew}
+        inert={startupSplashVisible || !!whatsNew}
         onMouseUp={(e) => {
           if (e.button === 3) back();
         }}
@@ -586,7 +677,7 @@ export default function App() {
           <img src="/animecaos-icon.webp" alt="" className="brand-icon" />
           <SidebarToggle collapsed={sidebarCollapsed} onClick={toggleSidebar} />
         </div>
-        <small>v{version}</small>
+        <small>{hasWhatsNew ? <button type="button" className="version-button" title="Novidades desta versão" aria-label={`Novidades da versão ${version}`} onClick={openWhatsNew}>v{version}</button> : `v${version}`}</small>
         <nav aria-label="Navegação principal">
           {Object.entries(names).filter(([id]) => id !== "accounts" && id !== "logs").map(([id, label]) => (
             <button
@@ -607,7 +698,7 @@ export default function App() {
           <button type="button" className="sidebar-social-link" aria-label="Twitter / X do AnimeCaos" title="Twitter / X" onClick={() => desktop().OpenLink(externalLinks.twitter)}><TwitterIcon /></button>
         </div>
       </aside>
-      <main className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
+      <main ref={mainRef} tabIndex={-1} className={route.name === "home" || route.name === "manga" ? "page-mascot-main" : undefined}>
         <header>
           <SidebarToggle collapsed={sidebarCollapsed} mobile onClick={toggleSidebar} />
           <button className="header-back" aria-label="Voltar" disabled={!trail.length} onClick={back}>
@@ -661,13 +752,16 @@ export default function App() {
         {pendingUpdateVersion && (
           <div role="status" className="alert update-notice">
             <span>
-              {restartable
-                ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
-                : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError
+                ? `A atualização para a versão ${pendingUpdateVersion} não foi concluída, e o AnimeCaos continua na versão ${version}. Ele tenta de novo sozinho em algumas horas.${restartable && restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                : restartable
+                  ? `Versão ${pendingUpdateVersion} disponível. Reinicie o AnimeCaos para instalar.${restartInterrupts ? ` ${restartInterrupts}` : ""}`
+                  : `Versão ${pendingUpdateVersion} disponível. Feche e abra o AnimeCaos para instalar.`}
+              {failedUpdateError && <small className="update-notice-detail">{failedUpdateError}</small>}
             </span>
             {restartable && (
               <button type="button" className="update-notice-action" onClick={restartForUpdate}>
-                Reiniciar e atualizar
+                {failedUpdateError ? "Tentar de novo" : "Reiniciar e atualizar"}
               </button>
             )}
             <button type="button" aria-label="Fechar aviso de atualização" onClick={() => setDismissedUpdateVersion(pendingUpdateVersion)}>
@@ -705,7 +799,8 @@ export default function App() {
               />
               {!library.length && (
                 <Empty mascot="listEmpty">
-                  Adicione animes à Minha Lista na tela de detalhes.
+                  Adicione animes à Minha Lista na tela de detalhes ou importe sua lista do AniList ou do MyAnimeList.{" "}
+                  <button onClick={() => navigate({ name: "accounts" })}>Abrir Contas</button>
                 </Empty>
               )}
             </>
@@ -732,7 +827,9 @@ export default function App() {
               queue={queue}
               report={report}
               openAnime={(a) => navigate({ name: "detail", anime: a })}
-              reader={(pages) => navigate({ name: "reader", pages })}
+              reader={(pages, file) => navigate({ name: "reader", pages, local: file })}
+              onItem={(d) => setQueue((v) => upsertDownload(v, d))}
+              onList={setQueue}
             />
           )}
           {route.name === "manga" && (
@@ -772,12 +869,14 @@ export default function App() {
               }
             />
           )}
-          {route.name === "accounts" && <AccountsView />}
+          {route.name === "accounts" && <AccountsView onLibraryChange={refreshLibrary} />}
           {route.name === "settings" && (
             <SettingsView
               settings={settings}
               navigate={(name) => navigate({ name })}
+              openWhatsNew={hasWhatsNew ? openWhatsNew : undefined}
               onChange={updateSettings}
+              onRestored={applyRestoredData}
               saveState={settingsSaveState}
               retrySave={retrySettingsSave}
               report={report}
@@ -792,11 +891,23 @@ export default function App() {
             <div><h3>Downloads</h3><small>{queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length ? `${queue.filter((x) => ["queued", "resolving", "downloading"].includes(x.status)).length} em andamento` : "Sua atividade recente"}</small></div>
             <button className="queue-close" aria-label="Fechar downloads" title="Fechar" onClick={() => setPanel(false)}>×</button>
           </header>
-          <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} />
+          <Queue items={queue} loading={!queueLoaded} report={report} openAnime={(a) => { setPanel(false); navigate({ name: "detail", anime: a }); }} onItem={(d) => setQueue((v) => upsertDownload(v, d))} onList={setQueue} />
         </section>
       )}
       <PlayerBar store={playerStore} run={run} autoplay={settings.autoplay} onAutoplayChange={(autoplay) => updateSettings({ autoplay })} />
       </div>
+      {whatsNew && (
+        <WhatsNewDialog
+          version={whatsNew.version}
+          since={whatsNew.since}
+          theme={settings.theme || "system"}
+          scale={settings.uiScale}
+          renderIcon={(name) => <NavIcon name={name} />}
+          openLink={(url) => void desktop().OpenLink(url).catch(report)}
+          onClose={closeWhatsNew}
+          returnFocus={returnFocusAfterWhatsNew}
+        />
+      )}
       {startupSplashVisible && <StartupSplash leaving={startupSplashCanDismiss} backendReady={startupInitialReady} startupUpdate={startupUpdate} assets={startupAssets} onAssetLoaded={markStartupAssetLoaded} />}
     </>
   );
@@ -1757,36 +1868,57 @@ function Queue({
   report,
   loading = false,
   openAnime,
+  onItem,
+  onList,
 }: {
   items: Download[];
   report: (e: unknown) => void;
   loading?: boolean;
   openAnime: (a: Anime) => void;
+  /** Applies a download the backend returned (Tentar de novo). */
+  onItem: (d: Download) => void;
+  /** Replaces the list after "Remover da lista" or "Limpar finalizados". */
+  onList: (items: Download[]) => void;
 }) {
-  const active = (status: string) => ["queued", "resolving", "downloading"].includes(status);
   const statusLabel: Record<string, string> = { queued: "Na fila", resolving: "Preparando", downloading: "Baixando", done: "Concluído", failed: "Falhou", error: "Falhou", canceled: "Cancelado", cancelled: "Cancelado", interrupted: "Interrompido" };
+  const retryable = (status: string) => ["failed", "error", "canceled", "cancelled", "interrupted"].includes(status);
   if (loading) return <div className="download-skeletons" role="status" aria-label="Carregando downloads">{[0, 1, 2].map((i) => <div className="download-skeleton" key={i}><div className="skeleton download-thumb-skeleton" /><div className="download-skeleton-lines"><div className="skeleton line-skeleton" /><div className="skeleton short-skeleton" /><div className="skeleton progress-skeleton" /></div></div>)}</div>;
   if (!items.length) return <div className="queue-empty"><NavIcon name="downloads" /><strong>Nenhum download</strong><span>Os episódios que você baixar aparecerão aqui.</span></div>;
+  const finished = items.filter((x) => !activeDownload(x.status)).length;
   return (
     <div className="download-list">
-      {items.map((d) => (
-        <article className="job" key={d.id}>
-          <div className="job-main">
-            {d.anime.cover ? <Image className="job-cover" src={d.anime.cover} alt="" loading="lazy" /> : <div className="job-cover job-cover-placeholder">AC</div>}
-            <div className="job-info">
-              <strong className="job-title" title={d.anime.title}>{d.anime.title}</strong>
-              <span className="job-episode">{d.episode.season > 0 ? `Temporada ${d.episode.season} · ` : ""}{d.episode.number > 0 ? `Episódio ${d.episode.number}` : d.episode.title || "Episódio"}{d.episode.audio ? ` · ${d.episode.audio}` : ""}</span>
-              <div className="job-progress"><progress aria-label="Progresso do download" className={active(d.status) && d.status !== "downloading" ? "indeterminate" : ""} value={Math.max(0, Math.min(100, d.percent || 0))} max="100" /><span>{Math.round(d.percent || 0)}%</span></div>
-              <div className="job-meta"><span>{statusLabel[d.status] || d.status}</span>{d.speed && active(d.status) && <span>{d.speed}</span>}{d.eta && active(d.status) && <span>Restam {d.eta}</span>}</div>
+      {finished > 0 && (
+        <div className="download-list-actions">
+          <button type="button" className="job-clear" onClick={() => api.ClearDownloads().then(onList).catch(report)}>Limpar finalizados</button>
+        </div>
+      )}
+      {orderDownloads(items).map((d) => {
+        const episode = `${d.episode.season > 0 ? `Temporada ${d.episode.season} · ` : ""}${d.episode.number > 0 ? `Episódio ${d.episode.number}` : d.episode.title || "Episódio"}${d.episode.audio ? ` · ${d.episode.audio}` : ""}`;
+        // DL-12: 99.6% is not finished yet; only a completed item shows 100%.
+        const percent = d.status === "done" ? 100 : Math.floor(Math.max(0, Math.min(100, d.percent || 0)));
+        const error = d.error ? downloadError(d.error) : null;
+        return (
+          <article className="job" key={d.id}>
+            <div className="job-main">
+              {d.anime.cover ? <Image className="job-cover" src={d.anime.cover} alt="" loading="lazy" /> : <div className="job-cover job-cover-placeholder">AC</div>}
+              <div className="job-info">
+                <strong className="job-title" title={d.anime.title}>{d.anime.title}</strong>
+                <span className="job-episode" title={episode}>{episode}</span>
+                <div className="job-progress"><progress aria-label="Progresso do download" className={activeDownload(d.status) && d.status !== "downloading" ? "indeterminate" : ""} value={percent} max="100" /><span>{percent}%</span></div>
+                <div className="job-meta"><span>{statusLabel[d.status] || d.status}</span>{d.speed && activeDownload(d.status) && <span>{d.speed}</span>}{d.eta && activeDownload(d.status) && <span>Restam {d.eta}</span>}</div>
+              </div>
             </div>
-          </div>
-          {d.error && <p className="job-error" role="alert">{userMessage(d.error)}</p>}
-          <div className="job-actions">
-            {d.kind !== "manga" && d.anime.provider !== "local" && <button className="job-open" onClick={() => openAnime(d.anime)}>Abrir anime</button>}
-            {active(d.status) && <button className="job-cancel" onClick={() => api.CancelDownload(d.id).catch(report)}>Cancelar</button>}
-          </div>
-        </article>
-      ))}
+            {error && <p className="job-error" role="alert">{error.message}</p>}
+            {error?.details && <details className="job-error-details"><summary>Detalhes</summary><code>{error.details}</code></details>}
+            <div className="job-actions">
+              {retryable(d.status) && <button className="job-retry" onClick={() => api.RetryDownload(d.id).then(onItem).catch(report)}>Tentar de novo</button>}
+              {d.kind !== "manga" && d.anime.provider !== "local" && <button className="job-open" onClick={() => openAnime(d.anime)}>Abrir anime</button>}
+              {activeDownload(d.status) && <button className="job-cancel" onClick={() => api.CancelDownload(d.id).catch(report)}>Cancelar</button>}
+              {!activeDownload(d.status) && <button className="job-remove" onClick={() => api.RemoveDownload(d.id).then(onList).catch(report)}>Remover da lista</button>}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -1795,11 +1927,15 @@ function DownloadsView({
   report,
   openAnime,
   reader,
+  onItem,
+  onList,
 }: {
   queue: Download[];
   report: (e: unknown) => void;
   openAnime: (a: Anime) => void;
-  reader: (pages: string[]) => void;
+  reader: (pages: string[], file: LocalFile) => void;
+  onItem: (d: Download) => void;
+  onList: (items: Download[]) => void;
 }) {
   const [files, setFiles] = useState<LocalFile[]>([]);
   const load = () => api.LocalFiles().then(setFiles).catch(report);
@@ -1828,7 +1964,7 @@ function DownloadsView({
           <NavIcon name="refresh" />
         </button>
       </div>
-      <Queue items={queue} report={report} openAnime={openAnime} />
+      <Queue items={queue} report={report} openAnime={openAnime} onItem={onItem} onList={onList} />
       <h3>Disponíveis offline</h3>
       {!files.length && <Empty>Seus downloads aparecerão nesta pasta.</Empty>}
       {files.map((f) => (
@@ -1846,7 +1982,7 @@ function DownloadsView({
               title={f.kind === "manga" ? "Ler" : "Reproduzir"}
               onClick={() => {
                 if (f.kind === "manga") {
-                  api.OfflinePages(f.path).then(reader).catch(report);
+                  api.OfflinePages(f.path).then((pages) => reader(pages, f)).catch(report);
                 } else api.PlayLocal(f.path).catch(report);
               }}
             >
@@ -2465,6 +2601,21 @@ function Reader({
   useEffect(() => () => {
     if (progressRef.current) void api.SaveMangaProgress(progressRef.current).catch(() => {});
   }, []);
+  // Discord presence: the page on screen, on the same 350 ms rhythm as the
+  // progress. An offline CBZ is titled "Mangá / Cap. 12 · Título".
+  const [offlineTitle, offlineChapter = ""] = (route.local?.title || "").split(" / ");
+  const reading: ReadingActivity | null = pages.length ? {
+    title: route.manga?.title || offlineTitle || "Leitura offline",
+    chapter: route.chapter ? (route.chapter.number ? `Cap. ${route.chapter.number}` : route.chapter.title) : offlineChapter.split(" · ")[0],
+    cover: route.manga?.cover || route.local?.cover || "",
+    page: Math.min(page, pages.length - 1),
+    pages: pages.length,
+  } : null;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = window.setTimeout(() => void api.SetReading(reading).catch(() => {}), 350);
+    return () => window.clearTimeout(timer);
+  }, [reading?.title, reading?.chapter, reading?.cover, reading?.page, reading?.pages]);
   const movePage = (delta: number) => {
     const next = Math.max(0, Math.min(pages.length - 1, page + delta));
     if (next === page) return;
@@ -2523,11 +2674,14 @@ function Reader({
     </section>
   );
 }
-function AccountsPanel({ compact = false }: { compact?: boolean }) {
+function AccountsPanel({ compact = false, onLibraryChange }: { compact?: boolean; onLibraryChange?: () => void }) {
+  // busy is the provider of the action in progress, or "import:<provider>"
+  // while that list is imported; any of them disables every button.
   const [accounts, setAccounts] = useState<Account[]>([]),
     [busy, setBusy] = useState(""),
     [loginInProgress, setLoginInProgress] = useState(false),
     [accountsLoaded, setAccountsLoaded] = useState(false),
+    [imported, setImported] = useState<ListImport>(),
     [error, setError] = useState("");
   const load = async () => {
     try {
@@ -2579,6 +2733,20 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
       setBusy("");
     }
   };
+  const importList = async (provider: string) => {
+    setBusy(`import:${provider}`);
+    setImported(undefined);
+    setError("");
+    try {
+      const result = await api.ImportList(op(), provider);
+      setImported(result);
+      if (result.added) onLibraryChange?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
   const providers = [
     { id: "discord", name: "Discord", icon: "/discord.svg", description: "Vincule sua conta para identificar seu perfil no AnimeCaos.", tracksProgress: false },
     { id: "anilist", name: "AniList", icon: "/anilist.ico", description: "Sincronize seu progresso com o AniList.", tracksProgress: true },
@@ -2591,7 +2759,7 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
           const account = accounts.find((item) => item.provider === provider.id);
           const connected = !!account?.connected;
           return (
-            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id}>
+            <article className="account-provider" key={provider.id} aria-busy={busy === provider.id || busy === `import:${provider.id}`}>
               <header className="account-provider-heading">
                 <img className={`account-provider-icon${provider.id === "discord" ? " discord-provider-icon" : ""}`} src={provider.icon} alt={`${provider.name} logo`} />
                 <div className="account-provider-brand">
@@ -2613,28 +2781,34 @@ function AccountsPanel({ compact = false }: { compact?: boolean }) {
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void refresh(provider.id)}>
                       {busy === provider.id ? "Atualizando…" : "Atualizar perfil"}
                     </button>
+                    {provider.tracksProgress && (
+                      <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void importList(provider.id)}>
+                        {busy === `import:${provider.id}` ? "Importando…" : "Importar lista"}
+                      </button>
+                    )}
                     <button type="button" className="settings-secondary" disabled={!!busy} onClick={() => void disconnect(provider.id)}>Desconectar</button>
                   </div>
+                  {imported?.provider === provider.id && <p className="account-import-result" role="status">{listImportText(imported)}</p>}
                 </>
               ) : (
                 <button type="button" className="settings-secondary account-connect-button" disabled={!!busy || !accountsLoaded} onClick={() => void connect(provider.id)}>
                   {busy === provider.id ? "Aguardando autorização…" : `Conectar ${provider.name}`}
                 </button>
               )}
-              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios assistidos são sincronizados pelo AniList/MAL.</p>}
+              {provider.id === "discord" && <p className="account-provider-note">O vínculo identifica seu perfil; a presença é controlada separadamente em Configurações. Episódios e capítulos são sincronizados pelo AniList/MAL.</p>}
             </article>
           );
         })}
       </div>
       {error && <p className="account-connection-error" role="alert">{error}</p>}
       {loginInProgress && <button type="button" className="account-cancel-login" onClick={() => api.Cancel("login").catch((e) => setError(String(e)))}>Cancelar login</button>}
-      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
+      <p className="account-sync-note">AniList e MyAnimeList são atualizados quando o episódio termina ou quando você assiste pelo menos 80% dele, se o título tiver correspondência no serviço. Importar lista acrescenta à Minha Lista os animes de Assistindo e Planejo assistir, sem remover nada. O login do Discord identifica o perfil; a presença depende do Discord Desktop aberto.</p>
     </div>
   );
 }
 
-function AccountsView() {
-  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos no AniList ou MyAnimeList.</p></header><AccountsPanel /></section>;
+function AccountsView({ onLibraryChange }: { onLibraryChange: () => void }) {
+  return <section className="accounts-view"><header><h3>Contas conectadas</h3><p>Vincule seu perfil Discord e sincronize episódios assistidos e capítulos lidos no AniList ou MyAnimeList.</p></header><AccountsPanel onLibraryChange={onLibraryChange} /></section>;
 }
 
 function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void }) {
@@ -2663,7 +2837,7 @@ function SettingsAccountSummary({ navigate }: { navigate: (name: string) => void
         </div>;
       })}
       {loadFailed && <p role="alert">Não foi possível consultar o estado das contas.</p>}
-      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80%, quando há correspondência.</p>
+      <p>AniList e MyAnimeList sincronizam episódios concluídos ou assistidos em pelo menos 80% e capítulos lidos até a última página, quando há correspondência.</p>
       <button type="button" className="settings-secondary settings-link-button" onClick={() => navigate("accounts")}>Gerenciar contas <NavIcon name="arrow" /></button>
     </div>
   );
@@ -2692,20 +2866,78 @@ function SettingsSwitch({
   </label>;
 }
 
+const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const listPt = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
+// What a list import did, in sentences: what went in, what was already there
+// and what stayed out, naming up to five titles without an AniList entry.
+const listImportText = (r: ListImport) => {
+  const service = r.provider === "mal" ? "MyAnimeList" : "AniList";
+  if (!r.added && !r.existing && !r.adult && !r.unmatched.length) return `Nada em Assistindo ou Planejo assistir no ${service}.`;
+  const names = r.unmatched.length > 5 ? `${r.unmatched.slice(0, 5).join(", ")} e mais ${r.unmatched.length - 5}` : listPt(r.unmatched);
+  return [
+    r.added ? `${countOf(r.added, "anime entrou", "animes entraram")} na Minha Lista.` : "Nenhum anime novo entrou na Minha Lista.",
+    r.existing ? `${countOf(r.existing, "já estava", "já estavam")} lá.` : "",
+    r.adult ? `${countOf(r.adult, "título adulto ficou", "títulos adultos ficaram")} de fora.` : "",
+    r.unmatched.length ? `${countOf(r.unmatched.length, "título ficou", "títulos ficaram")} sem correspondência no AniList: ${names}.` : "",
+  ].filter(Boolean).join(" ");
+};
+const backupItems = (library: number, history: number, manga: number, activity: number) => [
+  library ? countOf(library, "anime da Minha Lista", "animes da Minha Lista") : "",
+  history ? countOf(history, "entrada do histórico", "entradas do histórico") : "",
+  manga ? countOf(manga, "mangá em leitura", "mangás em leitura") : "",
+  activity ? countOf(activity, "episódio ou capítulo concluído", "episódios e capítulos concluídos") : "",
+].filter(Boolean);
+const backupDate = (value: string, withTime = false) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" });
+};
+function exportedMessage(r: BackupSummary) {
+  const text = `Backup salvo em ${r.path}, com ${listPt([...backupItems(r.library, r.history, r.manga, r.activity), "as preferências"])}.`;
+  return r.skipped ? `${text} ${countOf(r.skipped, "item ilegível ficou", "itens ilegíveis ficaram")} de fora.` : text;
+}
+function restoredMessage(r: RestoreSummary) {
+  const added = listPt(backupItems(r.library.added, r.history.added, r.manga.added, r.activity.added));
+  const updated = listPt(backupItems(r.library.updated, r.history.updated, r.manga.updated, r.activity.updated));
+  const kept = r.library.kept + r.history.kept + r.manga.kept + r.activity.kept;
+  const date = backupDate(r.createdAt);
+  const from = date ? `Backup de ${date}` : "Backup";
+  const changed = Boolean(added || updated) || r.preferences === "applied";
+  const parts = [changed ? `${from} restaurado.` : `${from} lido: nada mudou.`];
+  if (added) parts.push(`Novos: ${added}.`);
+  if (updated) parts.push(`Atualizados pelo backup: ${updated}.`);
+  if (kept) parts.push(`Já em dia: ${countOf(kept, "item", "itens")}.`);
+  if (r.preferences === "applied") parts.push("Preferências aplicadas.");
+  if (r.preferences === "ignored") parts.push("As preferências do backup não valem nesta versão e ficaram como estavam.");
+  if (r.ignored) parts.push(`Ficaram de fora ${countOf(r.ignored, "item", "itens")} que esta versão não restaura.`);
+  return parts.join(" ");
+}
+function undoneMessage(r: UndoSummary) {
+  const parts = ["Restauração desfeita."];
+  if (r.restored) parts.push(r.restored === 1 ? "1 item voltou ao que era antes." : `${r.restored} itens voltaram ao que eram antes.`);
+  if (r.kept) parts.push(r.kept === 1 ? "1 item mudou depois da restauração e ficou como está." : `${r.kept} itens mudaram depois da restauração e ficaram como estão.`);
+  if (r.preferences) parts.push("As preferências que vieram do backup voltaram ao que eram.");
+  return parts.join(" ");
+}
 function SettingsView({
   settings,
   onChange,
+  onRestored,
   saveState,
   retrySave,
   report,
   navigate,
+  openWhatsNew,
 }: {
   settings: Settings;
   onChange: (s: Partial<Settings>, immediate?: boolean) => void;
+  /** A restore or its undo changed the settings and lists in the backend. */
+  onRestored: (s: Settings) => void;
   saveState: "idle" | "saving" | "saved" | "error";
   retrySave: () => void;
   report: (e: unknown) => void;
   navigate: (name: string) => void;
+  openWhatsNew?: () => void;
 }) {
   const v = settings;
   const [update, setUpdate] = useState<Update>(),
@@ -2714,15 +2946,22 @@ function SettingsView({
     [toolError, setToolError] = useState(false),
     [checkingUpdate, setCheckingUpdate] = useState(false),
     [downloadsDraft, setDownloadsDraft] = useState(v.downloadsDir),
-    [activeSection, setActiveSection] = useState("settings-appearance");
+    [activeSection, setActiveSection] = useState("settings-appearance"),
+    [backupStatus, setBackupStatus] = useState(""),
+    [backupError, setBackupError] = useState(false),
+    [backupBusy, setBackupBusy] = useState(false),
+    [lastRestore, setLastRestore] = useState<LastRestore>({ undoable: false, restoredAt: "" });
   const patch = (x: Partial<Settings>) => onChange(x);
   useEffect(() => setDownloadsDraft(v.downloadsDir), [v.downloadsDir]);
+  useEffect(() => {
+    api.LastRestore().then(setLastRestore).catch(() => {});
+  }, []);
   useEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
     const updateActive = () => {
       const threshold = main.getBoundingClientRect().top + 150;
-      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-maintenance", "settings-feedback"];
+      const sections = ["settings-appearance", "settings-playback", "settings-downloads", "settings-integrations", "settings-backup", "settings-maintenance", "settings-feedback"];
       let current = sections[0];
       for (const id of sections) {
         const element = document.getElementById(id);
@@ -2736,7 +2975,7 @@ function SettingsView({
     return () => { main.removeEventListener("scroll", updateActive); window.removeEventListener("resize", updateActive); };
   }, []);
   const sectionLinks = [
-    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
+    ["settings-appearance", "Aparência"], ["settings-playback", "Reprodução"], ["settings-downloads", "Downloads"], ["settings-integrations", "Integrações"], ["settings-backup", "Backup"], ["settings-maintenance", "Manutenção"], ["settings-feedback", "Feedback"],
   ] as const;
   const scrollToSection = (id: string) => {
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -2749,6 +2988,38 @@ function SettingsView({
     try { await action(); setToolStatus(success); }
     catch (error) { setToolError(true); setToolStatus(userMessage(message(error))); }
   };
+  // The action returns the status to show, or null when the user cancelled the file dialog.
+  const runBackup = async (action: () => Promise<string | null>) => {
+    setBackupBusy(true);
+    setBackupStatus("");
+    setBackupError(false);
+    try {
+      const status = await action();
+      if (status) setBackupStatus(status);
+    } catch (error) {
+      setBackupError(true);
+      setBackupStatus(userMessage(message(error)));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+  const exportBackup = () => runBackup(async () => {
+    const result = await desktop().ExportBackup();
+    return result && exportedMessage(result);
+  });
+  const restoreBackup = () => runBackup(async () => {
+    const result = await desktop().RestoreBackup();
+    if (!result) return null;
+    onRestored(result.settings);
+    api.LastRestore().then(setLastRestore).catch(() => {});
+    return restoredMessage(result);
+  });
+  const undoRestore = () => runBackup(async () => {
+    const result = await api.UndoRestore();
+    onRestored(result.settings);
+    setLastRestore({ undoable: false, restoredAt: "" });
+    return undoneMessage(result);
+  });
   return (
     <div className="settings-page">
       <div className="settings-intro">
@@ -2813,7 +3084,16 @@ function SettingsView({
               </select>
             </div>
             <SettingsSwitch label="Próximo episódio automático" description="Continuar quando o episódio terminar." checked={v.autoplay} onChange={(checked) => patch({ autoplay: checked })} />
-            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app e a reprodução automática requerem o MPV.</p>}
+            <div className="settings-field">
+              <label className="settings-field-label" htmlFor="settings-skip">Abertura e encerramento</label>
+              <select id="settings-skip" value={v.skipMode} onChange={(e) => patch({ skipMode: e.target.value as Settings["skipMode"] })}>
+                <option value="ask">Avisar e pular com Tab</option>
+                <option value="auto">Pular sozinho</option>
+                <option value="off">Não pular</option>
+              </select>
+              <small>Os tempos vêm do AniSkip, enviados por quem assiste. Nem todo episódio tem, e alguns estão errados.</small>
+            </div>
+            {v.playerMode !== "mpv" && <p className="settings-note">Os controles no app, a reprodução automática e o pulo de abertura requerem o MPV.</p>}
           </div>
         </SettingsSection>
 
@@ -2841,10 +3121,26 @@ function SettingsView({
           </div>
         </SettingsSection>
 
-        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo.">
+        <SettingsSection id="settings-integrations" icon="list" title="Integrações" description="Sincronize seu progresso e compartilhe o que está assistindo ou lendo.">
           <div className="settings-fields">
-            <SettingsSwitch label="Discord Rich Presence" description="Mostre AnimeCaos, anime, episódio e tempo no Discord Desktop." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
+            <SettingsSwitch label="Discord Rich Presence" description="Mostre no Discord o que você assiste, lê ou explora no AnimeCaos." checked={v.discord} onChange={(checked) => patch({ discord: checked })} icon={<span className="settings-discord-icon"><img src="/discord.svg" alt="" /></span>} />
             <SettingsAccountSummary navigate={navigate} />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection id="settings-backup" icon="folder" title="Backup" description="Leve sua lista, seu histórico e suas preferências para outro computador.">
+          <div className="settings-backup">
+            <div className="settings-tools">
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void exportBackup()}>Exportar backup</button>
+              <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void restoreBackup()}>Restaurar backup</button>
+              {lastRestore.undoable && <button type="button" className="settings-secondary" disabled={backupBusy} onClick={() => void undoRestore()}>Desfazer restauração</button>}
+            </div>
+            {backupStatus && <p className={`settings-tool-status${backupError ? " is-error" : ""}`} role={backupError ? "alert" : "status"}>{backupStatus}</p>}
+            <p className="settings-backup-note">
+              O arquivo leva Minha Lista, o histórico de animes e mangás, os episódios e capítulos concluídos e as preferências. Contas conectadas, arquivos baixados, a pasta de downloads e o player ficam de fora.
+              {" "}Restaurar junta o backup ao que já está aqui: nada é apagado e, quando um item existe nos dois lados, fica o mais recente.
+              {lastRestore.undoable && ` A restauração de ${backupDate(lastRestore.restoredAt, true) || "antes"} pode ser desfeita; o que você mudou depois dela fica como está.`}
+            </p>
           </div>
         </SettingsSection>
 
@@ -2852,6 +3148,7 @@ function SettingsView({
           <div className="settings-tools">
             <button type="button" className="settings-secondary" onClick={() => void runTool("Cache de metadados limpo.", () => api.ClearCache())}>Limpar cache de metadados</button>
             <button type="button" className="settings-secondary" disabled={checkingUpdate} onClick={() => { setToolStatus(""); setToolError(false); setUpdate(undefined); setCheckingUpdate(true); api.CheckUpdate(op()).then((result) => { setUpdate(result); setToolStatus(result.available ? `Versão ${result.version} disponível.` : result.managed ? "As atualizações são gerenciadas pelo Flatpak." : "O app está atualizado."); }).catch((error) => { setToolError(true); setToolStatus(userMessage(message(error))); }).finally(() => setCheckingUpdate(false)); }}>{checkingUpdate ? "Verificando…" : "Verificar atualização"}</button>
+            {openWhatsNew && <button type="button" className="settings-secondary" onClick={openWhatsNew}>Novidades desta versão</button>}
             <button type="button" className="settings-secondary settings-link-button" onClick={() => navigate("logs")}>Abrir diagnóstico <NavIcon name="arrow" /></button>
           </div>
           {toolStatus && <p className={`settings-tool-status${toolError ? " is-error" : ""}`} role={toolError ? "alert" : "status"}>{toolStatus}</p>}

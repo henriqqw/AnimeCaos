@@ -48,7 +48,10 @@ func startSeleniumSession(parent context.Context, pageURL, driverPath string, pr
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(parent, renderedPlayerTimeout)
+	// The caller owns the deadline: renderedPlayerURLs gives the app's browser
+	// renderedPlayerTimeout, and the release smoke test gives a cold CI runner
+	// longer. A second timeout here only cut that test short.
+	ctx, cancel := context.WithCancel(parent)
 	session := &seleniumSession{ctx: ctx, cancel: cancel, client: &http.Client{}}
 	started := false
 	defer func() {
@@ -84,7 +87,7 @@ func startSeleniumSession(parent context.Context, pageURL, driverPath string, pr
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	session.base = base
 	// Firefox startup can take longer than an ordinary WebDriver command. The
-	// request context already bounds the whole browser operation to 12 s.
+	// caller's context bounds the whole browser operation (12 s in the app).
 	if err := waitWebDriver(ctx, session.client, base); err != nil {
 		return nil, fmt.Errorf("GeckoDriver não iniciou: %w", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -250,15 +251,7 @@ func buildDesktopExecutable(root, output, tags, ldflags string) error {
 	if err := os.Remove(wailsOutput); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remover executável Wails anterior: %w", err)
 	}
-	args := []string{
-		"run", "github.com/wailsapp/wails/v2/cmd/wails@" + wailsVersion,
-		"build", "-m", "-s", "-skipbindings", "-skipembedcreate",
-		"-platform", runtime.GOOS + "/" + runtime.GOARCH,
-		"-tags", tags,
-		"-ldflags", ldflags,
-		"-trimpath",
-		"-o", outputName,
-	}
+	args := wailsBuildArgs(wailsVersion, runtime.GOOS+"/"+runtime.GOARCH, tags, ldflags, outputName)
 	if err := command(root, "go", args...); err != nil {
 		return fmt.Errorf("compilar executável Windows com os recursos Wails: %w", err)
 	}
@@ -269,6 +262,37 @@ func buildDesktopExecutable(root, output, tags, ldflags string) error {
 		return fmt.Errorf("copiar executável Windows com ícone: %w", err)
 	}
 	return nil
+}
+
+// wailsBuildArgs is the `go run` command line of the Wails CLI build.
+//
+// The Windows package uses the WebView2 Evergreen Runtime of the system.
+// "-webview2 download" is the Wails default, kept explicit: when the runtime is
+// missing, the app asks to download Microsoft's current bootstrapper and runs
+// it. The "embed" strategy would carry the bootstrapper that Wails 2.16 vendors,
+// version 1.3.143.57, signed with a certificate that expired in 2021.
+func wailsBuildArgs(wailsVersion, targetPlatform, tags, ldflags, outputName string) []string {
+	return []string{
+		"run", "github.com/wailsapp/wails/v2/cmd/wails@" + wailsVersion,
+		"build", "-m", "-s", "-skipbindings", "-skipembedcreate",
+		"-platform", targetPlatform,
+		"-webview2", "download",
+		"-tags", tags,
+		"-ldflags", ldflags,
+		"-trimpath",
+		"-o", outputName,
+	}
+}
+
+// forbiddenInDistribution rejects what must never reach a package: the legacy
+// Python code, yt-dlp and the WebView2 Fixed Version runtime that packages up
+// to v3.1.x carried.
+func forbiddenInDistribution(relative string) bool {
+	lower := strings.ToLower(filepath.ToSlash(relative))
+	return strings.HasSuffix(lower, ".py") ||
+		strings.Contains(lower, "yt-dlp") ||
+		strings.HasPrefix(lower, "bin/webview2/") ||
+		path.Base(lower) == "msedgewebview2.exe"
 }
 
 // wailsProductVersion reads info.productVersion, the version a release tag must match.
@@ -420,28 +444,9 @@ func run() error {
 			}
 		}
 	}
-	if runtime.GOOS == "windows" {
-		webviewRoot := filepath.Join(root, "bin", "webview2")
-		if _, e = os.Stat(filepath.Join(webviewRoot, "msedgewebview2.exe")); e != nil {
-			return fmt.Errorf("runtime WebView2 fixo ausente em bin/webview2: %w", e)
-		}
-		if e = copyRuntimeTree(webviewRoot, filepath.Join(stage, "bin", "webview2")); e != nil {
-			return fmt.Errorf("copiar runtime WebView2 fixo: %w", e)
-		}
-		webviewVersion, readErr := os.ReadFile(filepath.Join(webviewRoot, "version.txt"))
-		if readErr != nil {
-			return fmt.Errorf("ler versão fixada do WebView2: %w", readErr)
-		}
-		if strings.TrimSpace(string(webviewVersion)) == "" {
-			return fmt.Errorf("versão fixada do WebView2 vazia em bin/webview2/version.txt")
-		}
-		if e = os.MkdirAll(filepath.Join(stage, "licenses", "media"), 0755); e != nil {
-			return e
-		}
-		if e = os.WriteFile(filepath.Join(stage, "licenses", "media", "webview2-runtime-version.txt"), webviewVersion, 0644); e != nil {
-			return e
-		}
-	}
+	// Windows: no WebView2 runtime in the stage. The app uses the system's
+	// Evergreen Runtime, and the installer runs Microsoft's bootstrapper when
+	// it is missing (deploy/go/windows.iss).
 	if e = copyFile(filepath.Join(root, "docs", "DISTRIBUTION.md"), filepath.Join(stage, "DISTRIBUTION.md")); e != nil {
 		return e
 	}
@@ -483,8 +488,7 @@ func run() error {
 			return nil
 		}
 		relative, _ := filepath.Rel(stage, path)
-		lower := strings.ToLower(relative)
-		if strings.HasSuffix(lower, ".py") || strings.Contains(lower, "yt-dlp") {
+		if forbiddenInDistribution(relative) {
 			return fmt.Errorf("dependência proibida na distribuição: %s", relative)
 		}
 		f, e := os.Open(path)

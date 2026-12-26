@@ -94,7 +94,7 @@ func TestHistorySaveTracksProgressCompletionAndRemoval(t *testing.T) {
 	}
 
 	items = save("save-completed", 1440, 1440, true)
-	if len(items) != 1 || !items[0].Completed || items[0].Progress != 100 || items[0].Position != 1440 {
+	if len(items) != 1 || !items[0].Completed || items[0].Progress != 100 || items[0].Position != 0 {
 		t.Fatalf("episódio concluído inesperado: %+v", items)
 	}
 

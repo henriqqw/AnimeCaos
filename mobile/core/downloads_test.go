@@ -114,6 +114,11 @@ func TestDownloadQueueKeepsPipelineAndReconcilesWithHost(t *testing.T) {
 		return item
 	}
 
+	settings := e.mobileSettings()
+	settings.Concurrent = 1
+	if err := e.store.Put("settings", "app", settings); err != nil {
+		t.Fatal(err)
+	}
 	first := claim("claim-first")
 	if first.Item == nil || first.Item.Key != "fixture:ep-1" || first.Item.Status != downloadStatusStarting {
 		t.Fatalf("primeiro claim inesperado: %+v", first.Item)
@@ -166,8 +171,8 @@ func TestDownloadQueueKeepsPipelineAndReconcilesWithHost(t *testing.T) {
 	if !ok {
 		t.Fatalf("download.cancel não foi emitido: %+v", events)
 	}
-	var cancelData map[string]string
-	if err := json.Unmarshal(cancelEvent.Data, &cancelData); err != nil || cancelData["key"] != "fixture:ep-2" {
+	var cancelData map[string][]string
+	if err := json.Unmarshal(cancelEvent.Data, &cancelData); err != nil || len(cancelData["keys"]) != 1 || cancelData["keys"][0] != "fixture:ep-2" {
 		t.Fatalf("payload de cancelamento inesperado: %s err=%v", string(cancelEvent.Data), err)
 	}
 
@@ -254,7 +259,7 @@ func TestPlaybackPrefersCompletedDownloadAndAdvancesOffline(t *testing.T) {
 
 	// O caminho offline não pode depender do catálogo online.
 	e.mu.Lock()
-	e.catalog = nil
+	e.catalog = &providers.Catalog{}
 	e.mu.Unlock()
 
 	var saved []mobileHistoryItem
@@ -296,14 +301,18 @@ func TestPlaybackPrefersCompletedDownloadAndAdvancesOffline(t *testing.T) {
 		t.Fatalf("próximo episódio offline inesperado: %+v", nextPlan)
 	}
 
-	// Áudio diferente do baixado não usa o arquivo offline.
-	assertEngineError(t, e.Call(hostPayload(t, "prepare-audio-mismatch", "player.prepare", map[string]any{
+	// Sem fonte com o áudio pedido, o arquivo com o outro áudio ainda serve.
+	var other playerPrepareAck
+	decodeBridgeResult(t, e.Call(hostPayload(t, "prepare-audio-mismatch", "player.prepare", map[string]any{
 		"anime": anime, "episode": episodeOne, "audio": "dublado",
-	})), "engine_unavailable")
+	})), &other)
+	if !other.Offline || other.Audio != "legendado" {
+		t.Fatalf("plano com o outro áudio inesperado: %+v", other)
+	}
 	// Sem download concluído e sem catálogo, não há plano.
 	assertEngineError(t, e.Call(hostPayload(t, "prepare-not-downloaded", "player.prepare", map[string]any{
 		"anime": anime, "episode": episodeThree, "audio": "legendado",
-	})), "engine_unavailable")
+	})), "playback_unavailable")
 }
 
 type mobileDownloadFixtureProvider struct {
@@ -391,7 +400,7 @@ func TestOfflineAutoplayIgnoresDownloadInAnotherAudio(t *testing.T) {
 	drainEngineEvents(e)
 
 	e.mu.Lock()
-	e.catalog = nil
+	e.catalog = &providers.Catalog{}
 	e.mu.Unlock()
 
 	var ack playerPrepareAck

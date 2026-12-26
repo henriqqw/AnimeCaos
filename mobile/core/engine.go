@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/henriqqw/animecaos/internal/backup"
 	"github.com/henriqqw/animecaos/internal/catalogsearch"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/integrations"
@@ -18,6 +18,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/netx"
 	"github.com/henriqqw/animecaos/internal/providers"
 	"github.com/henriqqw/animecaos/internal/store"
+	"github.com/henriqqw/animecaos/internal/tracking"
 	"github.com/henriqqw/animecaos/mobile/bridge"
 	"github.com/henriqqw/animecaos/mobile/credentials"
 	"github.com/henriqqw/animecaos/mobile/nativeactions"
@@ -45,6 +46,16 @@ type Engine struct {
 	dataDir        string
 	store          *store.Store
 	settingsMu     sync.Mutex
+	client         *netx.Client
+	tracker        *tracking.Sync
+	backups        *backup.Manager
+	aniskip        *integrations.AniSkip
+	appVersion     string
+	releaseURL     string
+	mangaQueueMu   sync.Mutex // guards the three fields below and the chapter records
+	mangaRunning   bool
+	mangaActive    string
+	mangaCancel    context.CancelFunc
 	started        bool
 	closed         bool
 }
@@ -54,7 +65,8 @@ func NewEngine() *Engine {
 		dispatcher:     bridge.NewDispatcher(64 * 1024),
 		hostDispatcher: bridge.NewDispatcher(256 * 1024),
 		operations:     make(map[string]context.CancelFunc),
-		events:         make(chan string, 64),
+		events:         make(chan string, 256),
+		releaseURL:     latestReleaseURL,
 	}
 	engine.credentials = credentials.NewBroker(func(request credentials.Request) error {
 		if !engine.emitEvent("credentials.request", request) {
@@ -99,27 +111,62 @@ func NewEngine() *Engine {
 		{"manga.pages", engine.mangaPagesList},
 		{"manga.progress.get", engine.mangaProgressGet},
 		{"manga.progress.save", engine.mangaProgressSave},
+		{"manga.progress.remove", engine.mangaProgressRemove},
+		{"manga.download.list", engine.mangaDownloadList},
+		{"manga.download.enqueue", engine.mangaDownloadEnqueue},
+		{"manga.download.remove", engine.mangaDownloadRemove},
+		{"library.import", engine.libraryImport},
+		{"backup.export", engine.backupExport},
+		{"backup.pick", engine.backupPick},
+		{"backup.last", engine.backupLast},
+		{"backup.undo", engine.backupUndo},
+		{"system.storage", engine.storage},
+		{"system.checkUpdate", engine.checkUpdate},
+		{"system.openLink", engine.openLink},
 		{"system.clearCache", engine.clearCache},
 	}
 	for _, entry := range shared {
-		_ = engine.dispatcher.Register(entry.method, entry.handler)
-		_ = engine.hostDispatcher.Register(entry.method, entry.handler)
+		register(engine.dispatcher, entry.method, entry.handler)
+		register(engine.hostDispatcher, entry.method, entry.handler)
 	}
 	// Host-only bridge: these methods accept signed stream/page URLs or write
 	// playback progress on behalf of the native player and manga proxy. Only
 	// Kotlin trusted code calls CallHost; the WebView bridge uses Call, which
 	// rejects them as method_not_allowed.
-	_ = engine.hostDispatcher.Register("history.save", engine.historySave)
-	_ = engine.hostDispatcher.Register("player.plan", engine.playerPlan)
-	_ = engine.hostDispatcher.Register("manga.page", engine.mangaPageSource)
-	_ = engine.hostDispatcher.Register("download.claim", engine.downloadClaim)
-	_ = engine.hostDispatcher.Register("download.update", engine.downloadUpdate)
-	_ = engine.hostDispatcher.Register("download.sync", engine.downloadSync)
-	_ = engine.hostDispatcher.Register("download.plan", engine.downloadPlan)
+	register(engine.hostDispatcher, "history.save", engine.historySave)
+	register(engine.hostDispatcher, "player.plan", engine.playerPlan)
+	register(engine.hostDispatcher, "player.skips", engine.playerSkips)
+	register(engine.hostDispatcher, "backup.restore", engine.backupRestore)
+	register(engine.hostDispatcher, "manga.page", engine.mangaPageSource)
+	register(engine.hostDispatcher, "download.claim", engine.downloadClaim)
+	register(engine.hostDispatcher, "download.update", engine.downloadUpdate)
+	register(engine.hostDispatcher, "download.sync", engine.downloadSync)
+	register(engine.hostDispatcher, "download.plan", engine.downloadPlan)
 	engine.mangaPages = newMangaPageCache()
 	return engine
 }
 
+// register fails loudly: a method the dispatcher refuses would only show up as
+// a button that does nothing.
+func register(d *bridge.Dispatcher, method string, handler bridge.Handler) {
+	if err := d.Register(method, handler); err != nil {
+		panic(err)
+	}
+}
+
+// SetAppVersion says the version of the installed app. The host calls it before
+// Start; update checks and backups use it.
+func (e *Engine) SetAppVersion(version string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.started {
+		e.appVersion = strings.TrimSpace(version)
+	}
+}
+
+// Start opens the private data and makes the services. Nothing replaces them
+// afterwards, and dispatch only lets a call in between Start and Close, so the
+// handlers read them without a lock.
 func (e *Engine) Start(dataDir string) error {
 	if dataDir == "" {
 		return errors.New("diretório privado do aplicativo é obrigatório")
@@ -159,9 +206,14 @@ func (e *Engine) Start(dataDir string) error {
 	e.catalog = catalog
 	e.mangas = manga.New(client)
 	e.accounts = accounts
+	e.client = client
+	e.tracker = &tracking.Sync{Store: dataStore, Accounts: accounts, Manga: e.mangas}
+	e.aniskip = integrations.NewAniSkip(client, dataStore)
+	e.backups = e.newBackups()
 	e.started = true
 	e.mu.Unlock()
 	e.emitEvent("system.ready", map[string]bool{"ready": true})
+	e.resumeMangaQueue()
 	return nil
 }
 
@@ -170,9 +222,7 @@ func (e *Engine) Start(dataDir string) error {
 // the UI thread. Methods that expose signed URLs or persist native-player
 // progress are not in this dispatcher; see CallHost.
 func (e *Engine) Call(payload string) string {
-	e.mu.Lock()
 	dispatcher := e.dispatcher
-	e.mu.Unlock()
 	return e.dispatch(payload, dispatcher)
 }
 
@@ -181,9 +231,7 @@ func (e *Engine) Call(payload string) string {
 // (history.save, player.plan, manga.page). It is never wired to the WebView
 // bridge; JS reaches Go only through Call.
 func (e *Engine) CallHost(payload string) string {
-	e.mu.Lock()
 	dispatcher := e.hostDispatcher
-	e.mu.Unlock()
 	return e.dispatch(payload, dispatcher)
 }
 
@@ -351,15 +399,7 @@ func (e *Engine) Close() {
 }
 
 func (e *Engine) accountProfiles(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "operação cancelada")
-	}
-	e.mu.Lock()
 	accounts := e.accounts
-	e.mu.Unlock()
-	if accounts == nil {
-		return nil, bridgeFailure("engine_unavailable", "integrações de contas não inicializadas")
-	}
 	return accounts.Profiles(), nil
 }
 
@@ -370,20 +410,12 @@ func (e *Engine) accountLogin(ctx context.Context, raw json.RawMessage) (any, *b
 	if json.Unmarshal(raw, &args) != nil || !validAccountProvider(args.Provider) {
 		return nil, bridgeFailure("invalid_arguments", "provedor de conta inválido")
 	}
-	e.mu.Lock()
 	accounts := e.accounts
-	e.mu.Unlock()
-	if accounts == nil {
-		return nil, bridgeFailure("engine_unavailable", "integrações de contas não inicializadas")
-	}
-	if args.Provider == "mal" {
-		return nil, bridgeFailure("external_configuration_required", "MAL exige Client ID e Client Secret configurados pelo usuário; o app Android não inclui Client Secret")
-	}
 	if err := accounts.Login(ctx, args.Provider, integrations.MALClientID); err != nil {
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "login cancelado")
 		}
-		return nil, bridgeFailure("account_login_failed", err.Error())
+		return nil, bridgeFailure("account_login_failed", readableError(err))
 	}
 	return accounts.Profiles(), nil
 }
@@ -395,14 +427,9 @@ func (e *Engine) accountLogout(ctx context.Context, raw json.RawMessage) (any, *
 	if json.Unmarshal(raw, &args) != nil || !validAccountProvider(args.Provider) {
 		return nil, bridgeFailure("invalid_arguments", "provedor de conta inválido")
 	}
-	e.mu.Lock()
 	accounts := e.accounts
-	e.mu.Unlock()
-	if accounts == nil {
-		return nil, bridgeFailure("engine_unavailable", "integrações de contas não inicializadas")
-	}
 	if err := accounts.Logout(args.Provider); err != nil {
-		return nil, bridgeFailure("account_logout_failed", err.Error())
+		return nil, bridgeFailure("account_logout_failed", readableError(err))
 	}
 	return accounts.Profiles(), nil
 }
@@ -414,15 +441,10 @@ func (e *Engine) accountProfile(ctx context.Context, raw json.RawMessage) (any, 
 	if json.Unmarshal(raw, &args) != nil || !validAccountProvider(args.Provider) {
 		return nil, bridgeFailure("invalid_arguments", "provedor de conta inválido")
 	}
-	e.mu.Lock()
 	accounts := e.accounts
-	e.mu.Unlock()
-	if accounts == nil {
-		return nil, bridgeFailure("engine_unavailable", "integrações de contas não inicializadas")
-	}
 	profile, err := accounts.Profile(ctx, args.Provider, integrations.MALClientID)
 	if err != nil {
-		return nil, bridgeFailure("account_profile_failed", err.Error())
+		return nil, bridgeFailure("account_profile_failed", readableError(err))
 	}
 	return profile, nil
 }
@@ -432,22 +454,24 @@ func validAccountProvider(provider string) bool {
 }
 
 func (e *Engine) catalogDiscover(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "operação cancelada")
-	}
-	e.mu.Lock()
 	metadata := e.metadata
-	e.mu.Unlock()
-	if metadata == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo ainda não foi inicializado")
-	}
 	discovery, err := metadata.Discover(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "busca de catálogo cancelada")
 		}
-		return nil, &bridge.BridgeError{Code: "catalog_unavailable", Message: err.Error(), Retryable: true}
+		return nil, retryable("catalog_unavailable", readableError(err))
 	}
+	// As on the desktop, only the rotating spotlight shows a synopsis, and a
+	// slow translation leaves the original text.
+	items := discovery.Trending[:min(5, len(discovery.Trending))]
+	translateCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	var wg sync.WaitGroup
+	for i := range items {
+		wg.Go(func() { items[i].Description = metadata.Translate(translateCtx, items[i].Description) })
+	}
+	wg.Wait()
 	return discovery, nil
 }
 
@@ -465,12 +489,7 @@ func (e *Engine) catalogSearch(ctx context.Context, raw json.RawMessage) (any, *
 	if args.Query == "" {
 		return nil, bridgeFailure("invalid_arguments", "consulta não pode ficar vazia")
 	}
-	e.mu.Lock()
 	catalog, metadata := e.catalog, e.metadata
-	e.mu.Unlock()
-	if catalog == nil || metadata == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo ainda não foi inicializado")
-	}
 	searchCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	result, err := catalogsearch.Candidates(searchCtx, catalog, metadata, args.Query, args.Page, args.Preferred)
@@ -479,12 +498,9 @@ func (e *Engine) catalogSearch(ctx context.Context, raw json.RawMessage) (any, *
 			return nil, bridgeFailure("cancelled", "busca cancelada")
 		}
 		if errors.Is(searchCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, &bridge.BridgeError{Code: "search_timeout", Message: "a busca excedeu o limite de tempo", Retryable: true}
+			return nil, retryable("search_timeout", "a busca excedeu o limite de tempo")
 		}
-		return nil, &bridge.BridgeError{Code: "search_unavailable", Message: err.Error(), Retryable: true}
-	}
-	if !containsWarning(result.Warnings, "A disponibilidade dos episódios não foi validada no Android.") {
-		result.Warnings = append(result.Warnings, "A disponibilidade dos episódios não foi validada no Android.")
+		return nil, retryable("search_unavailable", readableError(err))
 	}
 	return result, nil
 }
@@ -498,12 +514,7 @@ func (e *Engine) catalogDetails(ctx context.Context, raw json.RawMessage) (any, 
 		strings.TrimSpace(args.Anime.Title) == "" || len([]rune(args.Anime.Title)) > 300 {
 		return nil, bridgeFailure("invalid_arguments", "anime com id, fonte e título válidos é obrigatório")
 	}
-	e.mu.Lock()
 	catalog := e.catalog
-	e.mu.Unlock()
-	if catalog == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo mobile não inicializado")
-	}
 	if args.Anime.Provider != "anilist" && args.Anime.Provider != "legacy" {
 		if _, err := catalog.Provider(args.Anime.Provider); err != nil {
 			return nil, bridgeFailure("invalid_arguments", "fonte do anime não permitida")
@@ -517,26 +528,23 @@ func (e *Engine) catalogDetails(ctx context.Context, raw json.RawMessage) (any, 
 			return nil, bridgeFailure("cancelled", "consulta de detalhes cancelada")
 		}
 		if errors.Is(detailsCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, &bridge.BridgeError{Code: "details_timeout", Message: "os detalhes excederam o limite de tempo", Retryable: true}
+			return nil, retryable("details_timeout", "os detalhes excederam o limite de tempo")
 		}
-		return nil, &bridge.BridgeError{Code: "details_unavailable", Message: err.Error(), Retryable: true}
+		return nil, retryable("details_unavailable", readableError(err))
+	}
+	if result.Anime.Provider == "anilist" || args.Anime.Provider == "anilist" {
+		translateCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+		result.Anime.Description = e.metadata.Translate(translateCtx, result.Anime.Description)
+		stop()
 	}
 	return result, nil
 }
 
 func (e *Engine) libraryGet(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "leitura da Minha Lista cancelada")
-	}
-	e.mu.Lock()
 	db := e.store
-	e.mu.Unlock()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
 	items, err := store.DecodeList[domain.Anime](db, "watchlist")
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "library_unavailable", Message: "não foi possível ler a Minha Lista", Retryable: true}
+		return nil, retryable("library_unavailable", "não foi possível ler a Minha Lista")
 	}
 	if items == nil {
 		items = []domain.Anime{}
@@ -554,15 +562,7 @@ func (e *Engine) libraryFavorite(ctx context.Context, raw json.RawMessage) (any,
 		strings.TrimSpace(args.Anime.Title) == "" {
 		return nil, bridgeFailure("invalid_arguments", "anime e estado de favorito são obrigatórios")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "alteração da Minha Lista cancelada")
-	}
-	e.mu.Lock()
 	db, catalog := e.store, e.catalog
-	e.mu.Unlock()
-	if db == nil || catalog == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo mobile não inicializado")
-	}
 	if args.Anime.Provider != "anilist" && args.Anime.Provider != "legacy" {
 		if _, err := catalog.Provider(args.Anime.Provider); err != nil {
 			return nil, bridgeFailure("invalid_arguments", "fonte do anime não permitida")
@@ -572,27 +572,39 @@ func (e *Engine) libraryFavorite(ctx context.Context, raw json.RawMessage) (any,
 		anime := *args.Anime
 		anime.Availability = nil
 		if err := db.Put("watchlist", anime.Key(), anime); err != nil {
-			return nil, &bridge.BridgeError{Code: "library_write_failed", Message: "não foi possível salvar o favorito", Retryable: true}
+			return nil, retryable("library_write_failed", "não foi possível salvar o favorito")
 		}
 	} else if err := db.Delete("watchlist", args.Anime.Key()); err != nil {
-		return nil, &bridge.BridgeError{Code: "library_write_failed", Message: "não foi possível remover o favorito", Retryable: true}
+		return nil, retryable("library_write_failed", "não foi possível remover o favorito")
 	}
 	return e.libraryGet(ctx, nil)
 }
 
+// libraryImport adds what the connected account has as watching or planning.
+func (e *Engine) libraryImport(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
+	var args struct {
+		Provider string `json:"provider"`
+	}
+	if json.Unmarshal(raw, &args) != nil || (args.Provider != "anilist" && args.Provider != "mal") {
+		return nil, bridgeFailure("invalid_arguments", "essa conta não tem lista para importar")
+	}
+	importCtx, cancel := context.WithTimeout(ctx, tracking.ListImportTimeout)
+	defer cancel()
+	result, err := e.tracker.ImportList(importCtx, args.Provider)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, cancelledError()
+		}
+		return nil, retryable("library_import_failed", readableError(err))
+	}
+	return result, nil
+}
+
 func (e *Engine) historyGet(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "leitura do histórico cancelada")
-	}
-	e.mu.Lock()
 	db := e.store
-	e.mu.Unlock()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
 	items, err := store.DecodeList[domain.History](db, "history")
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "history_unavailable", Message: "não foi possível ler o histórico", Retryable: true}
+		return nil, retryable("history_unavailable", "não foi possível ler o histórico")
 	}
 	if items == nil {
 		items = []domain.History{}
@@ -631,57 +643,32 @@ func (e *Engine) historyRemove(ctx context.Context, raw json.RawMessage) (any, *
 	if err := json.Unmarshal(raw, &args); err != nil || strings.TrimSpace(args.Key) == "" || len([]rune(args.Key)) > 256 {
 		return nil, bridgeFailure("invalid_arguments", "chave do histórico inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "remoção do histórico cancelada")
-	}
-	e.mu.Lock()
 	db := e.store
-	e.mu.Unlock()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
 	if err := db.Delete("history", args.Key); err != nil {
-		return nil, &bridge.BridgeError{Code: "history_write_failed", Message: "não foi possível remover o item do histórico", Retryable: true}
+		return nil, retryable("history_write_failed", "não foi possível remover o item do histórico")
 	}
 	_ = db.Delete("history_meta", args.Key)
 	return e.historyGet(ctx, nil)
 }
 
-func containsWarning(warnings []string, expected string) bool {
-	for _, warning := range warnings {
-		if warning == expected {
-			return true
-		}
-	}
-	return false
+func retryable(code, message string) *bridge.BridgeError {
+	return &bridge.BridgeError{Code: code, Message: message, Retryable: true}
+}
+
+func cancelledError() *bridge.BridgeError {
+	return bridgeFailure("cancelled", "operação cancelada")
 }
 
 func bridgeFailure(code, message string) *bridge.BridgeError {
 	return &bridge.BridgeError{Code: code, Message: message}
 }
 
-func (e *Engine) health(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, &bridge.BridgeError{Code: "cancelled", Message: "operação cancelada"}
-	}
-	result := map[string]any{
-		"ready":           true,
-		"goVersion":       runtime.Version(),
-		"contractVersion": bridge.ContractVersion,
-	}
-	e.emitEvent("system.health.checked", map[string]bool{"ready": true})
-	return result, nil
-}
-
 func (e *Engine) cancelOperation(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, &bridge.BridgeError{Code: "cancelled", Message: "operação cancelada"}
-	}
 	var args struct {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil || args.ID == "" {
-		return nil, &bridge.BridgeError{Code: "invalid_arguments", Message: "identificador da operação é obrigatório"}
+		return nil, bridgeFailure("invalid_arguments", "identificador da operação é obrigatório")
 	}
 	e.mu.Lock()
 	cancel := e.operations[args.ID]

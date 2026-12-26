@@ -76,10 +76,10 @@ func TestLiveProbe(t *testing.T) {
 			chs, e := ms.Chapters(ctx, md.Popular[0].ID)
 			t.Logf("manga %q chapters=%d err=%v", md.Popular[0].Title, len(chs), e)
 			if len(chs) > 0 {
-				pages, e := ms.Pages(ctx, chs[0].ID)
-				t.Logf("manga pages=%d err=%v first=%v", len(pages), e, firstN(pages, 1))
+				pages, e := ms.PageSources(ctx, chs[0].ID)
+				t.Logf("manga pages=%d err=%v first=%v", len(pages), e, pages)
 				if len(pages) > 0 {
-					req, _ := http.NewRequestWithContext(ctx, "GET", pages[0], nil)
+					req, _ := http.NewRequestWithContext(ctx, "GET", pages[0].URL, nil)
 					req.Header.Set("User-Agent", "AnimeCaos (+https://github.com/henriqqw/AnimeCaos)")
 					r, e := http.DefaultClient.Do(req)
 					if e == nil {
@@ -103,13 +103,6 @@ func firstEp(e []domain.Episode) domain.Episode {
 	}
 	return domain.Episode{}
 }
-func firstN(s []string, n int) []string {
-	if len(s) < n {
-		return s
-	}
-	return s[:n]
-}
-
 func probe(t *testing.T, ctx context.Context, s domain.Stream, label string) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.URL, nil)
 	if err != nil {

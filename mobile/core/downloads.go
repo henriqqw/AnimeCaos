@@ -21,7 +21,6 @@ const (
 	downloadStatusFailed      = "failed"
 
 	maxDownloadEpisodes     = 500
-	maxDownloadInFlight     = 2
 	maxDownloadErrorMessage = 320
 )
 
@@ -59,6 +58,8 @@ type downloadUpdateArgs struct {
 
 type downloadClaimResult struct {
 	Item *downloadItem `json:"item"`
+	// Parallel is how many episodes the host may download at the same time.
+	Parallel int `json:"parallel"`
 }
 
 type downloadPlanResult struct {
@@ -138,12 +139,6 @@ func sortDownloadItems(items []downloadItem) {
 	})
 }
 
-func (e *Engine) downloadStore() *store.Store {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.store
-}
-
 func loadDownloadItems(db *store.Store) ([]downloadItem, error) {
 	items, err := store.DecodeList[downloadItem](db, "downloads")
 	if err != nil {
@@ -164,16 +159,10 @@ func applyDownloadUpdate(item *downloadItem, update downloadUpdateArgs, now int6
 }
 
 func (e *Engine) downloadList(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "leitura dos downloads cancelada")
-	}
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
+	db := e.store
 	items, err := loadDownloadItems(db)
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível ler os downloads", Retryable: true}
+		return nil, retryable("download_unavailable", "não foi possível ler os downloads")
 	}
 	if items == nil {
 		items = []downloadItem{}
@@ -186,20 +175,14 @@ func (e *Engine) downloadEnqueue(ctx context.Context, raw json.RawMessage) (any,
 	if err := json.Unmarshal(raw, &args); err != nil || !validAnimeForPlayback(args.Anime) || len(args.Episodes) == 0 || len(args.Episodes) > maxDownloadEpisodes {
 		return nil, bridgeFailure("invalid_arguments", "anime e lista de episódios válidos são obrigatórios")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "pedido de download cancelado")
-	}
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
-	settings := e.playbackSettings()
+	db := e.store
+	settings := e.mobileSettings()
 	audio := normalizeDownloadAudio(args.Audio, settings.Audio)
 	anime := *args.Anime
 	anime.Availability = nil
 	existing, err := store.DecodeList[downloadItem](db, "downloads")
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível ler os downloads", Retryable: true}
+		return nil, retryable("download_unavailable", "não foi possível ler os downloads")
 	}
 	byKey := make(map[string]downloadItem, len(existing))
 	for _, item := range existing {
@@ -207,7 +190,7 @@ func (e *Engine) downloadEnqueue(ctx context.Context, raw json.RawMessage) (any,
 	}
 	now := time.Now().Unix()
 	seen := map[string]bool{}
-	queued := 0
+	queued := []string{}
 	needsPump := false
 	for _, episode := range args.Episodes {
 		if !validEpisodeForPlayback(&episode) {
@@ -242,10 +225,10 @@ func (e *Engine) downloadEnqueue(ctx context.Context, raw json.RawMessage) (any,
 			current.Error = ""
 			current.UpdatedAt = now
 			if err := db.Put("downloads", key, current); err != nil {
-				return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível salvar o download", Retryable: true}
+				return nil, retryable("download_write_failed", "não foi possível salvar o download")
 			}
 			byKey[key] = current
-			queued++
+			queued = append(queued, key)
 			needsPump = true
 			continue
 		}
@@ -259,17 +242,17 @@ func (e *Engine) downloadEnqueue(ctx context.Context, raw json.RawMessage) (any,
 			UpdatedAt: now,
 		}
 		if err := db.Put("downloads", key, item); err != nil {
-			return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível salvar o download", Retryable: true}
+			return nil, retryable("download_write_failed", "não foi possível salvar o download")
 		}
 		byKey[key] = item
-		queued++
+		queued = append(queued, key)
 		needsPump = true
 	}
-	if needsPump && !e.emitEvent("download.request", map[string]any{"queued": queued}) {
-		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível iniciar o download agora", Retryable: true}
+	if needsPump && !e.emitEvent("download.request", map[string]any{"keys": queued}) {
+		return nil, retryable("download_unavailable", "não foi possível iniciar o download agora")
 	}
 	if needsPump {
-		_ = e.emitEvent("download.changed", map[string]any{"queued": queued})
+		_ = e.emitEvent("download.changed", map[string]any{"queued": len(queued)})
 	}
 	items := make([]downloadItem, 0, len(byKey))
 	for _, item := range byKey {
@@ -279,52 +262,59 @@ func (e *Engine) downloadEnqueue(ctx context.Context, raw json.RawMessage) (any,
 	return items, nil
 }
 
-func (e *Engine) downloadRemove(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
+// removalKeys reads the records to remove: one key or several.
+func removalKeys(raw json.RawMessage) ([]string, *bridge.BridgeError) {
 	var args struct {
-		Key string `json:"key"`
+		Key  string   `json:"key"`
+		Keys []string `json:"keys"`
 	}
-	if err := json.Unmarshal(raw, &args); err != nil || strings.TrimSpace(args.Key) == "" || len([]rune(args.Key)) > 512 {
+	if json.Unmarshal(raw, &args) != nil || len(args.Keys) > maxDownloadEpisodes {
 		return nil, bridgeFailure("invalid_arguments", "chave do download inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "remoção do download cancelada")
+	if args.Key != "" {
+		args.Keys = append(args.Keys, args.Key)
 	}
-	args.Key = strings.TrimSpace(args.Key)
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
-	if err := db.Delete("downloads", args.Key); err != nil {
-		return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível remover o download", Retryable: true}
-	}
-	e.emitEvent("download.cancel", map[string]string{"key": args.Key})
-	_ = e.emitEvent("download.changed", map[string]any{"key": args.Key, "removed": true})
-	if items, err := loadDownloadItems(db); err == nil {
-		if items == nil {
-			items = []downloadItem{}
+	for i, key := range args.Keys {
+		args.Keys[i] = strings.TrimSpace(key)
+		if args.Keys[i] == "" || len([]rune(key)) > 512 {
+			return nil, bridgeFailure("invalid_arguments", "chave do download inválida")
 		}
-		return items, nil
 	}
-	return []downloadItem{}, nil
+	if len(args.Keys) == 0 {
+		return nil, bridgeFailure("invalid_arguments", "chave do download inválida")
+	}
+	return args.Keys, nil
+}
+
+// downloadRemove tells the host to delete the files before it forgets the
+// records: a record removed without its cancel would leave the episode taking
+// space with nothing in the interface to remove it.
+func (e *Engine) downloadRemove(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
+	keys, failure := removalKeys(raw)
+	if failure != nil {
+		return nil, failure
+	}
+	if !e.emitEvent("download.cancel", map[string][]string{"keys": keys}) {
+		return nil, retryable("download_unavailable", "não foi possível remover o download agora")
+	}
+	for _, key := range keys {
+		if err := e.store.Delete("downloads", key); err != nil {
+			return nil, retryable("download_write_failed", "não foi possível remover o download")
+		}
+	}
+	e.emitEvent("download.changed", map[string]any{"removed": true})
+	return e.downloadList(ctx, nil)
 }
 
 // downloadClaim hands the oldest queued episode to the trusted Kotlin host.
-// The host keeps at most two episodes in flight: one already downloading (or
-// queued in Media3) and one being prepared to enter the native queue before
-// the current episode finishes. That keeps the foreground DownloadService
-// alive between episodes; only one native download consumes the network at a
-// time because DownloadStore sets maxParallelDownloads(1).
+// The host downloads as many episodes at once as the settings allow and keeps
+// one more prepared, so that the foreground DownloadService stays alive between
+// episodes.
 func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "preparação do download cancelada")
-	}
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
+	db := e.store
 	items, err := loadDownloadItems(db)
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível ler os downloads", Retryable: true}
+		return nil, retryable("download_unavailable", "não foi possível ler os downloads")
 	}
 	inFlight := 0
 	for _, item := range items {
@@ -332,8 +322,9 @@ func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *br
 			inFlight++
 		}
 	}
-	if inFlight >= maxDownloadInFlight {
-		return downloadClaimResult{}, nil
+	parallel := e.mobileSettings().Concurrent
+	if inFlight > parallel {
+		return downloadClaimResult{Parallel: parallel}, nil
 	}
 	var next *downloadItem
 	for index := range items {
@@ -348,17 +339,17 @@ func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *br
 		}
 	}
 	if next == nil {
-		return downloadClaimResult{}, nil
+		return downloadClaimResult{Parallel: parallel}, nil
 	}
 	now := time.Now()
 	candidate := *next
 	candidate.Status = downloadStatusStarting
 	candidate.UpdatedAt = now.Unix()
 	if err := db.Put("downloads", candidate.Key, candidate); err != nil {
-		return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível preparar o download", Retryable: true}
+		return nil, retryable("download_write_failed", "não foi possível preparar o download")
 	}
 	_ = e.emitEvent("download.changed", map[string]any{"key": candidate.Key, "status": candidate.Status})
-	return downloadClaimResult{Item: &candidate}, nil
+	return downloadClaimResult{Item: &candidate, Parallel: parallel}, nil
 }
 
 func (e *Engine) downloadUpdate(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -366,21 +357,15 @@ func (e *Engine) downloadUpdate(ctx context.Context, raw json.RawMessage) (any, 
 	if err := json.Unmarshal(raw, &args); err != nil || strings.TrimSpace(args.Key) == "" || len([]rune(args.Key)) > 512 || !validDownloadStatus(args.Status) {
 		return nil, bridgeFailure("invalid_arguments", "atualização de download inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "atualização do download cancelada")
-	}
 	args.Key = strings.TrimSpace(args.Key)
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
+	db := e.store
 	var item downloadItem
 	if err := db.Get("downloads", args.Key, &item); err != nil {
 		return nil, bridgeFailure("download_not_found", "download não encontrado")
 	}
 	applyDownloadUpdate(&item, args, time.Now().Unix())
 	if err := db.Put("downloads", item.Key, item); err != nil {
-		return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível atualizar o download", Retryable: true}
+		return nil, retryable("download_write_failed", "não foi possível atualizar o download")
 	}
 	_ = e.emitEvent("download.changed", map[string]any{"key": item.Key, "status": item.Status, "progress": item.Progress})
 	return item, nil
@@ -396,16 +381,10 @@ func (e *Engine) downloadSync(ctx context.Context, raw json.RawMessage) (any, *b
 	if err := json.Unmarshal(raw, &args); err != nil || len(args.Items) > 1000 {
 		return nil, bridgeFailure("invalid_arguments", "sincronização de downloads inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "sincronização dos downloads cancelada")
-	}
-	db := e.downloadStore()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
+	db := e.store
 	items, err := loadDownloadItems(db)
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível ler os downloads", Retryable: true}
+		return nil, retryable("download_unavailable", "não foi possível ler os downloads")
 	}
 	native := make(map[string]downloadUpdateArgs, len(args.Items))
 	for _, update := range args.Items {
@@ -442,7 +421,7 @@ func (e *Engine) downloadSync(ctx context.Context, raw json.RawMessage) (any, *b
 			continue
 		}
 		if err := db.Put("downloads", item.Key, *item); err != nil {
-			return nil, &bridge.BridgeError{Code: "download_write_failed", Message: "não foi possível sincronizar os downloads", Retryable: true}
+			return nil, retryable("download_write_failed", "não foi possível sincronizar os downloads")
 		}
 		changed = true
 	}
@@ -460,16 +439,8 @@ func (e *Engine) downloadPlan(ctx context.Context, raw json.RawMessage) (any, *b
 	if err := json.Unmarshal(raw, &args); err != nil || !validAnimeForPlayback(args.Anime) || !validEpisodeForPlayback(args.Episode) {
 		return nil, bridgeFailure("invalid_arguments", "anime e episódio válidos são obrigatórios")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "preparação do download cancelada")
-	}
-	e.mu.Lock()
 	catalog := e.catalog
-	e.mu.Unlock()
-	if catalog == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo mobile não inicializado")
-	}
-	settings := e.playbackSettings()
+	settings := e.mobileSettings()
 	chosenAudio := normalizeDownloadAudio(args.Audio, settings.Audio)
 	anime := *args.Anime
 	anime.Availability = nil
@@ -485,10 +456,7 @@ func (e *Engine) downloadPlan(ctx context.Context, raw json.RawMessage) (any, *b
 }
 
 func (e *Engine) completedDownloadForEpisode(episode domain.Episode) (downloadItem, bool) {
-	db := e.downloadStore()
-	if db == nil {
-		return downloadItem{}, false
-	}
+	db := e.store
 	var item downloadItem
 	if err := db.Get("downloads", downloadKeyForEpisode(episode), &item); err != nil {
 		return downloadItem{}, false
@@ -499,31 +467,23 @@ func (e *Engine) completedDownloadForEpisode(episode domain.Episode) (downloadIt
 	return item, true
 }
 
-func (e *Engine) findNextDownloadedEpisode(anime domain.Anime, current domain.Episode, audio string) *domain.Episode {
-	db := e.downloadStore()
-	if db == nil {
-		return nil
-	}
-	items, err := loadDownloadItems(db)
+// adjacentDownloads finds the downloaded episodes around current, so that a
+// season plays without a connection.
+func (e *Engine) adjacentDownloads(anime domain.Anime, current domain.Episode, audio string) (previous, next *domain.Episode) {
+	items, err := loadDownloadItems(e.store)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	animeKey := anime.Key()
-	completed := make([]downloadItem, 0, len(items))
+	var episodes []domain.Episode
+	index := -1
 	for _, item := range items {
-		if item.Status == downloadStatusCompleted && item.Anime.Key() == animeKey && (item.Audio == "" || item.Audio == audio) {
-			completed = append(completed, item)
+		if item.Status != downloadStatusCompleted || item.Anime.Key() != anime.Key() || (item.Audio != "" && item.Audio != audio) {
+			continue
 		}
-	}
-	currentKey := downloadKeyForEpisode(current)
-	for index, item := range completed {
-		if item.Key == currentKey {
-			if index+1 < len(completed) {
-				next := completed[index+1].Episode
-				return &next
-			}
-			return nil
+		if item.Key == downloadKeyForEpisode(current) {
+			index = len(episodes)
 		}
+		episodes = append(episodes, item.Episode)
 	}
-	return nil
+	return around(episodes, index)
 }

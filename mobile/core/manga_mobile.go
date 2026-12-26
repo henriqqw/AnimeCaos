@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/manga"
 	"github.com/henriqqw/animecaos/internal/store"
+	"github.com/henriqqw/animecaos/internal/tracking"
 	"github.com/henriqqw/animecaos/mobile/bridge"
 )
 
@@ -32,33 +34,35 @@ func newMangaPageCache() *mangaPageCache {
 	return &mangaPageCache{entries: make(map[string]mangaPageCacheEntry)}
 }
 
-func (c *mangaPageCache) sources(ctx context.Context, service *manga.Service, chapterID string) ([]manga.Page, error) {
+// maxCachedChapters bounds the page lists kept in memory. Each one holds signed
+// addresses that MangaDex gives for a short time.
+const maxCachedChapters = 48
+
+func (c *mangaPageCache) sources(ctx context.Context, service *manga.Service, chapterID string, refresh bool) ([]manga.Page, error) {
 	now := time.Now()
 	c.mu.Lock()
-	if entry, ok := c.entries[chapterID]; ok && now.Before(entry.expires) {
-		c.mu.Unlock()
+	entry, ok := c.entries[chapterID]
+	c.mu.Unlock()
+	if ok && !refresh && now.Before(entry.expires) {
 		return entry.pages, nil
 	}
-	c.mu.Unlock()
 	pages, err := service.PageSources(ctx, chapterID)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
-	c.entries[chapterID] = mangaPageCacheEntry{pages: pages, expires: now.Add(5 * time.Minute)}
-	if len(c.entries) > 48 {
+	defer c.mu.Unlock()
+	if len(c.entries) >= maxCachedChapters {
+		oldest := ""
 		for key, entry := range c.entries {
-			if now.After(entry.expires) {
-				delete(c.entries, key)
+			if oldest == "" || entry.expires.Before(c.entries[oldest].expires) {
+				oldest = key
 			}
 		}
+		delete(c.entries, oldest)
 	}
-	c.mu.Unlock()
+	c.entries[chapterID] = mangaPageCacheEntry{pages: pages, expires: now.Add(5 * time.Minute)}
 	return pages, nil
-}
-
-type mangaIDArgs struct {
-	MangaID string `json:"mangaId"`
 }
 
 type mangaSearchArgs struct {
@@ -73,6 +77,8 @@ type mangaChaptersArgs struct {
 type mangaPageArgs struct {
 	ChapterID string `json:"chapterId"`
 	Index     int    `json:"index"`
+	// Refresh asks MangaDex for new addresses after the ones in use failed.
+	Refresh bool `json:"refresh"`
 }
 
 type mangaPageRef struct {
@@ -80,9 +86,13 @@ type mangaPageRef struct {
 	URL   string `json:"url"`
 }
 
+// mangaPageSource says where the host reads a page: from a downloaded chapter
+// (File and Entry) or from the addresses to try in order.
 type mangaPageSource struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
+	File    string            `json:"file,omitempty"`
+	Entry   string            `json:"entry,omitempty"`
+	URLs    []string          `json:"urls,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 type mangaProgressArgs struct {
@@ -96,60 +106,59 @@ func validMangaID(value string) bool {
 	return value != "" && len(value) <= 160 && !strings.ContainsAny(value, "\r\n\x00")
 }
 
-func (e *Engine) mangaService() *manga.Service {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.mangas
-}
-
 func (e *Engine) mangaDiscover(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "carregamento do catálogo de mangás cancelado")
-	}
-	service := e.mangaService()
-	if service == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo de mangás não inicializado")
-	}
-	e.mu.Lock()
-	db := e.store
-	e.mu.Unlock()
-	const cacheKey = "mobile:manga:discover"
-	if db != nil {
-		var cached domain.MangaDiscovery
-		if ok, stale := db.CacheGet(cacheKey, &cached); ok && !stale {
-			return cached, nil
-		}
-	}
 	// Discover builds three catalog shelves plus genre tags in parallel. It can
 	// legitimately take longer than a single page request on a mobile network.
-	requestCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	result, err := service.Discover(requestCtx)
+	result, err := cachedManga(e, ctx, "mobile:manga:discover", 45*time.Second, 6*time.Hour, func(ctx context.Context) (domain.MangaDiscovery, time.Duration, error) {
+		found, err := e.mangas.Discover(ctx)
+		if found.Warning != "" {
+			// A shelf is missing: ask again soon.
+			return found, time.Minute, err
+		}
+		return found, 15 * time.Minute, err
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "carregamento do catálogo de mangás cancelado")
 		}
-		return nil, &bridge.BridgeError{Code: "manga_unavailable", Message: "não foi possível carregar o catálogo de mangás agora. Verifique sua conexão e tente novamente.", Retryable: true}
+		return nil, retryable("manga_unavailable", "não foi possível carregar o catálogo de mangás agora. Verifique sua conexão e tente novamente.")
 	}
-	if result.Popular == nil {
-		result.Popular = []domain.Manga{}
-	}
-	if result.RecentlyUpdated == nil {
-		result.RecentlyUpdated = []domain.Manga{}
-	}
-	if result.Publishing == nil {
-		result.Publishing = []domain.Manga{}
-	}
-	if result.Featured == nil {
-		result.Featured = []domain.Manga{}
-	}
-	if result.Categories == nil {
-		result.Categories = []domain.MangaCategory{}
-	}
-	if db != nil {
-		_ = db.CachePut(cacheKey, result, 15*time.Minute, 6*time.Hour)
-	}
+	result.Popular = orEmpty(result.Popular)
+	result.RecentlyUpdated = orEmpty(result.RecentlyUpdated)
+	result.Publishing = orEmpty(result.Publishing)
+	result.Featured = orEmpty(result.Featured)
+	result.Categories = orEmpty(result.Categories)
 	return result, nil
+}
+
+// orEmpty makes an empty list reach the interface as [] and not as null.
+func orEmpty[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
+// cachedManga answers from the cache while it is fresh, and with the last
+// answer when MangaDex does not respond. fetch says how long its answer is
+// fresh.
+func cachedManga[T any](e *Engine, ctx context.Context, key string, timeout, keep time.Duration, fetch func(context.Context) (T, time.Duration, error)) (T, error) {
+	var cached T
+	found, stale := e.store.CacheGet(key, &cached)
+	if found && !stale {
+		return cached, nil
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	value, fresh, err := fetch(requestCtx)
+	if err != nil {
+		if found && ctx.Err() == nil {
+			return cached, nil
+		}
+		return value, err
+	}
+	_ = e.store.CachePut(key, value, fresh, max(fresh, keep))
+	return value, nil
 }
 
 func (e *Engine) mangaSearch(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -161,13 +170,7 @@ func (e *Engine) mangaSearch(ctx context.Context, raw json.RawMessage) (any, *br
 	if len([]rune(args.Query)) < 1 || len([]rune(args.Query)) > 160 {
 		return nil, bridgeFailure("invalid_arguments", "digite um título de mangá válido")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "busca de mangás cancelada")
-	}
-	service := e.mangaService()
-	if service == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo de mangás não inicializado")
-	}
+	service := e.mangas
 	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	items, err := service.Search(requestCtx, args.Query)
@@ -175,12 +178,9 @@ func (e *Engine) mangaSearch(ctx context.Context, raw json.RawMessage) (any, *br
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "busca de mangás cancelada")
 		}
-		return nil, &bridge.BridgeError{Code: "manga_search_unavailable", Message: "não foi possível pesquisar mangás agora. Tente novamente.", Retryable: true}
+		return nil, retryable("manga_search_unavailable", "não foi possível pesquisar mangás agora. Tente novamente.")
 	}
-	if items == nil {
-		items = []domain.Manga{}
-	}
-	return items, nil
+	return orEmpty(items), nil
 }
 
 func (e *Engine) mangaCategory(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -190,13 +190,7 @@ func (e *Engine) mangaCategory(ctx context.Context, raw json.RawMessage) (any, *
 	if err := json.Unmarshal(raw, &args); err != nil || !validMangaID(args.CategoryID) {
 		return nil, bridgeFailure("invalid_arguments", "categoria de mangá inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "carregamento da categoria cancelado")
-	}
-	service := e.mangaService()
-	if service == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo de mangás não inicializado")
-	}
+	service := e.mangas
 	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	items, err := service.ByCategory(requestCtx, args.CategoryID)
@@ -204,12 +198,9 @@ func (e *Engine) mangaCategory(ctx context.Context, raw json.RawMessage) (any, *
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "carregamento da categoria cancelado")
 		}
-		return nil, &bridge.BridgeError{Code: "manga_category_unavailable", Message: "não foi possível carregar esta categoria agora. Tente novamente.", Retryable: true}
+		return nil, retryable("manga_category_unavailable", "não foi possível carregar esta categoria agora. Tente novamente.")
 	}
-	if items == nil {
-		items = []domain.Manga{}
-	}
-	return items, nil
+	return orEmpty(items), nil
 }
 
 func (e *Engine) mangaChapters(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -218,44 +209,33 @@ func (e *Engine) mangaChapters(ctx context.Context, raw json.RawMessage) (any, *
 		return nil, bridgeFailure("invalid_arguments", "mangá inválido")
 	}
 	language := strings.ToLower(strings.TrimSpace(args.Language))
-	if language != "" && language != "pt-br" && language != "pt" && language != "en" && language != "es-la" && language != "es" {
+	if language != "" && !chapterLanguage.MatchString(language) {
 		return nil, bridgeFailure("invalid_arguments", "idioma de capítulos inválido")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "carregamento de capítulos cancelado")
-	}
-	service := e.mangaService()
-	if service == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo de mangás não inicializado")
-	}
-	e.mu.Lock()
-	db := e.store
-	e.mu.Unlock()
-	cacheKey := "mobile:manga:chapters:" + args.MangaID + ":" + language
-	if db != nil {
-		var cached []domain.Chapter
-		if ok, stale := db.CacheGet(cacheKey, &cached); ok && !stale {
-			return cached, nil
+	items, err := cachedManga(e, ctx, "mobile:manga:chapters:"+args.MangaID+":"+language, 40*time.Second, 7*24*time.Hour, func(ctx context.Context) ([]domain.Chapter, time.Duration, error) {
+		if language == "" {
+			found, err := e.mangas.Chapters(ctx, args.MangaID)
+			return found, 10 * time.Minute, err
 		}
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
-	defer cancel()
-	var items []domain.Chapter
-	var err error
-	if language == "" {
-		items, err = service.Chapters(requestCtx, args.MangaID)
-	} else {
-		items, err = service.ChaptersLanguage(requestCtx, args.MangaID, language)
-	}
+		found, err := e.mangas.ChaptersLanguage(ctx, args.MangaID, language)
+		return found, 10 * time.Minute, err
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "carregamento de capítulos cancelado")
 		}
-		return nil, &bridge.BridgeError{Code: "manga_chapters_unavailable", Message: "não foi possível carregar os capítulos agora. Tente novamente.", Retryable: true}
+		return nil, retryable("manga_chapters_unavailable", "não foi possível carregar os capítulos agora. Tente novamente.")
 	}
-	if items == nil {
-		items = []domain.Chapter{}
-	}
+	sortChapters(items)
+	return orEmpty(items), nil
+}
+
+// chapterLanguage is the shape of the language codes MangaDex uses, such as
+// pt-br, en and zh-hk.
+var chapterLanguage = regexp.MustCompile(`^[a-z]{2,3}(-[a-z]{2,4})?$`)
+
+// sortChapters orders by number; chapters without one go to the end.
+func sortChapters(items []domain.Chapter) {
 	sort.SliceStable(items, func(i, j int) bool {
 		left, leftErr := strconv.ParseFloat(items[i].Number, 64)
 		right, rightErr := strconv.ParseFloat(items[j].Number, 64)
@@ -267,10 +247,6 @@ func (e *Engine) mangaChapters(ctx context.Context, raw json.RawMessage) (any, *
 		}
 		return items[i].Number < items[j].Number
 	})
-	if db != nil {
-		_ = db.CachePut(cacheKey, items, 10*time.Minute, 2*time.Hour)
-	}
-	return items, nil
 }
 
 func (e *Engine) mangaPagesList(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -280,28 +256,25 @@ func (e *Engine) mangaPagesList(ctx context.Context, raw json.RawMessage) (any, 
 	if err := json.Unmarshal(raw, &args); err != nil || !validMangaID(args.ChapterID) {
 		return nil, bridgeFailure("invalid_arguments", "capítulo inválido")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "carregamento de páginas cancelado")
-	}
-	service := e.mangaService()
-	if service == nil || e.mangaPages == nil {
-		return nil, bridgeFailure("engine_unavailable", "leitor de mangás não inicializado")
-	}
-	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	pages, err := e.mangaPages.sources(requestCtx, service, strings.TrimSpace(args.ChapterID))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, bridgeFailure("cancelled", "carregamento de páginas cancelado")
+	chapterID := strings.TrimSpace(args.ChapterID)
+	count := 0
+	if _, pages, ok := e.offlineChapter(chapterID); ok {
+		count = len(pages)
+	} else {
+		requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		pages, err := e.mangaPages.sources(requestCtx, e.mangas, chapterID, false)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, bridgeFailure("cancelled", "carregamento de páginas cancelado")
+			}
+			return nil, retryable("manga_pages_unavailable", "não foi possível carregar as páginas deste capítulo. Tente novamente.")
 		}
-		return nil, &bridge.BridgeError{Code: "manga_pages_unavailable", Message: "não foi possível carregar as páginas deste capítulo. Tente novamente.", Retryable: true}
+		count = len(pages)
 	}
-	refs := make([]mangaPageRef, 0, len(pages))
-	for index := range pages {
-		refs = append(refs, mangaPageRef{
-			Index: index,
-			URL:   mangaAssetOrigin + "/manga/" + url.PathEscape(strings.TrimSpace(args.ChapterID)) + "/" + strconv.Itoa(index),
-		})
+	refs := make([]mangaPageRef, count)
+	for index := range refs {
+		refs[index] = mangaPageRef{Index: index, URL: mangaAssetOrigin + "/manga/" + url.PathEscape(chapterID) + "/" + strconv.Itoa(index)}
 	}
 	return refs, nil
 }
@@ -314,38 +287,24 @@ func (e *Engine) mangaPageSource(ctx context.Context, raw json.RawMessage) (any,
 	if err := json.Unmarshal(raw, &args); err != nil || !validMangaID(args.ChapterID) || args.Index < 0 || args.Index > 10000 {
 		return nil, bridgeFailure("invalid_arguments", "página de mangá inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "carregamento da página cancelado")
-	}
-	service := e.mangaService()
-	if service == nil || e.mangaPages == nil {
-		return nil, bridgeFailure("engine_unavailable", "leitor de mangás não inicializado")
+	chapterID := strings.TrimSpace(args.ChapterID)
+	if path, entries, ok := e.offlineChapter(chapterID); ok {
+		if args.Index >= len(entries) {
+			return nil, bridgeFailure("invalid_arguments", "página não existe neste capítulo")
+		}
+		return mangaPageSource{File: path, Entry: entries[args.Index]}, nil
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	pages, err := e.mangaPages.sources(requestCtx, service, strings.TrimSpace(args.ChapterID))
+	pages, err := e.mangaPages.sources(requestCtx, e.mangas, chapterID, args.Refresh)
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "manga_pages_unavailable", Message: "não foi possível carregar esta página agora", Retryable: true}
+		return nil, retryable("manga_pages_unavailable", "não foi possível carregar esta página agora")
 	}
 	if args.Index >= len(pages) {
 		return nil, bridgeFailure("invalid_arguments", "página não existe neste capítulo")
 	}
 	page := pages[args.Index]
-	target := strings.TrimSpace(page.URL)
-	if target == "" && len(page.Alternatives) > 0 {
-		target = strings.TrimSpace(page.Alternatives[0])
-	}
-	if target == "" {
-		return nil, &bridge.BridgeError{Code: "manga_pages_unavailable", Message: "página sem endereço disponível", Retryable: true}
-	}
-	headers := map[string]string{}
-	for name, value := range page.Headers {
-		headers[name] = value
-	}
-	if headers["User-Agent"] == "" {
-		headers["User-Agent"] = "AnimeCaos (+https://github.com/henriqqw/AnimeCaos)"
-	}
-	return mangaPageSource{URL: target, Headers: headers}, nil
+	return mangaPageSource{URLs: append([]string{page.URL}, page.Alternatives...), Headers: page.Headers}, nil
 }
 
 func (e *Engine) mangaProgressGet(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
@@ -357,18 +316,10 @@ func (e *Engine) mangaProgressGet(ctx context.Context, _ json.RawMessage) (any, 
 }
 
 func (e *Engine) mangaProgressList(ctx context.Context) ([]domain.MangaProgress, *bridge.BridgeError) {
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "leitura do progresso de mangá cancelada")
-	}
-	e.mu.Lock()
 	db := e.store
-	e.mu.Unlock()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
 	items, err := store.DecodeList[domain.MangaProgress](db, "manga_history")
 	if err != nil {
-		return nil, &bridge.BridgeError{Code: "manga_progress_unavailable", Message: "não foi possível ler o progresso de leitura", Retryable: true}
+		return nil, retryable("manga_progress_unavailable", "não foi possível ler o progresso de leitura")
 	}
 	if items == nil {
 		items = []domain.MangaProgress{}
@@ -386,22 +337,43 @@ func (e *Engine) mangaProgressSave(ctx context.Context, raw json.RawMessage) (an
 	if args.Page < 0 || args.Page > 10000 {
 		return nil, bridgeFailure("invalid_arguments", "página de leitura inválida")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "gravação do progresso cancelada")
-	}
-	e.mu.Lock()
 	db := e.store
-	e.mu.Unlock()
-	if db == nil {
-		return nil, bridgeFailure("engine_unavailable", "banco mobile não inicializado")
-	}
 	item := domain.MangaProgress{Manga: *args.Manga, Chapter: *args.Chapter, Page: args.Page, Updated: time.Now().Unix()}
 	if err := db.Put("manga_history", args.Manga.ID, item); err != nil {
-		return nil, &bridge.BridgeError{Code: "manga_progress_write_failed", Message: "não foi possível salvar o progresso de leitura", Retryable: true}
+		return nil, retryable("manga_progress_write_failed", "não foi possível salvar o progresso de leitura")
 	}
+	e.recordRead(item)
 	items, failure := e.mangaProgressList(ctx)
 	if failure != nil {
 		return nil, failure
 	}
 	return items, nil
+}
+
+// recordRead puts a chapter read to its last page in the activity log and, the
+// first time on that day, moves the manga in the connected accounts.
+func (e *Engine) recordRead(progress domain.MangaProgress) {
+	entry, ok := tracking.ReadEntry(progress)
+	if !ok {
+		return
+	}
+	if added, err := tracking.RecordActivity(e.store, entry, time.Now()); err != nil || !added {
+		return
+	}
+	e.background("sync.failed", func(ctx context.Context) error {
+		return e.tracker.Read(ctx, progress)
+	})
+}
+
+func (e *Engine) mangaProgressRemove(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
+	var args struct {
+		MangaID string `json:"mangaId"`
+	}
+	if json.Unmarshal(raw, &args) != nil || !validMangaID(args.MangaID) {
+		return nil, bridgeFailure("invalid_arguments", "mangá inválido")
+	}
+	if err := e.store.Delete("manga_history", args.MangaID); err != nil {
+		return nil, retryable("manga_progress_write_failed", "não foi possível remover a leitura")
+	}
+	return e.mangaProgressGet(ctx, nil)
 }

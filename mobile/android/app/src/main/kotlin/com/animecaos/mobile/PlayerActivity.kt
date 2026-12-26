@@ -1,183 +1,172 @@
 package com.animecaos.mobile
 
 import android.app.Activity
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+import android.app.AlertDialog
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
+import android.util.Rational
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.offline.Download
-import androidx.media3.exoplayer.offline.DownloadHelper
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import java.io.IOException
-import java.util.Locale
-import kotlin.math.abs
-import org.json.JSONArray
+import androidx.media3.session.MediaSession
+import java.lang.ref.WeakReference
 import org.json.JSONObject
 
-// Native ExoPlayer/Media3 player. The WebView never receives stream URLs: Go
-// emits player.open to the trusted host loop and this activity resolves and
-// plays the sources, persists progress through history.save, and can request
-// the next episode plan using the same Go resolver as the catalog.
+// Native Media3 player. The WebView never receives stream URLs: Go emits
+// player.open to the trusted host loop, and this activity plays the sources,
+// saves progress through history.save and asks Go for the plan of the next or
+// previous episode.
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlayerActivity : Activity(), Player.Listener {
-    private enum class ErrorMode { NONE, RETRY_CURRENT, RETRY_NEXT }
+class PlayerActivity : Activity(), Player.Listener, PlayerScreen.Actions {
+    /** What "Tentar novamente" should load. */
+    private data class PlanRequest(val episode: JSONObject, val audio: String, val startMs: Long?)
 
-    private data class PlaybackSource(
-        val url: String,
-        val kind: String,
-        val headers: Map<String, String>,
-        val audio: String,
-        val source: String,
-    )
-
-    private data class PlaybackPlan(
-        val session: String,
-        val animeJson: String,
-        val episodeJson: String,
-        val nextEpisodeJson: String?,
-        val audio: String,
-        val autoplay: Boolean,
-        val startPosition: Double,
-        val offline: Boolean,
-        val downloadKey: String?,
-        val sources: List<PlaybackSource>,
-    )
-
+    private val app get() = application as AnimeCaosApplication
     private val handler = Handler(Looper.getMainLooper())
+    private val progress = ProgressLog()
     private lateinit var player: ExoPlayer
-    private lateinit var playerView: PlayerView
-    private lateinit var titleText: TextView
-    private lateinit var subtitleText: TextView
-    private lateinit var loadingOverlay: View
-    private lateinit var loadingText: TextView
-    private lateinit var errorOverlay: View
-    private lateinit var errorTitle: TextView
-    private lateinit var errorMessage: TextView
-
-    private var currentPlan: PlaybackPlan? = null
+    private lateinit var screen: PlayerScreen
+    private lateinit var session: MediaSession
+    private var plan: PlaybackPlan? = null
     private var sourceIndex = 0
-    private var episodeEnded = false
-    private var errorMode = ErrorMode.NONE
     private var lastPositionMs = 0L
-    private var lastSavedSession: String? = null
-    private var lastSavedPositionSec = -1.0
-    private var lastSavedCompleted = false
-    private var foreground = true
+    private var ended = false
+    // Whether this plan already played: a failure after that usually means that
+    // its signed addresses expired, and a new plan solves it.
+    private var played = false
+    private var retry: PlanRequest? = null
+    // Drops the answer of a request that another one replaced.
+    private var requestNumber = 0
+    private var skips: List<SkipRange> = emptyList()
+    private var skipsRequested = false
+    private var currentSkip: SkipRange? = null
+    private var released = false
+    private var resumed = false
+    private var started = false
 
-    private val progressSaver = object : Runnable {
+    private val ticker = object : Runnable {
+        private var ticks = 0
+
         override fun run() {
-            if (isFinishing || isDestroyed) return
-            if (!episodeEnded && currentPlan != null && player.playbackState != Player.STATE_IDLE) {
-                saveProgress(completed = false)
-            }
-            handler.postDelayed(this, PROGRESS_INTERVAL_MS)
+            updateSkip()
+            if (++ticks % TICKS_PER_SAVE == 0) saveProgress()
+            handler.postDelayed(this, TICK_MS)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureWindow()
-        buildViews()
-        val app = application as AnimeCaosApplication
-        val encoded = app.activePlayerPlan
+        val first = PlaybackPlan.parse(app.activePlayerPlan)
         app.activePlayerPlan = null
-        val plan = encoded?.let { raw -> runCatching { parsePlan(JSONObject(raw)) }.getOrNull() }
-        if (plan == null || !isPlayable(plan)) {
+        if (first == null || !first.playable) {
             finish()
             return
         }
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
+        closeCurrent()
+        current = WeakReference(this)
+        configureWindow()
+        screen = PlayerScreen(this, this)
+        screen.allowPictureInPicture(canFloat)
+        setContentView(screen)
         player = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
             .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(PlayerScreen.SEEK_SECONDS * 1000L)
+            .setSeekForwardIncrementMs(PlayerScreen.SEEK_SECONDS * 1000L)
             .build()
         player.addListener(this)
-        playerView.player = player
-        startPlan(plan, (plan.startPosition * 1000).toLong().coerceAtLeast(0L), announceResume = plan.startPosition > 3.0)
+        val controls = EpisodeControls(player)
+        screen.video.player = controls
+        // Gives the headset and the floating window their play and episode buttons.
+        session = MediaSession.Builder(this, controls).build()
+        play(first, first.startPositionMs)
+        if (first.startPositionMs > 3_000) toast("Retomando de ${formatTime(first.startPositionMs)}")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
     }
 
     override fun onResume() {
         super.onResume()
-        foreground = true
-        handler.removeCallbacks(progressSaver)
-        handler.postDelayed(progressSaver, PROGRESS_INTERVAL_MS)
+        resumed = true
+        handler.removeCallbacks(ticker)
+        handler.postDelayed(ticker, TICK_MS)
     }
 
+    // The floating window keeps the activity paused and playing. In any other
+    // case nothing shows the video, and there is no background service: it stops
+    // here and waits for the user to press play again.
     override fun onPause() {
-        foreground = false
-        handler.removeCallbacks(progressSaver)
-        pausePlayback()
-        if (!episodeEnded && currentPlan != null && ::player.isInitialized) {
-            runCatching { saveProgress(completed = false) }
-        }
+        resumed = false
+        if (!isInPictureInPictureMode) suspendPlayback()
         super.onPause()
     }
 
     override fun onStop() {
-        foreground = false
-        pausePlayback()
-        if (!episodeEnded && currentPlan != null && ::player.isInitialized) {
-            runCatching { saveProgress(completed = false) }
-        }
+        started = false
+        suspendPlayback()
         super.onStop()
     }
 
-    // The player has no foreground media service or notification, so audio and
-    // video must stop as soon as the activity leaves the foreground (Home,
-    // screen lock, task switch). Returning keeps the player paused until the
-    // user resumes it manually.
-    private fun pausePlayback() {
-        if (!::player.isInitialized) return
-        runCatching {
-            if (player.playWhenReady || player.isPlaying) player.pause()
-        }
+    override fun onDestroy() {
+        releasePlayback()
+        if (current?.get() === this) current = null
+        super.onDestroy()
     }
 
-    override fun onDestroy() {
+    // Safe to call twice: another episode releases the floating player before
+    // Android destroys its activity.
+    private fun releasePlayback() {
+        if (released) return
+        suspendPlayback()
+        released = true
+        requestNumber++
         handler.removeCallbacksAndMessages(null)
-        if (!episodeEnded && currentPlan != null && ::player.isInitialized) {
-            runCatching { saveProgress(completed = false) }
-        }
-        if (::playerView.isInitialized) runCatching { playerView.player = null }
-        if (::player.isInitialized) runCatching { player.release() }
-        super.onDestroy()
+        if (::session.isInitialized) session.release()
+        if (::screen.isInitialized) screen.video.player = null
+        if (::player.isInitialized) player.release()
+    }
+
+    private fun suspendPlayback() {
+        handler.removeCallbacks(ticker)
+        if (released || !::player.isInitialized) return
+        player.pause()
+        saveProgress()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (::player.isInitialized && player.isPlaying) enterFloatingWindow()
+    }
+
+    override fun onPictureInPictureModeChanged(floating: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(floating, newConfig)
+        if (released || !::screen.isInitialized) return
+        screen.setCompact(floating)
+        // Leaving the window while stopped means that the user closed it.
+        if (!floating && !started) finish()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -185,516 +174,346 @@ class PlayerActivity : Activity(), Player.Listener {
         if (hasFocus) hideSystemBars()
     }
 
-    override fun onPlaybackStateChanged(playbackState: Int) {
-        when (playbackState) {
+    // region Media3 events
+
+    override fun onPlaybackStateChanged(state: Int) {
+        updateKeepScreenOn()
+        when (state) {
             Player.STATE_READY -> {
-                hideLoading()
-                if (errorMode == ErrorMode.RETRY_CURRENT) hideError()
+                played = true
+                requestSkips()
             }
-            Player.STATE_ENDED -> handleEnded()
+            Player.STATE_ENDED -> onEpisodeEnded()
             else -> Unit
         }
     }
 
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) {
-            hideLoading()
-            hideError()
-        }
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateKeepScreenOn()
+
+    override fun onTracksChanged(tracks: Tracks) = updateChoices()
+
+    override fun onVideoSizeChanged(size: VideoSize) {
+        if (canFloat && size.width > 0 && size.height > 0) runCatching { setPictureInPictureParams(floatingParams()) }
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        val plan = currentPlan
-        val position = runCatching { player.currentPosition }.getOrDefault(lastPositionMs).coerceAtLeast(0L)
-        if (position > 0) lastPositionMs = position
-        if (plan != null && sourceIndex + 1 < plan.sources.size) {
-            sourceIndex++
-            updateTitle(plan)
-            Toast.makeText(this, "Fonte indisponível. Tentando outra…", Toast.LENGTH_SHORT).show()
-            handler.post { playCurrentSource(lastPositionMs) }
+        val plan = plan ?: return
+        lastPositionMs = maxOf(lastPositionMs, player.currentPosition)
+        when {
+            played && !plan.offline -> {
+                played = false
+                request(PlanRequest(plan.episode, plan.audio, lastPositionMs), "Reconectando…")
+            }
+            sourceIndex + 1 < plan.sources.size -> {
+                toast("Fonte indisponível. Tentando outra…")
+                playSource(sourceIndex + 1, lastPositionMs)
+            }
+            else -> fail("Não foi possível reproduzir este episódio.", failureDetail(plan, error), PlanRequest(plan.episode, plan.audio, lastPositionMs))
+        }
+    }
+
+    // endregion
+
+    // region Playback
+
+    private fun play(next: PlaybackPlan, startMs: Long) {
+        plan = next
+        ended = false
+        played = false
+        retry = null
+        skips = emptyList()
+        skipsRequested = false
+        currentSkip = null
+        progress.reset()
+        screen.hideError()
+        screen.showLoading(null)
+        screen.showSkip(null)
+        lastPositionMs = startMs.coerceAtLeast(0)
+        playSource(0, lastPositionMs)
+    }
+
+    private fun playSource(index: Int, positionMs: Long) {
+        val plan = plan ?: return
+        sourceIndex = index
+        screen.showTitle(plan.animeTitle, plan.subtitle(index))
+        updateChoices()
+        val media = if (plan.downloadKey != null) {
+            PlayerSources.offline(DownloadStore.get(this), plan.downloadKey)
+        } else {
+            PlayerSources.online(plan.sources[index])
+        }
+        if (media == null) {
+            fail(
+                "Episódio não está disponível offline.",
+                "O arquivo baixado não foi encontrado no aparelho. Baixe o episódio novamente para assistir sem internet.",
+                PlanRequest(plan.episode, plan.audio, positionMs),
+            )
             return
         }
-        hideLoading()
-        showPlaybackFailure(error)
+        player.setMediaSource(media, positionMs)
+        player.prepare()
+        player.playWhenReady = resumed || isInPictureInPictureMode || !started
+    }
+
+    private fun onEpisodeEnded() {
+        if (ended) return
+        ended = true
+        screen.showSkip(null)
+        saveProgress(completed = true)
+        val plan = plan ?: return
+        if (plan.autoplay && plan.nextEpisode != null) {
+            openEpisode(plan.nextEpisode, "Carregando próximo episódio…")
+        } else {
+            toast("Episódio concluído")
+        }
+    }
+
+    private fun openEpisode(episode: JSONObject?, message: String) {
+        val plan = plan ?: return
+        if (episode == null) return
+        saveProgress()
+        player.pause()
+        request(PlanRequest(episode, plan.audio, startMs = null), message)
+    }
+
+    private fun request(request: PlanRequest, message: String) {
+        val anime = plan?.anime ?: return
+        val number = ++requestNumber
+        screen.hideError()
+        screen.showLoading(message)
+        val args = JSONObject()
+            .put("anime", anime)
+            .put("episode", request.episode)
+            .put("audio", request.audio)
+            .put("resume", request.startMs == null)
+        app.callEngineAsync("player.plan", args) { outcome ->
+            if (isFinishing || isDestroyed || number != requestNumber) return@callEngineAsync
+            val next = outcome.result?.let(PlaybackPlan::parse)?.takeIf { it.playable }
+            if (next == null) {
+                val detail = outcome.error?.optString("message").orEmpty()
+                    .ifBlank { "Nenhuma fonte de vídeo disponível para este episódio." }
+                fail("Não foi possível carregar o episódio.", detail, request)
+            } else {
+                play(next, request.startMs ?: next.startPositionMs)
+            }
+        }
+    }
+
+    private fun fail(title: String, detail: String, retry: PlanRequest) {
+        this.retry = retry
+        screen.showError(title, detail)
+    }
+
+    private fun failureDetail(plan: PlaybackPlan, error: PlaybackException): String {
+        if (plan.offline) {
+            return "O arquivo local está incompleto ou foi removido. Baixe o episódio novamente para assistir sem internet."
+        }
+        val status = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+        return when {
+            status != null -> "A fonte de vídeo recusou a conexão (HTTP $status)."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "A conexão com a fonte de vídeo expirou."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Não foi possível conectar à fonte de vídeo."
+            else -> "A fonte de vídeo não respondeu como esperado."
+        }
+    }
+
+    private fun saveProgress(completed: Boolean = false) {
+        val plan = plan ?: return
+        if (ended && !completed) return
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        val position = if (completed) duration else player.currentPosition.coerceAtLeast(0)
+        if (!progress.accepts(plan.session, position, duration, completed)) return
+        val args = JSONObject()
+            .put("anime", plan.anime)
+            .put("episode", plan.episode)
+            .put("position", position / 1000.0)
+            .put("duration", duration / 1000.0)
+            .put("completed", completed)
+        val app = app
+        app.callEngineAsync("history.save", args) { outcome ->
+            if (outcome.error == null) {
+                app.publishHostEvent("history.changed", JSONObject().put("episodeId", plan.episodeId).put("completed", completed))
+            }
+        }
+    }
+
+    // endregion
+
+    // region Openings and endings
+
+    private fun requestSkips() {
+        val plan = plan ?: return
+        if (skipsRequested || plan.skipMode == SkipMode.OFF || player.duration <= 0) return
+        skipsRequested = true
+        val args = JSONObject().put("anime", plan.anime).put("episode", plan.episode).put("duration", player.duration / 1000.0)
+        app.callEngineAsync("player.skips", args) { outcome ->
+            if (this.plan === plan) skips = SkipRange.parse(outcome.result)
+        }
+    }
+
+    private fun updateSkip() {
+        val found = if (ended) null else skips.firstOrNull { it.contains(player.currentPosition) }
+        if (found === currentSkip) return
+        currentSkip = found
+        if (found != null && plan?.skipMode == SkipMode.AUTO) {
+            onSkip()
+            toast(found.label.replaceFirst("Pular", "Pulando"))
+        } else {
+            screen.showSkip(found?.label)
+        }
+    }
+
+    override fun onSkip() {
+        val range = currentSkip ?: return
+        player.seekTo(range.endMs)
+        screen.showSkip(null)
+    }
+
+    // endregion
+
+    // region Choices of the user
+
+    override fun onBack() = finish()
+
+    override fun onRetry() {
+        val request = retry ?: return
+        this.request(request, "Tentando novamente…")
+    }
+
+    override fun onSeekBy(seconds: Int) {
+        if (seconds < 0) player.seekBack() else player.seekForward()
+    }
+
+    override fun onSource() {
+        val plan = plan ?: return
+        val labels = plan.sources.mapIndexed { index, source -> source.label(index) }
+        choose("Fonte do vídeo", labels, sourceIndex) { index ->
+            if (index != sourceIndex) playSource(index, player.currentPosition.coerceAtLeast(0))
+        }
+    }
+
+    override fun onQuality() {
+        val heights = videoHeights()
+        val limit = player.trackSelectionParameters.maxVideoHeight
+        val labels = listOf("Automática") + heights.map { "${it}p" }
+        choose("Qualidade do vídeo", labels, heights.indexOf(limit) + 1) { index ->
+            val height = if (index == 0) Int.MAX_VALUE else heights[index - 1]
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, height)
+                .setForceHighestSupportedBitrate(index != 0)
+                .build()
+        }
+    }
+
+    override fun onPictureInPicture() = enterFloatingWindow()
+
+    private fun choose(title: String, labels: List<String>, selected: Int, onChoice: (Int) -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                dialog.dismiss()
+                onChoice(index)
+            }
+            .show()
+    }
+
+    private fun updateChoices() = screen.offer(quality = videoHeights().size > 1, source = (plan?.sources?.size ?: 0) > 1)
+
+    private fun videoHeights(): List<Int> =
+        player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_VIDEO }
+            .flatMap { group -> (0 until group.length).filter(group::isTrackSupported).map { group.getTrackFormat(it).height } }
+            .filter { it > 0 }
+            .distinct()
+            .sortedDescending()
+
+    // endregion
+
+    // region Window
+
+    private val canFloat: Boolean get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun enterFloatingWindow() {
+        if (canFloat) runCatching { enterPictureInPictureMode(floatingParams()) }
+    }
+
+    private fun floatingParams(): PictureInPictureParams {
+        val size = player.videoSize
+        val ratio = if (size.width > 0 && size.height > 0) size.width.toDouble() / size.height else 16.0 / 9
+        // Android refuses a ratio outside 1:2.39 and 2.39:1.
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((ratio.coerceIn(0.42, 2.38) * 1000).toInt(), 1000))
+            .build()
+    }
+
+    private fun updateKeepScreenOn() {
+        val state = player.playbackState
+        screen.keepScreenOn = player.playWhenReady && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
     }
 
     private fun configureWindow() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        hideSystemBars()
     }
 
     private fun hideSystemBars() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    private fun buildViews() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        playerView = PlayerView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            useController = true
-            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-            setControllerShowTimeoutMs(3500)
-            setControllerHideOnTouch(true)
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            setKeepContentOnPlayerReset(false)
-            setBackgroundColor(Color.BLACK)
-        }
-        root.addView(playerView)
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
-        val titlePanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.argb(150, 0, 0, 0))
-                cornerRadius = dp(8).toFloat()
-            }
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            isClickable = false
-            isFocusable = false
-        }
-        titleText = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        subtitleText = TextView(this).apply {
-            setTextColor(Color.argb(220, 255, 255, 255))
-            textSize = 12f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        titlePanel.addView(titleText)
-        titlePanel.addView(subtitleText)
-        val titleParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START,
-        ).apply { setMargins(dp(14), dp(12), dp(48), 0) }
-        root.addView(titlePanel, titleParams)
+    // endregion
 
-        loadingText = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        }
-        val loadingPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            isClickable = true
-            isFocusable = true
-            addView(ProgressBar(this@PlayerActivity), LinearLayout.LayoutParams(dp(40), dp(40)))
-            addView(loadingText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        loadingOverlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(110, 0, 0, 0))
-            addView(loadingPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            visibility = View.GONE
-        }
-        root.addView(loadingOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    /** Makes "next" and "previous" mean the episode: Media3 only knows the one that is playing. */
+    private inner class EpisodeControls(player: Player) : ForwardingPlayer(player) {
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands().buildUpon()
+                .removeAll(*EPISODE_COMMANDS)
+                .addIf(Player.COMMAND_SEEK_TO_NEXT, plan?.nextEpisode != null)
+                .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, plan?.nextEpisode != null)
+                .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, plan?.previousEpisode != null)
+                .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, plan?.previousEpisode != null)
+                .build()
 
-        errorTitle = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
-        errorMessage = TextView(this).apply {
-            setTextColor(Color.rgb(210, 210, 210))
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(18))
-        }
-        val retry = Button(this).apply {
-            text = "Tentar novamente"
-            setOnClickListener { onRetryClicked() }
-        }
-        val close = Button(this).apply {
-            text = "Fechar"
-            setOnClickListener { finish() }
-        }
-        val errorPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(24), dp(28), dp(24))
-            addView(errorTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(errorMessage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        errorOverlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(220, 0, 0, 0))
-            isClickable = true
-            isFocusable = true
-            addView(errorPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            visibility = View.GONE
-        }
-        root.addView(errorOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        setContentView(root)
+        override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+
+        override fun seekToNext() = openEpisode(plan?.nextEpisode, "Carregando próximo episódio…")
+
+        override fun seekToNextMediaItem() = seekToNext()
+
+        override fun seekToPrevious() = openEpisode(plan?.previousEpisode, "Carregando episódio anterior…")
+
+        override fun seekToPreviousMediaItem() = seekToPrevious()
     }
 
-    private fun startPlan(plan: PlaybackPlan, startPositionMs: Long, announceResume: Boolean) {
-        currentPlan = plan
-        sourceIndex = 0
-        episodeEnded = false
-        errorMode = ErrorMode.NONE
-        lastPositionMs = startPositionMs.coerceAtLeast(0L)
-        lastSavedSession = null
-        lastSavedPositionSec = -1.0
-        lastSavedCompleted = false
-        updateTitle(plan)
-        hideError()
-        hideLoading()
-        playCurrentSource(lastPositionMs)
-        if (announceResume) {
-            Toast.makeText(this, "Retomando de ${formatTime(lastPositionMs)}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun playCurrentSource(positionMs: Long) {
-        val plan = currentPlan ?: return
-        if (plan.offline) {
-            playOfflineSource(plan, positionMs)
-            return
-        }
-        val source = plan.sources.getOrNull(sourceIndex) ?: run {
-            showPlaybackFailure(null)
-            return
-        }
-        val headers = LinkedHashMap(source.headers)
-        val userAgentEntry = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-        val userAgent = userAgentEntry?.value?.takeIf { it.isNotBlank() } ?: DEFAULT_USER_AGENT
-        headers.keys.removeAll { it.equals("User-Agent", ignoreCase = true) }
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(userAgent)
-            .setDefaultRequestProperties(headers)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-            .setAllowCrossProtocolRedirects(true)
-        val itemBuilder = MediaItem.Builder().setUri(source.url)
-        if (source.kind == "hls") itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-        val mediaSource = DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(itemBuilder.build())
-        player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = foreground
-    }
-
-    private fun isPlayable(plan: PlaybackPlan): Boolean =
-        if (plan.offline) !plan.downloadKey.isNullOrBlank() else plan.sources.isNotEmpty()
-
-    // Plays a completed Media3 download from the local cache. The upstream
-    // source always fails so playback can never silently fall back to the
-    // network; a missing cache span surfaces as a normal playback error.
-    private fun playOfflineSource(plan: PlaybackPlan, positionMs: Long) {
-        val key = plan.downloadKey
-        if (key.isNullOrBlank()) {
-            showPlaybackFailure(null)
-            return
-        }
-        val store = DownloadStore.get(this)
-        val download = runCatching { store.downloadIndex.getDownload(key) }.getOrNull()
-        if (download == null || download.state != Download.STATE_COMPLETED) {
-            showError(
-                "Episódio não está disponível offline.",
-                "O arquivo baixado não foi encontrado no aparelho. Baixe o episódio novamente para assistir sem internet.",
-                ErrorMode.RETRY_CURRENT,
-            )
-            return
-        }
-        val cacheFactory = CacheDataSource.Factory()
-            .setCache(store.cache)
-            .setCacheWriteDataSinkFactory(null)
-            .setUpstreamDataSourceFactory { OfflineOnlyDataSource() }
-        val mediaSource = runCatching {
-            DownloadHelper.createMediaSource(download.request, cacheFactory)
-        }.getOrNull()
-        if (mediaSource == null) {
-            showPlaybackFailure(null)
-            return
-        }
-        player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = foreground
-    }
-
-    private fun handleEnded() {
-        if (episodeEnded) return
-        episodeEnded = true
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: lastPositionMs
-        lastPositionMs = durationMs.coerceAtLeast(0L)
-        saveProgress(completed = true)
-        val plan = currentPlan ?: return
-        if (plan.autoplay && plan.nextEpisodeJson != null) {
-            showLoading("Carregando próximo episódio…")
-            requestNextPlan()
-        } else {
-            Toast.makeText(this, "Episódio concluído", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun requestNextPlan() {
-        val plan = currentPlan ?: return
-        val next = plan.nextEpisodeJson ?: return
-        requestPlan(
-            animeJson = plan.animeJson,
-            episodeJson = next,
-            audio = plan.audio,
-            resume = false,
-            isNext = true,
-            startOverrideMs = null,
+    companion object {
+        private const val TICK_MS = 500L
+        private const val TICKS_PER_SAVE = 20
+        private val EPISODE_COMMANDS = intArrayOf(
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
         )
-    }
 
-    private fun requestPlan(
-        animeJson: String,
-        episodeJson: String,
-        audio: String,
-        resume: Boolean,
-        isNext: Boolean,
-        startOverrideMs: Long?,
-    ) {
-        val app = application as AnimeCaosApplication
-        val args = runCatching {
-            JSONObject()
-                .put("anime", JSONObject(animeJson))
-                .put("episode", JSONObject(episodeJson))
-                .put("audio", audio)
-                .put("resume", resume)
-        }.getOrNull() ?: return
-        app.callEngineAsync("player.plan", args) { outcome ->
-            if (isFinishing || isDestroyed) return@callEngineAsync
-            val failureTitle = if (isNext) "Não foi possível carregar o próximo episódio." else "Não foi possível reproduzir este episódio."
-            val mode = if (isNext) ErrorMode.RETRY_NEXT else ErrorMode.RETRY_CURRENT
-            val error = outcome.error
-            val result = outcome.result
-            if (error != null || result == null) {
-                hideLoading()
-                val message = error?.optString("message").orEmpty().ifBlank { "Tente novamente em instantes." }
-                showError(failureTitle, message, mode)
-                return@callEngineAsync
+        private var current: WeakReference<PlayerActivity>? = null
+
+        // A floating player lives in a task of its own, so opening another
+        // episode would leave two of them playing.
+        fun closeCurrent() {
+            current?.get()?.run {
+                releasePlayback()
+                finish()
             }
-            val nextPlan = runCatching { parsePlan(result) }.getOrNull()
-            if (nextPlan == null || !isPlayable(nextPlan)) {
-                hideLoading()
-                showError(failureTitle, "Nenhuma fonte de vídeo disponível para este episódio.", mode)
-                return@callEngineAsync
-            }
-            hideLoading()
-            val startMs = startOverrideMs ?: (nextPlan.startPosition * 1000).toLong().coerceAtLeast(0L)
-            startPlan(nextPlan, startMs, announceResume = !isNext && startOverrideMs == null && nextPlan.startPosition > 3.0)
+            current = null
         }
-    }
-
-    private fun onRetryClicked() {
-        val plan = currentPlan ?: return
-        val mode = errorMode
-        hideError()
-        when (mode) {
-            ErrorMode.RETRY_NEXT -> {
-                showLoading("Carregando próximo episódio…")
-                requestNextPlan()
-            }
-            ErrorMode.RETRY_CURRENT -> {
-                showLoading("Tentando novamente…")
-                val current = runCatching { player.currentPosition }.getOrDefault(lastPositionMs).coerceAtLeast(0L)
-                val startAt = if (episodeEnded) 0L else maxOf(lastPositionMs, current)
-                episodeEnded = false
-                requestPlan(
-                    animeJson = plan.animeJson,
-                    episodeJson = plan.episodeJson,
-                    audio = plan.audio,
-                    resume = false,
-                    isNext = false,
-                    startOverrideMs = startAt,
-                )
-            }
-            ErrorMode.NONE -> Unit
-        }
-    }
-
-    private fun showPlaybackFailure(error: PlaybackException?) {
-        if (currentPlan?.offline == true) {
-            showError(
-                "Não foi possível reproduzir o episódio baixado.",
-                "O arquivo local está incompleto ou foi removido. Baixe o episódio novamente para assistir sem internet.",
-                ErrorMode.RETRY_CURRENT,
-            )
-            return
-        }
-        var status: Int? = null
-        var cursor: Throwable? = error
-        while (cursor != null) {
-            if (cursor is HttpDataSource.InvalidResponseCodeException) {
-                status = cursor.responseCode
-                break
-            }
-            cursor = cursor.cause
-        }
-        val detail = when {
-            status != null -> "A fonte de vídeo recusou a conexão (HTTP $status)."
-            error?.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "A conexão com a fonte de vídeo expirou."
-            error?.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Não foi possível conectar à fonte de vídeo."
-            else -> "A fonte de vídeo não respondeu como esperado."
-        }
-        showError("Não foi possível reproduzir este episódio.", detail, ErrorMode.RETRY_CURRENT)
-    }
-
-    private fun saveProgress(completed: Boolean) {
-        val plan = currentPlan ?: return
-        if (!::player.isInitialized) return
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val rawPositionMs = when {
-            completed && durationMs > 0 -> durationMs
-            completed -> lastPositionMs
-            else -> player.currentPosition.coerceAtLeast(0L)
-        }
-        if (!completed && rawPositionMs <= 0L && durationMs <= 0L) return
-        val durationSec = durationMs / 1000.0
-        var positionSec = rawPositionMs / 1000.0
-        if (durationSec > 0 && positionSec > durationSec) positionSec = durationSec
-        if (lastSavedSession == plan.session && lastSavedCompleted == completed && !completed && abs(lastSavedPositionSec - positionSec) < 0.5) {
-            return
-        }
-        lastSavedSession = plan.session
-        lastSavedPositionSec = positionSec
-        lastSavedCompleted = completed
-        val args = runCatching {
-            JSONObject()
-                .put("anime", JSONObject(plan.animeJson))
-                .put("episode", JSONObject(plan.episodeJson))
-                .put("position", positionSec)
-                .put("duration", durationSec)
-                .put("completed", completed)
-        }.getOrNull() ?: return
-        val app = application as AnimeCaosApplication
-        app.callEngineAsync("history.save", args) { outcome ->
-            if (outcome.error != null) return@callEngineAsync
-            val episodeId = runCatching { JSONObject(plan.episodeJson).optString("id") }.getOrDefault("")
-            app.publishHostEvent(
-                "history.changed",
-                JSONObject().put("episodeId", episodeId).put("completed", completed),
-            )
-        }
-    }
-
-    private fun updateTitle(plan: PlaybackPlan) {
-        val anime = runCatching { JSONObject(plan.animeJson) }.getOrNull()
-        val episode = runCatching { JSONObject(plan.episodeJson) }.getOrNull()
-        val animeTitle = anime?.optString("title").orEmpty().ifBlank { "AnimeCaos" }
-        val number = episode?.optDouble("number", 0.0)?.takeIf { !it.isNaN() } ?: 0.0
-        val episodeTitle = episode?.optString("title").orEmpty()
-        val label = if (number > 0) "EP ${formatNumber(number)}" else "Episódio"
-        val currentSource = plan.sources.getOrNull(sourceIndex)
-        val audio = audioLabel(currentSource?.audio?.takeIf { it.isNotBlank() } ?: plan.audio)
-        subtitleText.text = listOfNotNull(
-            audio.takeIf { it.isNotBlank() },
-            episodeTitle.takeIf { it.isNotBlank() && !it.equals(animeTitle, ignoreCase = true) },
-        ).joinToString(" · ").ifBlank { " " }
-        titleText.text = "$animeTitle · $label"
-    }
-
-    private fun audioLabel(audio: String): String = when {
-        audio.contains("dub", ignoreCase = true) -> "Dublado"
-        audio.contains("leg", ignoreCase = true) -> "Legendado"
-        else -> ""
-    }
-
-    private fun showLoading(message: String) {
-        loadingText.text = message
-        loadingOverlay.visibility = View.VISIBLE
-    }
-
-    private fun hideLoading() {
-        if (::loadingOverlay.isInitialized) loadingOverlay.visibility = View.GONE
-    }
-
-    private fun showError(title: String, message: String, mode: ErrorMode) {
-        errorMode = mode
-        errorTitle.text = title
-        errorMessage.text = message
-        errorOverlay.visibility = View.VISIBLE
-    }
-
-    private fun hideError() {
-        if (::errorOverlay.isInitialized) errorOverlay.visibility = View.GONE
-        errorMode = ErrorMode.NONE
-    }
-
-    private fun parsePlan(obj: JSONObject): PlaybackPlan {
-        val anime = obj.optJSONObject("anime") ?: throw IllegalArgumentException("plano sem anime")
-        val episode = obj.optJSONObject("episode") ?: throw IllegalArgumentException("plano sem episódio")
-        val next = obj.optJSONObject("nextEpisode")
-        val array = obj.optJSONArray("sources") ?: JSONArray()
-        val sources = ArrayList<PlaybackSource>()
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val url = item.optString("url")
-            if (!url.startsWith("https://") && !url.startsWith("http://")) continue
-            val headers = LinkedHashMap<String, String>()
-            item.optJSONObject("headers")?.let { values ->
-                values.keys().forEach { name ->
-                    val value = values.optString(name)
-                    if (value.isNotBlank()) headers[name] = value
-                }
-            }
-            val kind = if (item.optString("kind").equals("hls", ignoreCase = true)) "hls" else "file"
-            sources.add(PlaybackSource(url, kind, headers, item.optString("audio"), item.optString("source")))
-        }
-        val start = obj.optDouble("startPosition", 0.0).let { if (it.isNaN() || it.isInfinite()) 0.0 else it }
-        val downloadKey = obj.optString("downloadKey").takeIf { it.isNotBlank() }
-        return PlaybackPlan(
-            session = obj.optString("session"),
-            animeJson = anime.toString(),
-            episodeJson = episode.toString(),
-            nextEpisodeJson = next?.toString(),
-            audio = obj.optString("audio"),
-            autoplay = obj.optBoolean("autoplay", false),
-            startPosition = start,
-            offline = obj.optBoolean("offline", false) && downloadKey != null,
-            downloadKey = downloadKey,
-            sources = sources,
-        )
-    }
-
-    private class OfflineOnlyDataSource : DataSource {
-        override fun addTransferListener(transferListener: TransferListener) = Unit
-
-        override fun open(dataSpec: DataSpec): Long = throw IOException(OFFLINE_MESSAGE)
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = throw IOException(OFFLINE_MESSAGE)
-
-        override fun getUri(): Uri? = null
-
-        override fun close() = Unit
-    }
-
-    private fun formatNumber(value: Double): String =
-        if (value == Math.floor(value) && !value.isInfinite()) value.toLong().toString() else String.format(Locale.US, "%.1f", value)
-
-    private fun formatTime(milliseconds: Long): String {
-        val totalSeconds = (milliseconds / 1000).coerceAtLeast(0)
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val seconds = totalSeconds % 60
-        return if (hours > 0) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-        else String.format(Locale.US, "%d:%02d", minutes, seconds)
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private companion object {
-        const val PROGRESS_INTERVAL_MS = 10_000L
-        const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AnimeCaos/3.3"
-        const val OFFLINE_MESSAGE = "Sem internet: o episódio baixado não está completo no aparelho."
     }
 }

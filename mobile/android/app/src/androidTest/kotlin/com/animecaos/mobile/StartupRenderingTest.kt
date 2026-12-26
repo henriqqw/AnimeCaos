@@ -120,10 +120,10 @@ class StartupRenderingTest {
     }
 
     companion object {
-        private const val STARTUP_OVERLAY_TAG = "startup-loading-overlay"
-        private const val STARTUP_PROGRESS_TAG = "startup-loading-progress"
-        private const val STARTUP_STATUS_TAG = "startup-loading-status"
-        private const val STARTUP_RETRY_TAG = "startup-loading-retry"
+        private const val STARTUP_OVERLAY_TAG = StartupOverlay.TAG
+        private const val STARTUP_PROGRESS_TAG = StartupOverlay.PROGRESS_TAG
+        private const val STARTUP_STATUS_TAG = StartupOverlay.STATUS_TAG
+        private const val STARTUP_RETRY_TAG = StartupOverlay.RETRY_TAG
         private const val MAIN_WEBVIEW_TAG = "main-web-view"
     }
 }

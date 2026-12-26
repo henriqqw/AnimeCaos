@@ -34,6 +34,8 @@ func TestExternalOpenerRejectsURLsOutsideProviderOriginAllowlist(t *testing.T) {
 		"https://discord.com:9443/oauth",
 		"https://discord.com/unrelated/path",
 		"https://example.org/oauth",
+		"https://github.com/henriqqw/AnimeCaosOutro",
+		"https://github.com/outro/AnimeCaos",
 	} {
 		if err := opener.Open(raw); err == nil {
 			t.Errorf("URL não permitida foi aceita: %s", raw)
@@ -60,5 +62,24 @@ func TestExternalOpenerSurfacesHostFailureAndIgnoresLateCompletion(t *testing.T)
 	}
 	if opener.Complete(request.ID, "") {
 		t.Fatal("completion atrasada duplicada foi aceita")
+	}
+}
+
+func TestExternalOpenerOpensTheProjectPages(t *testing.T) {
+	var opener *ExternalOpener
+	opener = NewExternalOpener(func(request ExternalOpenRequest) error { opener.Complete(request.ID, ""); return nil }, time.Second)
+	defer opener.Close()
+	for _, raw := range []string{
+		"https://github.com/henriqqw/animecaos",
+		"https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-android.apk",
+		"https://github.com/henriqqw/AnimeCaos/discussions/categories/q-a",
+		"https://www.animecaos.xyz/",
+		"https://www.instagram.com/getanimecaos/",
+		"https://x.com/getanimecaos",
+		"https://mangadex.org",
+	} {
+		if err := opener.Open(raw); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
 	}
 }

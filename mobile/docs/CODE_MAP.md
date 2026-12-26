@@ -1,89 +1,67 @@
 # Mapa do código mobile
 
-Mapa atualizado em 25/12/2026. Esta árvore só existe na branch `android-mobile`. Código Android específico fica nesta árvore; a UI de referência permanece em `frontend/src/` na raiz.
+Os caminhos partem de `mobile/`. Esta árvore só existe na branch `android-mobile`.
 
-| Caminho | Responsabilidade | Estado |
-|---|---|---|
-| `ONESHOT_PROMPT.md` | Escopo aprovado e gates do desenvolvimento agentico | Documento de referência |
-| `specs/001-android-host-and-bridge.md` | Requisitos e contratos do host/bridge | Implementado parcialmente, validações em `docs/TESTING.md` |
-| `specs/002-private-store-and-engine-lifecycle.md` | Requisitos do SQLite mobile, isolamento de migração e lifecycle do Engine | Implementado parcialmente, evidência em `docs/TESTING.md` |
-| `specs/003-mobile-settings.md` | Contrato e aceitação das preferências móveis | Troca de tema validada no emulador |
-| `specs/004-android-keystore-credentials.md` | Requisitos do cofre criptográfico Android e protocolo Go/host | Broker e cofre passaram testes Go e instrumentados; serviços de contas agora consomem o broker |
-| `specs/005-mobile-oauth-and-accounts.md` | Requisitos bridge, Custom Tabs, callbacks/deep link e limitações OAuth | Fixtures e chamadas Go conectadas; contas reais adiadas |
-| `specs/006-android-discovery.md` | Requisitos e limite da descoberta inicial de anime | Go e UI cobertos por fixtures; consulta live e APK atualizado pendentes |
-| `specs/007-android-catalog-search.md` | Contrato de pesquisa global, paginação, cancelamento e erros | Implementado sobre a orquestração compartilhada; testes Go/TS, live Android pendente |
-| `specs/008-android-catalog-details.md` | Contrato de detalhes, episódios, temporadas e estados mobile | Go/React implementados; live Naruto e tela no AVD API36 exercitadas |
-| `specs/009-mobile-library-and-history.md` | Contrato para Minha Lista, histórico, favorito e limites sem player | Go/React e fixtures conectados; APK exercitado no AVD |
-| `specs/010-android-system-bar-layout.md` | Requisitos de área segura para barras e recortes Android | Verificado por teste instrumentado e screenshot AVD API 36 |
-| `specs/012-android-startup-rendering.md` | Cobertura da WebView até a primeira pintura React e recuperação por retry | Teste instrumentado red/green no AVD API 36; validação visual da inicialização fria registrada em `docs/TESTING.md` |
-| `specs/011-android-native-media-build.md` | Requisitos e plano de build de libmpv/FFmpeg, licença, pinning e playback | Inventário/auditoria iniciados; bibliotecas e reprodução pendentes |
-| `native/media.lock.json`, `native/scripts/validate_media_lock.py`, `native/tests/test_validate_media_lock.py` | Lock candidato de fontes/toolchain e validador de pins, Meson >=1.11, ABIs, GPL/nonfree desativados e modo LGPL-3 explícito exigido pelo mbedTLS 3, checksums e muxers HLS | Lock e testes passam; status continua `candidate-not-built`, testes com fixture não provam build |
-| `native/scripts/fetch_media_sources.py`, `native/tests/test_fetch_media_sources.py` | Busca repositórios no commit SHA da lock, valida HEAD/submódulos e preserva checkout existente em caso de divergência | 2 testes com repositório Git local; os 13 commits de fonte foram buscados e verificados |
-| `native/Dockerfile`, `native/scripts/meson`, `native/scripts/apply_media_recipe.py`, `native/tests/test_apply_media_recipe.py` | Container Linux com Meson fixado por wheel e patch transacional da receita upstream para NDK 29/API 26, FFmpeg LGPL-3 sem GPL/nonfree, MPV sem GPL/Lua/curl e mbedTLS só com bibliotecas; gera `configure` do libunibreak quando ausente | Imagem e geração isolada de configure passaram; compilação ARM64/x86_64 continua em andamento |
-| `native/scripts/normalize_scripts.py`, `native/tests/test_normalize_scripts.py` | Normaliza CRLF em scripts, C/C++, Makefile.am, metadados VERSION/RELEASE/RELEASEVERSION e quatro tabelas Unicode do FriBidi no staging; preserva binários e arquivos não selecionados | 4 testes passaram; casos CRLF que quebraram FFmpeg/FriBidi/libass têm fixtures red/green |
-| `native/scripts/build_media.sh`, `native/scripts/run_media_build.ps1` | Verifica lock, versões dos pacotes, commits/submódulos e hash/tamanho do NDK; em falha imprime trechos de `config.log`; orquestra preparação/build ARM64 e x86_64 em container | Log `artifacts/native/build-20261026-153049.log` documenta falha de versão no libass; nova tentativa pendente |
-| `native/scripts/validate_native_outputs.py`, `native/tests/test_validate_native_outputs.py` | Valida classe ELF64, machine por ABI e alinhamento mínimo 16 KB de cada segmento PT_LOAD | 4 testes sintéticos passaram; validação das bibliotecas reais pendente do build |
-| `specs/011-android-native-media-build.md` | Requisitos e plano de build de libmpv/FFmpeg, licença, pinning e playback | Inventário/auditoria iniciados; bibliotecas e reprodução pendentes |
-| `../internal/catalogsearch/search.go` | Orquestração compartilhada de candidatos de busca para desktop e Android | Root tests passaram; mantém providers, regra de identidade e paginação já usadas pelo desktop |
-| `core/go.mod` | Módulo Go no namespace mobile, dependência local raiz e ferramenta gomobile fixada | Implementado |
-| `native/DEPENDENCIES.md`, `native/licenses/` | Versão, origem, seleção de driver e licença SQLite do AAR | Inventário inicial; revisão completa para release pendente |
-| `core/engine.go` | API Go vinculável: store, chamadas JSON, cancelamento, eventos, contas, descoberta, catálogo online, pesquisa, detalhes, biblioteca, histórico e downloads offline | `Call` (WebView) e `CallHost` (host confiável) usam dispatchers separados; `CallHost` inclui `history.save`, `player.plan`, `manga.page` e `download.claim/update/sync/plan`. `catalog.browse`, `download.list/enqueue/remove` e `player.prepare` estão na allowlist compartilhada. `PublishEvent` enfileira `history.changed`/`player.closed`/`player.state` com sequência própria. `history.get` devolve `duration`, `completed` e `progress` via `history_meta`. Testes em `engine_test.go`, `host_methods_test.go`, `catalog_browse_test.go` e `downloads_test.go`. |
-| `core/catalog_browse.go` | `catalog.browse`: consulta paginada do catálogo AniList com busca e filtros (ordenação, formato, status, ano, gênero), allowlist, cache SQLite 30 min, timeout 35 s e limite de página 166 (5.000 entradas) | Implementado e testado por fixtures em `catalog_browse_test.go`; query sondada live na AniList; aba ainda não exercitada em aparelho |
-| `core/catalog_browse_test.go` | Testes de argumentos inválidos, mapeamento GraphQL, variáveis de filtro, cache, promoção de busca A–Z→relevância, página 166, página vazia e erro de upstream | Passam em `go test -count=1 ./...` |
-| `core/playback.go` | `history.save`, `player.prepare`, `player.plan`, `system.clearCache` e preferência por download concluído | Resolve a fonte primária, valida streams mantendo HLS master, faz fallback por `Catalog.ResolveCandidates`, ordena por áudio/altura, retoma do histórico e calcula o próximo episódio; para episódio baixado no áudio pedido monta plano `offline:true`/`downloadKey` sem `sources` e sem consultar o catálogo, com autoplay para o próximo episódio concluído do mesmo anime/áudio; `player.prepare` emite `player.open` ao host e devolve ack sem URLs. Testado por `host_methods_test.go`, `downloads_test.go` e sondagem live opt-in; reprodução online em aparelho confirmada por relato do usuário em 25/12/2026 (autoplay, fallback e reprodução offline não confirmados individualmente). |
-| `core/manga_mobile.go` | `manga.discover/search/category/chapters/pages/page/progress.get/progress.save` | Usa `internal/manga` com cache em SQLite e cache de 5 min para páginas; `manga.page` é host-only e fornece URL/headers assinados ao proxy. Testes de progresso em `host_methods_test.go`; capas, capítulos e leitura confirmados em aparelho por relato do usuário em 25/12/2026. |
-| `core/downloads.go` | `download.list/enqueue/remove` (allowlist compartilhada) e `download.claim/update/sync/plan` (host-only): bucket SQLite `downloads`, fila com um ativo por vez, ordem de episódio em empates de horário, retry de `failed`, limite de 500 episódios/chamada, erro de até 320 caracteres, reconciliação de cold start e eventos `download.request`/`download.cancel`/`download.changed` | Implementado e testado por fixtures em `downloads_test.go` e `host_methods_test.go`; download real e reprodução offline em aparelho pendentes |
-| `core/downloads_test.go` | Testes de fila/claim/update/sync/remoção/persistência, preparo e plano offline, autoplay offline no mesmo áudio, mismatch de áudio, ordem `ep-1`/`ep-2`/`ep-10`, `download.plan` com servidor httptest e recusa a métodos host-only | 5 testes passam em `go test -count=1 ./...` |
-| `core/host_methods_test.go` | Testes de fronteira host/WebView, histórico com progresso, progresso de mangá, `PublishEvent` e métodos host-only de download/player | Passam em `go test ./...`. |
-| `core/live_probe_test.go` | Sondagem de rede real dos provedores e do MangaDex; só roda com `ANIMECAOS_LIVE_PROBE=1` | Pulado por padrão; resultados da última sondagem em `docs/TESTING.md`. |
-| `core/settings.go` | Leitura/gravação validada de preferências móveis, path privado e evento atualizado | Implementado/testado; contrato compartilhado de preferências, sem equivalência para funções desktop |
-| `core/bridge/dispatcher.go` | Validação de envelope, allowlist, limite e resposta estruturada | Implementado/testes host; usado por dois dispatchers (`Call` 64 KB, `CallHost` 256 KB) |
-| `core/credentials/broker.go` | `securestore.Store` Go que correlaciona Get/Set/Delete com respostas nativas | Testes Go e race; teste instrumentado completou round-trip pelo AAR e Keystore |
-| `core/.gitignore` | Reinclui `core/credentials/`, que a regra `credentials/` do `.gitignore` da raiz deixava fora do Git | Desde 05/12/2026 |
-| `core/nativeactions/external.go` | Handoff correlacionado e allowlist de URLs para o host Android | Testes Go cobrem origem, porta, resposta e falhas |
-| `core/*_test.go`, `core/bridge/*_test.go` | Testes de engine/bridge e cancelamento | Implementado/testes host |
-| `../../internal/store/store.go`, `driver_android.go`, `driver_desktop.go` (raiz) | Store compartilhado e seleção SQLite por alvo; `OpenMobile` evita importar legado | Teste de isolamento, teste desktop e AAR Android passaram; preferências estão ligadas, catálogo e demais domínios pendentes |
-| `scripts/build-aar.ps1` | Instala gomobile na versão fixada e gera AAR ARM64/x86_64 | Script presente; AAR gerado localmente, ignorado pelo Git |
-| `scripts/check-environment.ps1` | Valida Go/Node/JDK/SDK/Build Tools/NDK | Implementado e executado |
-| `scripts/build-debug.ps1` | npm, testes, AAR, Gradle, APK debug e hash | Executado; APK instalado e exercitado no emulador |
-| `scripts/install-debug.ps1` | Instala/abre apenas quando exatamente um alvo ADB estiver online | Implementado; validado no emulador API 36 |
-| `frontend/src/bridge.ts` | Cliente assíncrono, correlação, limite de concorrência e eventos nativos em sequência | Implementado/testes Vitest |
-| `frontend/src/types.ts` | Tipos da UI mobile (anime, `CatalogPage`, episódio, histórico, mangá, preferências, ack do player com `offline`/`downloadKey`, `DownloadStatus`, `DownloadItem`, `Tab` com `"catalog"`) | Implementado; `tsc --noEmit` sem diagnósticos |
-| `frontend/src/ui.tsx` | Ícones (inclui `grid` e `download`), pôster, card, prateleira, estados vazios/erro/loading e helpers de rótulo, duração e proxy de capa | Implementado; coberto indiretamente por `App.test.tsx` |
-| `frontend/src/App.tsx`, `main.tsx`, `style.css` | Seis abas: Início/Catálogo/Busca/Mangás/Biblioteca/Ajustes; `CatalogView` em `openDetails`; destaque, prateleiras, busca paginada, detalhes com temporadas/episódios em blocos, player via `player.prepare`, histórico com continuar/remover, Minha Lista, ajustes, contas e limpeza de cache; downloads offline com "Baixar todos"/"Baixar temporada X"/ação por episódio, status/progresso, cancelar/remover/retry e aba Downloads na Biblioteca com "Assistir offline"; tema claro/escuro e escala; marca e textos com o nome AnimeCaos | Implementado; 21 testes de UI em `App.test.tsx`; versão 3.1.0 exibida em Ajustes; abas Catálogo e Downloads e reprodução offline não exercitadas em aparelho |
-| `frontend/src/overlayHistory.ts` | Histórico de overlays de tela cheia: `pushOverlay`/`popOverlay`/`currentOverlay` usando `history.pushState`/`history.back()` com chave privada `__animecaosOverlay`, para o Voltar do Android fechar detalhes e leitor de mangá | Implementado; coberto em `App.test.tsx` |
-| `frontend/src/CatalogView.tsx` | Aba Catálogo: busca por título, ordenação, filtros de formato/status/ano/gênero, grade de pôsteres, rolagem infinita (`IntersectionObserver`) + "Carregar mais títulos", aviso do limite de 5.000 da AniList, `AbortController`/descarte de resposta antiga e estados loading/erro/retry/vazio; observador desligado enquanto há erro para não repetir página falha em ciclo | Implementado; coberto por fixtures em `App.test.tsx`, incluindo regressão de retentativa após falha |
-| `frontend/src/MangaView.tsx`, `MangaReader.tsx` | Descoberta/categorias/busca de mangás, detalhe com capítulos em blocos, leitor vertical com retomada de página, debounce de progresso e navegação entre capítulos; detalhe e leitor entram no histórico de overlays e fecham por `popstate`/Voltar | Implementado; coberto por `App.test.tsx` (fixture), incluindo Voltar leitor → detalhe → lista |
-| `frontend/src/App.test.tsx`, `core/engine_test.go`, `core/host_methods_test.go`, `core/catalog_browse_test.go`, `core/downloads_test.go` | Testes DOM/Engine de catálogo online, catálogo, biblioteca, histórico, contas, preferências, mangás, player ack, downloads offline, métodos host-only, persistência e regressões de Voltar/retry/nome | 26 testes Vitest (21 em `App.test.tsx` + 5 em `bridge`); `go test -count=1 ./...` segue registrado nos quatro pacotes de `mobile/core` |
-| `frontend/vite.config.ts`, `index.html`, `package*.json` | Bundle React, CSP, `<title>AnimeCaos</title>` e lockfile mobile | Implementado; assets gerados sob `android/app/build/` |
-| `android/settings.gradle.kts`, `build.gradle.kts`, `gradle/*` | Plugins, dependências e wrapper Gradle 8.13 | Implementado |
-| `android/app/build.gradle.kts` | SDK 36/min 26, AGP/Kotlin, AAR, bundle React, AndroidX SplashScreen 1.2.0, Media3 1.11.2, versão 3.1.0 (code 3) e assinatura release por propriedades/ambiente | Implementado; `assembleRelease`, `testDebugUnitTest` 5/5 e `lintRelease` (0 erros, 17 avisos) passaram com downloads offline e AAR de 20.764.301 bytes |
-| `android/app/src/main/AndroidManifest.xml` | Activity principal, `PlayerActivity` (paisagem, tema de player), internet, tráfego cleartext habilitado, callback scheme reservado, permissões `FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`/`POST_NOTIFICATIONS` e serviço `AnimeCaosDownloadService` (`foregroundServiceType="dataSync"`) | Deep link fixo compilado; abertura/player/mangás confirmados em aparelho por relato do usuário em 25/12/2026; permissões e serviço de download conferidos no APK release por `aapt2` |
-| `android/.gitignore` | Ignora `keystore.properties`, `*.jks` e `*.keystore` locais | Criado em 25/12/2026; chave release desta máquina fica fora do repositório |
-| `android/app/src/main/kotlin/.../AnimeCaosApplication.kt` | Inicializa engine AAR, cofre, `DownloadStore`/`DownloadCoordinator` e eventos Go; Custom Tabs consome handoff OAuth isolado; `engineIo` serializa chamadas do host e eventos; `activePlayerPlan` em memória; `callEngineAsync/Blocking` usam `Engine.CallHost`; `publishHostEvent`; `onEngineReady` dispara `download.sync` | Compila no release; fluxo real de navegador, player e downloads em aparelho não testados nesta rodada |
-| `android/app/src/main/kotlin/.../DownloadStore.kt` | Singleton do processo: `SimpleCache` sem evicção em `filesDir/downloads/cache`, `DefaultDownloadIndex`, `DownloadManager` (`maxParallelDownloads(1)`, `minRetryCount(3)`, `resumeDownloads()`), factories HTTP com headers/User-Agent/timeouts a partir de `DownloadRequest.data` e escolha entre `HlsDownloader.Factory` e `ProgressiveDownloader` | Compila no release; sem teste instrumentado/em aparelho nesta rodada |
-| `android/app/src/main/kotlin/.../DownloadCoordinator.kt` | Escuta `download.request`/`download.cancel`; `download.sync` no início do Engine; `pump` via `download.claim` → `download.plan` → `DownloadHelper.Factory` → `DownloadService.sendAddDownload`; fallback entre fontes; `download.update` com throttle; pump em conclusão/falha/idle; `pendingCancels` descarta preparo cancelado | Compila no release; sem download real exercitado em aparelho nesta rodada |
-| `android/app/src/main/kotlin/.../AnimeCaosDownloadService.kt` | `DownloadService` Media3 em primeiro plano (`dataSync`) com canal e notificação de progresso (`DownloadNotificationHelper`) | Declarado no manifesto e compilado; notificação/execução em primeiro plano não exercitadas em aparelho |
-| `android/app/src/main/kotlin/.../AndroidCredentialVault.kt` | Criptografa valores AES-GCM com chave Android Keystore e `AtomicFile` sob `noBackupFilesDir` | 3 testes instrumentados passaram no AVD API 36, inclusive round-trip AAR/Keystore; usado pela composição de contas |
-| `android/app/src/main/kotlin/.../OAuthUrlPolicy.kt`, `OAuthUrlPolicyTest.kt` | Política Android espelhada de origem/rota de autorização permitida | Teste unitário Gradle passou; nenhuma URL arbitrária sai para Custom Tabs |
-| `android/app/src/main/kotlin/.../MainActivity.kt` | WebViewAssetLoader, bridge restrito, execução I/O, eventos locais, insets de system bars/display cutout, SplashScreen com o nome AnimeCaos, cobertura da primeira pintura, handlers `/manga/` e `/mangacover/`, interceptação de `player.open` para abrir o player nativo e `OnBackPressedCallback` que volta no histórico da WebView (`goBack()`) antes de sair do app | Insets, gate de renderização e documento local testados no AVD API 36 até outubro; abertura, Home/busca/detalhes e mangás confirmados em aparelho físico por relato do usuário em 25/12/2026; retorno pelo histórico de overlays coberto por Vitest/jsdom, pendente de confirmação em aparelho |
-| `android/app/src/main/kotlin/.../PlayerActivity.kt` | Player ExoPlayer/Media3 com `PlayerView`, headers por fonte, MIME HLS explícito, fallback entre fontes, retomada, gravação de progresso, conclusão e autoplay do próximo, erro/loading/retry e barras imersivas; plano `offline` via `CacheDataSource.Factory` somente leitura + `OfflineOnlyDataSource` + `DownloadHelper.createMediaSource`; `onPause`/`onStop` pausam o player (`pausePlayback()`) para não tocar em segundo plano | Reprodução online e gravação de progresso confirmadas em aparelho por relato do usuário em 25/12/2026; pausa ao sair do app, reprodução offline e autoplay/fallback/troca de áudio/legenda não confirmados individualmente |
-| `android/app/src/main/kotlin/.../MangaAssetHandler.kt` | `MangaAssetHandler` (proxy `/manga/<capítulo>/<índice>` via `manga.page`, headers/UA) e `MangaCoverHandler` (proxy `/mangacover/<base64url>` restrito a `uploads.mangadex.org`) | Capas, capítulos e leitura confirmados em aparelho por relato do usuário em 25/12/2026 |
-| `android/app/src/main/kotlin/.../StartupReadiness.kt`, `android/app/src/test/.../StartupReadinessTest.kt` | Estado do gate que mantém SplashScreen até a interface ficar pronta | Dois testes unitários passaram |
-| `android/app/src/main/res/values/colors.xml`, `styles.xml` | Fundo/acento e temas Starting/Activity da marca mobile | Splash AndroidX aparece nos smokes frios API 36 |
-| `android/app/src/main/res/values/strings.xml`, `drawable/ic_download_notification.xml` | Textos do canal de notificação de downloads e ícone vetorial da notificação | Compilados no release; notificação não exercitada em aparelho |
-| `android/app/src/main/kotlin/.../LocalBridgePolicy.kt` | Regra de origem HTTPS principal e tamanho UTF-8 | Implementado/testado no Gradle |
-| `android/app/src/test/.../LocalBridgePolicyTest.kt` | Teste unitário da política de origem e payload | Implementado; Gradle passou |
-| `android/app/src/androidTest/.../AndroidCredentialVaultTest.kt` | Round-trip, criptografia, limites e isolamento de evento para host Go/AAR | 3/3 passaram no emulador API 36 em 23/10/2026 |
-| `android/app/src/androidTest/.../SystemBarInsetsTest.kt` | Confere padding seguro da WebView contra insets reais da janela | Passou no emulador API 36; falhava antes da correção |
-| `android/app/src/androidTest/.../StartupRenderingTest.kt` | Confere cobertura durante a inicialização, desaparecimento após primeira pintura React e presença da marca na WebView | Red falhou sem cobertura; green passou no emulador API 36 |
-| `AGENTS.md`, `CLAUDE.md` | Regras de branch e de trabalho para agentes nesta área; `CLAUDE.md` importa `AGENTS.md` | Atualizado em 05/12/2026 |
-| `docs/CODE_REVIEW.md` | Riscos abertos e achados corrigidos do app Android, movidos da revisão da raiz | Atualizado em 25/12/2026 com downloads offline e limites pendentes de validação em aparelho |
-| `docs/EXECUTION_STATE.md` | Próxima ação e estado verificável após interrupção | Atualizar por marco |
-| `docs/FEATURE_PARITY.md` | Inventário de APIs, telas e equivalentes Android | Atualizado em 25/12/2026 com downloads offline; paridade funcional parcial |
-| `docs/TESTING.md` | Histórico datado de comandos e evidências | Atualizado em 25/12/2026 com downloads offline, build 3.1.0, catálogo online e resultados |
-| `artifacts/AnimeCaos-3.1.0.apk` | APK release assinado (v2) com nome AnimeCaos, catálogo online, downloads offline e correções de pausa do player/retry do catálogo/Voltar | 34.505.178 bytes, SHA-256 `61ACAAE21F80D3E6A196D9F6C614FE9152D2723BB7EBFEB4EC0148D6E9BD3D9E`; artefatos são ignorados pelo Git |
-| `artifacts/AnimeCaosEditionMobile-3.1.0.apk` | APK release 3.1.0 com o nome temporário Anime Caos Edition Mobile, substituído pelo build AnimeCaos e removido em 26/12/2026 | Mantido apenas como registro histórico em `docs/TESTING.md` e `CHANGELOG.md`; não está mais em disco |
-| `artifacts/AnimeCaos-3.0.2.apk` | APK release anterior, removido a pedido do usuário em 25/12/2026 | Mantido apenas como registro histórico em `docs/TESTING.md`; não está mais em disco |
+## Core Go (`core/`)
 
-Arquivos AAR, APK, `node_modules` e saídas Gradle são locais e ignorados pelo Git. O AAR é reproduzido pelo script, não é uma dependência comitada.
+| Caminho | Responsabilidade |
+|---|---|
+| `engine.go` | API vinculada pelo gomobile: início, chamadas, eventos, contas, descoberta, busca, detalhes, lista e histórico |
+| `bridge/dispatcher.go` | Valida o envelope, os nomes de método e os limites de tamanho |
+| `playback.go` | `player.prepare`, `player.plan`, `player.skips`, `history.save`; conferência e ordem das fontes |
+| `downloads.go` | Fila de episódios e os métodos que o host usa |
+| `manga_mobile.go`, `manga_downloads.go` | Mangás, progresso e capítulos em CBZ |
+| `catalog_browse.go` | Catálogo da AniList com filtros e cache |
+| `backup_mobile.go` | Exportar, restaurar, desfazer |
+| `system.go` | Uso do armazenamento, limpeza de cache, atualização e links |
+| `settings.go` | Preferências e seus limites |
+| `background.go` | Trabalho em segundo plano que termina com o Engine |
+| `errors.go` | Texto dos erros para a tela |
+| `credentials/`, `nativeactions/` | Pedidos ao cofre e ao navegador do Android |
+| `live_probe_test.go` | Sondagem de rede real, só com `ANIMECAOS_LIVE_PROBE=1` |
+
+## Host Kotlin (`android/app/src/main/kotlin/com/animecaos/mobile/`)
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `AnimeCaosApplication.kt` | Inicia o core, o cofre e os downloads; distribui eventos e chamadas |
+| `MainActivity.kt` | WebView, bridge, insets, tema das barras e permissão de notificação |
+| `LocalBridgePolicy.kt`, `ExternalUrlPolicy.kt` | Origem aceita no bridge e endereços que podem abrir fora do app |
+| `StartupOverlay.kt`, `StartupReadiness.kt` | Logo na abertura até a interface desenhar |
+| `BackupDocuments.kt` | Seletor do Android para salvar e abrir o backup |
+| `MangaAssetHandler.kt` | Entrega páginas (da rede ou do CBZ) e capas à WebView |
+| `PlayerActivity.kt` | Reprodução, troca de episódio e fonte, janela flutuante, progresso |
+| `PlayerScreen.kt` | Controles, toque duplo, botão de pular, erro |
+| `PlaybackPlan.kt`, `PlayerSources.kt` | Leitura do plano e fontes do Media3 |
+| `DownloadCoordinator.kt`, `DownloadStore.kt`, `AnimeCaosDownloadService.kt`, `DownloadHeaders.kt` | Fila, cache, serviço e cabeçalhos dos downloads |
+| `AndroidCredentialVault.kt` | Credenciais cifradas com o Keystore |
+
+Testes unitários em `src/test`; testes que precisam de um Android em `src/androidTest`.
+
+## Interface (`frontend/src/`)
+
+| Caminho | Responsabilidade |
+|---|---|
+| `App.tsx` | Barra, abas, pilha de telas, tema e avisos |
+| `bridge.ts` | Chamadas ao core, cancelamento e eventos em ordem |
+| `lib/useAppData.ts`, `lib/app.ts` | Dados e ações do usuário; `useApp()` |
+| `lib/useNavigation.ts` | Pilha de telas sobre o histórico do navegador |
+| `lib/useRequest.ts` | Pedido em que só vale a última resposta |
+| `lib/format.ts`, `lib/preferences.ts`, `lib/errors.ts` | Textos e números, preferências locais, mensagens de erro |
+| `components/` | Ícones, mascotes, pôsteres, cards, esqueletos, destaque e splash |
+| `views/` | Início, catálogo, busca, anime, mangás, mangá, leitor, biblioteca e ajustes |
+| `style.css` | Cores e componentes da marca |
+| `App.test.tsx`, `bridge.test.ts` | Testes da interface e do bridge |
+
+## Scripts, licenças e receita sem uso
+
+| Caminho | Responsabilidade |
+|---|---|
+| `scripts/*.ps1` | Ambiente, AAR, build e instalação de debug |
+| `native/DEPENDENCIES.md`, `native/licenses/` | Licenças do que vai no AAR |
+| `native/media.lock.json`, `native/scripts/validate_media_lock.py`, `native/tests/test_validate_media_lock.py` | Lock candidato de fontes/toolchain e validador de pins, Meson >=1.11, ABIs, GPL/nonfree desativados e modo LGPL-3 explícito exigido pelo mbedTLS 3, checksums e muxers HLS |
+| `native/scripts/fetch_media_sources.py`, `native/tests/test_fetch_media_sources.py` | Busca repositórios no commit SHA da lock, valida HEAD/submódulos e preserva checkout existente em caso de divergência |
+| `native/Dockerfile`, `native/scripts/meson`, `native/scripts/apply_media_recipe.py`, `native/tests/test_apply_media_recipe.py` | Container Linux com Meson fixado por wheel e patch transacional da receita upstream para NDK 29/API 26, FFmpeg LGPL-3 sem GPL/nonfree, MPV sem GPL/Lua/curl e mbedTLS só com bibliotecas; gera `configure` do libunibreak quando ausente |
+| `native/scripts/normalize_scripts.py`, `native/tests/test_normalize_scripts.py` | Normaliza CRLF em scripts, C/C++, Makefile.am, metadados VERSION/RELEASE/RELEASEVERSION e quatro tabelas Unicode do FriBidi no staging; preserva binários e arquivos não selecionados |
+| `native/scripts/build_media.sh`, `native/scripts/run_media_build.ps1` | Verifica lock, versões dos pacotes, commits/submódulos e hash/tamanho do NDK; em falha imprime trechos de `config.log`; orquestra preparação/build ARM64 e x86_64 em container |
+| `native/scripts/validate_native_outputs.py`, `native/tests/test_validate_native_outputs.py` | Valida classe ELF64, machine por ABI e alinhamento mínimo 16 KB de cada segmento PT_LOAD |

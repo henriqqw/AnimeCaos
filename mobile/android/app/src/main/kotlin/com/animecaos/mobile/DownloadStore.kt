@@ -20,7 +20,6 @@ import androidx.media3.exoplayer.offline.ProgressiveDownloader
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-import org.json.JSONObject
 
 // Owns the single Media3 cache, download index and DownloadManager shared by
 // the trusted download service, the coordinator and the offline player. The
@@ -36,7 +35,7 @@ class DownloadStore private constructor(context: Context) {
         databaseProvider,
     )
     val downloadIndex = DefaultDownloadIndex(databaseProvider)
-    private val downloaderExecutor = Executors.newSingleThreadExecutor { task ->
+    private val downloaderExecutor = Executors.newCachedThreadPool { task ->
         Thread(task, "animecaos-downloader").apply { isDaemon = true }
     }
     val downloadManager = DownloadManager(
@@ -46,7 +45,6 @@ class DownloadStore private constructor(context: Context) {
     )
 
     init {
-        downloadManager.setMaxParallelDownloads(1)
         downloadManager.setMinRetryCount(3)
         // DownloadManager used directly starts paused; the coordinator owns the
         // queue and keeps this unpaused while the app process is alive.
@@ -54,7 +52,7 @@ class DownloadStore private constructor(context: Context) {
     }
 
     companion object {
-        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AnimeCaos/3.3"
+        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AnimeCaos/${BuildConfig.VERSION_NAME}"
 
         @Volatile
         private var instance: DownloadStore? = null
@@ -82,41 +80,6 @@ class DownloadStore private constructor(context: Context) {
                 .setReadTimeoutMs(30_000)
                 .setAllowCrossProtocolRedirects(true)
         }
-
-        // Request headers travel in DownloadRequest.data, not in cache keys:
-        // Media3 reconstructs the source from the request and the custom
-        // downloader reads the headers back for every segment request.
-        fun encodeDownloadData(headers: Map<String, String>): ByteArray {
-            val encoded = JSONObject()
-            val values = JSONObject()
-            for ((name, value) in headers) {
-                if (name.isNotBlank() && value.isNotBlank()) values.put(name, value)
-            }
-            encoded.put("headers", values)
-            return encoded.toString().toByteArray(Charsets.UTF_8)
-        }
-
-        fun parseDownloadHeaders(data: ByteArray?): Map<String, String> {
-            if (data == null || data.isEmpty()) return emptyMap()
-            val encoded = runCatching { JSONObject(String(data, Charsets.UTF_8)) }.getOrNull() ?: return emptyMap()
-            val values = encoded.optJSONObject("headers") ?: return emptyMap()
-            val headers = LinkedHashMap<String, String>()
-            values.keys().forEach { name ->
-                val value = values.optString(name)
-                if (name.isNotBlank() && value.isNotBlank()) headers[name] = value
-            }
-            return headers
-        }
-
-        fun parseHeaders(values: JSONObject?): Map<String, String> {
-            if (values == null) return emptyMap()
-            val headers = LinkedHashMap<String, String>()
-            values.keys().forEach { name ->
-                val value = values.optString(name)
-                if (name.isNotBlank() && value.isNotBlank()) headers[name] = value
-            }
-            return headers
-        }
     }
 }
 
@@ -127,7 +90,7 @@ private class AnimeDownloaderFactory(
 ) : DownloaderFactory {
     override fun createDownloader(request: DownloadRequest): Downloader {
         val upstream: DataSource.Factory = DownloadStore.buildHttpDataSourceFactory(
-            DownloadStore.parseDownloadHeaders(request.data),
+            DownloadHeaders.decode(request.data),
         )
         val cacheFactory = CacheDataSource.Factory()
             .setCache(cache)

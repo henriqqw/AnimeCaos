@@ -2,6 +2,23 @@
 
 > As capturas citadas como `artifacts/...` foram salvas em `mobile/artifacts/` na máquina onde a rodada foi feita. Essa pasta é ignorada pelo Git, então os arquivos não estão no repositório.
 
+## Versão 3.4.0 (26/12/2026)
+
+Ambiente: Windows 10 x64, Temurin JDK 21, SDK 36 e um AVD Android 15 (API 35) x86_64.
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` em `mobile/core` | 4 pacotes passaram |
+| `tsc --noEmit` e Vitest em `mobile/frontend` | 28 testes passaram |
+| `gradlew :app:testDebugUnitTest` | Passou |
+| Testes instrumentados no AVD | 6/6 |
+
+**Jornadas no emulador, com fontes reais:** abertura, tema do sistema, escuro e claro, interface em 100% e 135%, catálogo, busca, detalhes, player (qualidade, fonte, toque duplo, próximo episódio, pular abertura, encerramento, próximo automático, janela flutuante, outro episódio com um flutuando, tela bloqueada), episódio baixado em modo avião, capítulo baixado e lido em modo avião, leitor por rolagem e por páginas com zoom, salvar e restaurar backup, procurar atualização e página de login da AniList.
+
+**Defeitos encontrados nessas jornadas e corrigidos:** ver [CODE_REVIEW.md](CODE_REVIEW.md).
+
+**Não verificado:** aparelho físico, ARM64, login com conta real, atualização por cima de uma versão assinada e temporada inteira em segundo plano.
+
 ## Revisão da PR #56 — downloads em pipeline, polling, autoria e limpeza (26/12/2026)
 
 Validação feita em Windows 11 Pro 10.0.26300 x64 com Go 1.26.12, Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0/NDK 29.0.14206865. O clone de trabalho incluiu `mobile/`, `internal/` e `frontend/public` (assets compartilhados copiados pelo Vite). O frontend não mudou nesta rodada; o Go, o Kotlin e a documentação mudaram.

@@ -32,7 +32,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
     private var ready = false
     private var prepareError = ""
     private var polling = false
-    private var blockedRetryScheduled = false
+    private val claimRetry = Runnable { pump() }
 
     private val progressPoller = object : Runnable {
         override fun run() {
@@ -47,11 +47,6 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
                 main.postDelayed(this, PROGRESS_POLL_MS)
             }
         }
-    }
-
-    private val blockedRetry = Runnable {
-        blockedRetryScheduled = false
-        pump()
     }
 
     private val managerListener = object : DownloadManager.Listener {
@@ -96,8 +91,6 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             main.post { onAppForeground() }
             return
         }
-        main.removeCallbacks(blockedRetry)
-        blockedRetryScheduled = false
         updateProgressPolling()
         pump()
     }
@@ -105,10 +98,16 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
     private fun onEngineEvent(encoded: String) {
         val envelope = runCatching { JSONObject(encoded) }.getOrNull() ?: return
         when (envelope.optString("name")) {
-            "download.request" -> pump()
+            "download.request" -> {
+                // Asking again for an episode takes back its removal.
+                val keys = envelope.optJSONObject("data")?.optJSONArray("keys") ?: JSONArray()
+                for (index in 0 until keys.length()) pendingCancels.remove(keys.optString(index))
+                pump()
+            }
             "download.cancel" -> {
-                val key = envelope.optJSONObject("data")?.optString("key").orEmpty()
-                if (key.isNotBlank()) {
+                val keys = envelope.optJSONObject("data")?.optJSONArray("keys") ?: JSONArray()
+                for (index in 0 until keys.length()) {
+                    val key = keys.optString(index)
                     // A cancel may race with stream resolution (download.plan)
                     // or DownloadHelper.prepare. Remember it while a pump is in
                     // flight so the prepared request is discarded instead of
@@ -162,9 +161,14 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         if (!ready || !pumping.compareAndSet(false, true)) return
         app.callEngineAsync("download.claim", JSONObject()) { outcome ->
             if (outcome.error != null) {
+                // A passing failure must not strand the queue until the app
+                // comes back to the foreground.
                 pumping.set(false)
+                main.removeCallbacks(claimRetry)
+                main.postDelayed(claimRetry, CLAIM_RETRY_MS)
                 return@callEngineAsync
             }
+            outcome.result?.optInt("parallel")?.takeIf { it > 0 }?.let(store.downloadManager::setMaxParallelDownloads)
             val item = outcome.result?.optJSONObject("item")
             if (item == null) {
                 pumping.set(false)
@@ -242,8 +246,8 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             return
         }
         val kind = source.optString("kind").lowercase()
-        val headers = DownloadStore.parseHeaders(source.optJSONObject("headers"))
-        val data = DownloadStore.encodeDownloadData(headers)
+        val headers = DownloadHeaders.parse(source.optJSONObject("headers"))
+        val data = DownloadHeaders.encode(headers)
         val builder = MediaItem.Builder().setUri(url)
         if (kind == "hls") builder.setMimeType(MimeTypes.APPLICATION_M3U8)
         val mediaItem = builder.build()
@@ -328,6 +332,8 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         app.callEngineAsync("download.update", args) { pump() }
     }
 
+    // Android refuses to start the service from the background. The episode goes
+    // back to the queue and onAppForeground takes it up again.
     private fun deferBlockedStart(key: String) {
         lastReported.remove(key)
         pumping.set(false)
@@ -338,13 +344,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             .put("bytesDownloaded", 0L)
             .put("totalBytes", 0L)
             .put("error", "")
-        app.callEngineAsync("download.update", args) { scheduleBlockedRetry() }
-    }
-
-    private fun scheduleBlockedRetry() {
-        if (blockedRetryScheduled) return
-        blockedRetryScheduled = true
-        main.postDelayed(blockedRetry, BLOCKED_RETRY_MS)
+        app.callEngineAsync("download.update", args) { }
     }
 
     private fun isPollable(state: Int): Boolean =
@@ -458,6 +458,6 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
 
     private companion object {
         const val PROGRESS_POLL_MS = 1000L
-        const val BLOCKED_RETRY_MS = 30_000L
+        const val CLAIM_RETRY_MS = 5_000L
     }
 }

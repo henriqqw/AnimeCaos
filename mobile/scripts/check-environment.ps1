@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $sdk = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
-$jdk = if ($env:ANIMECAOS_JDK21) { $env:ANIMECAOS_JDK21 } else { "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot" }
+$jdk = if ($env:ANIMECAOS_JDK21) { $env:ANIMECAOS_JDK21 } else { "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot" }
 
 $required = @{
     "Go 1.26+" = { (Get-Command go -ErrorAction Stop).Source }

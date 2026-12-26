@@ -114,8 +114,8 @@ function Downloads({ ask }: { ask: (removal: Removal) => void }) {
                 <Row
                   key={item.key}
                   cover={item.anime.cover}
-                  title={`${item.anime.title} · Ep. ${formatEpisodeNumber(item.episode.number)}`}
-                  detail={detail}
+                  title={item.anime.title}
+                  detail={`Ep. ${formatEpisodeNumber(item.episode.number)} · ${detail}`}
                   progress={isDownloading(item.status) ? downloadProgress(item) : 0}
                   onOpen={() => app.open({ kind: "anime", anime: item.anime })}
                   openLabel={`Ver detalhes de ${item.anime.title}`}

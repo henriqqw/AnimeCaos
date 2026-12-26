@@ -378,10 +378,10 @@ describe("biblioteca", () => {
     await start();
     click(screen, "Ver downloads");
     const tab = within(await screen.findByRole("main", { name: "Biblioteca" }));
-    expect(tab.getByText("Baixado · Legendado · 300 MB")).toBeTruthy();
+    expect(tab.getByText("Ep. 1 · Baixado · Legendado · 300 MB")).toBeTruthy();
     click(tab, "Assistir Fixture Anime episódio 1");
     await waitFor(() => expect(called("player.prepare", { anime: providerAnime, episode: episodeOne, audio: "legendado" })).toHaveLength(1));
-    expect(tab.getByText("fonte recusou a conexão")).toBeTruthy();
+    expect(tab.getByText("Ep. 2 · fonte recusou a conexão")).toBeTruthy();
     click(tab, "Baixar Fixture Anime episódio 2 de novo");
     await waitFor(() => expect(called("download.enqueue", { anime: providerAnime, episodes: [episodeTwo], audio: "dublado" })).toHaveLength(1));
     click(tab, "Remover tudo");
@@ -393,7 +393,7 @@ describe("biblioteca", () => {
     const failed = [download(episodeOne, { status: "failed" }), download(episodeTwo, { status: "failed", audio: "dublado" })];
     installApi({ "download.list": () => failed });
     await start();
-    click(screen, "Ver downloads: 2 em andamento");
+    click(screen, "Ver downloads");
     fireEvent.click(await screen.findByRole("button", { name: "Repetir os 2 que falharam" }));
     await waitFor(() => expect(called("download.enqueue").map(([, args]) => args.audio)).toEqual(["legendado", "dublado"]));
     expect(await screen.findByText("2 downloads voltaram para a fila.")).toBeTruthy();
@@ -405,7 +405,7 @@ describe("biblioteca", () => {
       download(episodeTwo, { status: "queued", progress: 0 }),
     ] });
     await start();
-    click(screen, "Ver downloads");
+    click(screen, "Ver downloads: 1 em andamento");
     const summary = within(await screen.findByRole("region", { name: "Resumo dos downloads" }));
     expect(summary.getByText(/^1 baixando · 1 na fila/)).toBeTruthy();
     expect(summary.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("20");
@@ -416,7 +416,7 @@ describe("biblioteca", () => {
     installApi({ "download.list": () => items });
     await start();
     click(screen, "Ver downloads: 1 em andamento");
-    expect(await screen.findByText("Baixando 45% · Legendado · 300 MB de 300 MB")).toBeTruthy();
+    expect(await screen.findByText("Ep. 1 · Baixando 45% · Legendado · 300 MB de 300 MB")).toBeTruthy();
     items = [download(episodeOne)];
     emit("download.changed");
     expect(await screen.findByRole("button", { name: "Assistir Fixture Anime episódio 1" })).toBeTruthy();

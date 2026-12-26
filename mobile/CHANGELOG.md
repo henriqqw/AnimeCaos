@@ -1,6 +1,6 @@
 # Changelog Android
 
-## 3.4.2 (26/12/2026)
+## 3.4.3 (26/12/2026)
 
 - Sem mudanças no app; a versão acompanha a do desktop.
 

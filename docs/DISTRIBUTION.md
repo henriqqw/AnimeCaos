@@ -136,6 +136,13 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   seguem com a lista gerada pelo GitHub desde a última release final e
   terminam com os avisos fixos de atualização e assinatura. Releases finais
   são publicadas com `--latest`.
+- O APK Android não sai desse workflow: `mobile/` só existe na `android-mobile`,
+  e a tag `v*` aponta para a `main`. A partir da v3.4.0, o APK de mesma versão é
+  gerado localmente na `android-mobile`, assinado com a chave oficial (fora do
+  repositório) e anexado à release depois da publicação, com um arquivo
+  `.apk.sha256` próprio. `SHA256SUMS` e a assinatura Sigstore cobrem só os
+  pacotes desktop. O atualizador do desktop escolhe o arquivo pelo nome e ignora
+  o APK.
 - `download-browser-runtime.ps1` e `download-browser-runtime-linux.sh` fixam
   versão e hash de Firefox e GeckoDriver e, antes do download, conferem o
   digest do GeckoDriver na API do GitHub. No workflow, essa consulta leva o
@@ -151,7 +158,7 @@ de mídia estão em [`licenses/SOURCE-OFFERS.md`](../licenses/SOURCE-OFFERS.md).
   desconhecido do Windows.
 - A versão da tag deve coincidir com `wails.json` e com o `-version` do pacote.
   Sem `-version`, `cmd/package` e `build-appimage.sh` usam o
-  `info.productVersion` do `wails.json` (3.3.0); o teste
+  `info.productVersion` do `wails.json` (3.4.0); o teste
   `TestVersionDefaultsMatchWailsJSON` exige que `update.Version`,
   `frontend/package.json` e o padrão do `windows.iss` acompanhem esse valor.
   O atualizador verifica a release no começo

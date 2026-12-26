@@ -48,6 +48,7 @@ Um episódio conta como visto ao terminar ou a partir de 80% da duração; o reg
 
 ## Downloads
 
+- **Rede fora da tela:** o Android corta a rede de um app segundos depois que ele deixa a tela. O Go marca o que está em curso (`beginWork`) e o evento `host.work` faz o host consultar `BackgroundWork()`. Enquanto houver algo, `BackgroundWorkService` fica em primeiro plano. Ele é pedido antes de abrir o navegador, porque o Android não deixa iniciá-lo depois.
 - **Episódios:** o Go guarda a fila e o estado; o Media3 baixa para um cache privado, num serviço em primeiro plano. São de um a cinco ao mesmo tempo. Se o Android bloquear o serviço em segundo plano, o item volta para a fila. Falha ao pedir o próximo item é repetida em 5 s.
 - **Offline:** `player.plan` prefere o arquivo baixado e não usa a rede. Sem fonte online, o arquivo do outro áudio serve.
 - **Capítulos:** o Go baixa um CBZ por capítulo com `internal/manga`. Só anda enquanto o processo existe; o que faltar volta na próxima abertura.

@@ -162,7 +162,7 @@ func (e *Engine) recordWatched(anime domain.Anime, episode domain.Episode, durat
 	if added, err := tracking.RecordActivity(e.store, entry, time.Now()); err != nil || !added {
 		return
 	}
-	e.background("sync.failed", func(ctx context.Context) error {
+	e.background(workSync, "sync.failed", func(ctx context.Context) error {
 		return e.tracker.Watched(ctx, anime, episode)
 	})
 }

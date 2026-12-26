@@ -67,6 +67,10 @@ class AnimeCaosApplication : Application() {
                 eventExecutor.execute {
                     while (running.get()) {
                         val event = runCatching { instance.nextEvent(30_000) }.getOrDefault("")
+                        // Before the event: the service has to start while the app
+                        // is still on the screen, and the next event may open the browser.
+                        val work = runCatching { instance.backgroundWork() }.getOrDefault("")
+                        BackgroundWork.setAll(this, ENGINE_WORK, work.split(',').filter { it.isNotEmpty() })
                         if (event.isNotEmpty()) {
                             if (handleCredentialRequest(instance, event)) continue
                             if (handleExternalOpen(instance, event)) continue
@@ -88,6 +92,7 @@ class AnimeCaosApplication : Application() {
     }
 
     fun onAppForeground() {
+        BackgroundWork.ensureRunning(this)
         downloads.onAppForeground()
     }
 
@@ -207,6 +212,7 @@ class AnimeCaosApplication : Application() {
     private data class CredentialResult(val value: String, val code: String)
 
     private companion object {
+        val ENGINE_WORK = setOf(BackgroundWork.LOGIN, BackgroundWork.MANGA, BackgroundWork.SYNC)
         val NETWORK_METHODS = setOf("player.plan", "player.skips", "download.plan")
     }
 }

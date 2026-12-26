@@ -158,7 +158,7 @@ func (e *Engine) runMangaQueue() {
 		return
 	}
 	e.mangaRunning = true
-	e.background("mangaDownload.failed", func(ctx context.Context) error {
+	e.background(workManga, "mangaDownload.failed", func(ctx context.Context) error {
 		for {
 			item, itemCtx, done := e.nextMangaDownload(ctx)
 			if done {

@@ -309,6 +309,9 @@ func TestDownloadClaimFollowsTheParallelSetting(t *testing.T) {
 		if claim.Parallel != 1 {
 			t.Fatalf("simultâneos = %d", claim.Parallel)
 		}
+		if !claim.Waiting {
+			t.Fatal("a fila ainda tem episódio e o host não foi avisado")
+		}
 		if claim.Item != nil {
 			claims++
 		}

@@ -15,7 +15,7 @@ Os caminhos partem de `mobile/`. Esta árvore só existe na branch `android-mobi
 | `backup_mobile.go` | Exportar, restaurar, desfazer |
 | `system.go` | Uso do armazenamento, limpeza de cache, atualização e links |
 | `settings.go` | Preferências e seus limites |
-| `background.go` | Trabalho em segundo plano que termina com o Engine |
+| `background.go` | Trabalho em segundo plano que termina com o Engine; `BackgroundWork` diz ao host o que ainda precisa de rede |
 | `errors.go` | Texto dos erros para a tela |
 | `credentials/`, `nativeactions/` | Pedidos ao cofre e ao navegador do Android |
 | `live_probe_test.go` | Sondagem de rede real, só com `ANIMECAOS_LIVE_PROBE=1` |
@@ -33,6 +33,7 @@ Os caminhos partem de `mobile/`. Esta árvore só existe na branch `android-mobi
 | `PlayerActivity.kt` | Reprodução, troca de episódio e fonte, janela flutuante, progresso |
 | `PlayerScreen.kt` | Controles, toque duplo, botão de pular, erro |
 | `PlaybackPlan.kt`, `PlayerSources.kt` | Leitura do plano e fontes do Media3 |
+| `BackgroundWork.kt` | Serviço em primeiro plano enquanto há login, capítulos, episódios em preparação ou envio às contas |
 | `DownloadCoordinator.kt`, `DownloadStore.kt`, `AnimeCaosDownloadService.kt`, `DownloadHeaders.kt` | Fila, cache, serviço e cabeçalhos dos downloads |
 | `AndroidCredentialVault.kt` | Credenciais cifradas com o Keystore |
 

@@ -172,6 +172,9 @@ class MainActivity : ComponentActivity() {
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, "AnimeCaosBridge", setOf(LocalBridgePolicy.ORIGIN)) { _, message, sourceOrigin, isMainFrame, reply ->
+                // The page can still deliver a message after onDestroy ended the
+                // executors, and execute() would then close the app.
+                if (isDestroyed) return@addWebMessageListener
                 val payload = message.data ?: return@addWebMessageListener
                 val source = runCatching { URI(sourceOrigin.toString()) }.getOrNull()
                 if (source == null || !LocalBridgePolicy.acceptsFrame(source, isMainFrame) || !LocalBridgePolicy.acceptsPayload(payload)) {

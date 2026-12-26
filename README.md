@@ -66,7 +66,7 @@ A versão estável disponível é **v3.4.0**. Os pacotes ficam na [página da re
 | Windows x64 | [Instalador](https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-windows-setup.exe) | 209 MB | Baixe e execute o instalador. |
 | Windows x64 | [ZIP portátil](https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-windows-amd64.zip) | 292 MB | Extraia o ZIP e abra `AnimeCaos.exe`. |
 | Linux x86_64 | [AppImage](https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-x86_64.AppImage) | 286 MB | Torne executável e abra o arquivo. |
-| Android 8+ | [APK](https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-android.apk) | 35 MB | Baixe o APK no celular e permita a instalação de apps dessa fonte. |
+| Android 8+ | [APK](https://github.com/henriqqw/AnimeCaos/releases/download/v3.4.0/AnimeCaos-3.4.0-android.apk) | 36 MB | Baixe o APK no celular e permita a instalação de apps dessa fonte. |
 
 No Linux, pelo terminal:
 

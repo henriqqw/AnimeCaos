@@ -370,6 +370,26 @@ pacotes Windows continuam sem Authenticode, como registra
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
 
+## Release v3.4.0 publicada — 26/12/2026
+
+A [v3.4.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.0) foi publicada em 26/12/2026 às 03:30
+(horário de Brasília) pelo [workflow `51908015117`](https://github.com/henriqqw/AnimeCaos/actions/runs/51908015117).
+A tag aponta para `49fbccc`, o merge da PR #61 na `main`. O workflow não mudou desde a
+v3.3.0, por isso não houve ensaio. O endpoint `/releases/latest` aponta para `v3.4.0`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.4.0-windows-amd64.zip` | 291.905.463 bytes | `7b7f5949f067c112cc6ecb574f03ee1161b2e433535e4462dd88a291fbbc11d1` |
+| `AnimeCaos-3.4.0-windows-setup.exe` | 209.278.618 bytes | `f5957590a358e5153c37ed3bcdfd5e20c71ff749a5dbe6424fee8657dbedc097` |
+| `AnimeCaos-3.4.0-x86_64.AppImage` | 286.464.504 bytes | `bdeb2973cf5be106ef64aaecff98aeb899125ff58a7960c96a2aca7147645040` |
+| `AnimeCaos-3.4.0-android.apk` | 35.812.890 bytes | `76944dbd997b9e5cc9cd7ec0a3b027e798bda3b4f50719a418cac3d8d83e05c1` |
+
+Os hashes de `SHA256SUMS` conferem com os digests da API do GitHub, e o manifesto tem
+assinatura Sigstore. O APK não entra nesse manifesto: foi compilado e assinado
+localmente a partir da `android-mobile` (PR #60) e anexado depois, com o próprio `.sha256`. O certificado
+tem SHA-256 `861055b3c74ae168065d1c6207597467424f1ac22ea27083409e4bd4ed12f209`. Os pacotes
+Windows continuam sem Authenticode.
+
 ## Release v3.3.0 publicada — 15/12/2026
 
 A [v3.3.0](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.3.0) foi publicada em 15/12/2026 às 03:12

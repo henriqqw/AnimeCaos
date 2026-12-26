@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 const { callNative, subscribeNativeEvents } = vi.hoisted(() => ({
   callNative: vi.fn(),
-  subscribeNativeEvents: vi.fn(() => () => {}),
+  subscribeNativeEvents: vi.fn(),
 }));
 vi.mock("./bridge", () => ({ callNative, subscribeNativeEvents }));
 
 import App from "./App";
+import type { NativeEvent } from "./bridge";
 
 const defaults = {
   uiScale: 1,
@@ -31,393 +29,624 @@ const defaults = {
   y: 0,
 };
 
-describe("mobile diagnostics and persisted settings", () => {
-  afterEach(cleanup);
-  beforeEach(() => {
-    callNative.mockReset();
-    subscribeNativeEvents.mockClear();
-    callNative.mockImplementation(async (method: string, args?: typeof defaults) => method === "system.health"
-      ? { ready: true, goVersion: "go-test", contractVersion: 1 }
-      : method === "accounts.profiles" || method === "accounts.login" || method === "accounts.logout" ? []
-        : method === "catalog.discover" ? { trending: [], seasonal: [], warning: "" }
-        : method === "settings.save" ? args : defaults);
-  });
+const anilistAnime = {
+  id: "anilist:1",
+  provider: "anilist",
+  title: "Fixture Anime",
+  cover: "https://fixture.invalid/cover.jpg",
+  banner: "https://fixture.invalid/banner.jpg",
+  description: "Uma sinopse de teste.",
+  score: 8.3,
+  year: 2026,
+  format: "TV",
+  episodeCount: 12,
+};
 
-  it("loads health and settings and saves the selected theme through Go", async () => {
+const providerAnime = {
+  id: "provider:1",
+  provider: "animefire",
+  title: "Fixture Anime",
+  cover: "https://fixture.invalid/cover.jpg",
+  description: "Uma sinopse de teste.",
+  audio: "Legendado",
+};
+
+const episodeOne = { id: "ep-1", animeId: "provider:1", provider: "animefire", title: "Episódio um", number: 1, season: 1, audio: "legendado" };
+const episodeTwo = { id: "ep-2", animeId: "provider:1", provider: "animefire", title: "Episódio dois", number: 2, season: 1, audio: "legendado" };
+const episodeThree = { id: "ep-3", animeId: "provider:1", provider: "animefire", title: "Episódio três", number: 3, season: 1, audio: "legendado" };
+
+const catalogAnimeTwo = {
+  id: "77",
+  provider: "anilist",
+  title: "Segundo Catálogo",
+  cover: "https://fixture.invalid/cover2.jpg",
+  year: 2001,
+  format: "TV",
+  episodeCount: 12,
+};
+
+const mangaFixture = {
+  id: "mg-1",
+  title: "Manga Fixture",
+  description: "Sinopse do mangá de teste.",
+  cover: "https://fixture.invalid/manga.jpg",
+  status: "ongoing",
+  languages: ["pt-br"],
+};
+
+const chapterOne = { id: "chap-1", title: "O começo", number: "1", volume: "1", language: "pt-br", pages: 2, group: "Scan" };
+const chapterTwo = { id: "chap-2", title: "O encontro", number: "2", volume: "1", language: "pt-br", pages: 3, group: "Scan" };
+
+type Handlers = Record<string, (args: any) => unknown>;
+
+let events: Array<(event: NativeEvent) => void> = [];
+let historyFixture: any[] = [];
+
+function installApi(overrides: Handlers = {}) {
+  const base: Handlers = {
+    "system.health": () => ({ ready: true, goVersion: "go-test", contractVersion: 1 }),
+    "settings.get": () => defaults,
+    "settings.save": (args) => args,
+    "accounts.profiles": () => ["anilist", "mal", "discord"].map((provider) => ({ provider, connected: false })),
+    "accounts.login": (args) => ["anilist", "mal", "discord"].map((provider) => ({ provider, connected: provider === args.provider, name: provider === args.provider ? "fixture-user" : undefined })),
+    "accounts.logout": () => ["anilist", "mal", "discord"].map((provider) => ({ provider, connected: false })),
+    "library.get": () => [],
+    "library.favorite": (args) => (args.enabled ? [args.anime] : []),
+    "history.get": () => historyFixture,
+    "history.remove": () => [],
+    "manga.progress.get": () => [],
+    "catalog.discover": () => ({ trending: [anilistAnime], seasonal: [], warning: "" }),
+    "catalog.browse": (args) => ({
+      items: args.page === 1 ? [anilistAnime] : [catalogAnimeTwo],
+      page: args.page,
+      perPage: 30,
+      total: 60,
+      hasNext: args.page === 1,
+      lastPage: 2,
+      sort: args.sort || "az",
+    }),
+    "catalog.search": (args) => ({ items: [providerAnime], page: args.page, hasNext: args.page < 2, warnings: ["A disponibilidade dos episódios não foi validada no Android."] }),
+    "catalog.details": () => ({ anime: providerAnime, episodes: [episodeOne, episodeTwo] }),
+    "player.prepare": () => ({ session: "s-1", audio: "legendado", kind: "hls", quality: "1080p", selectedSource: "animefire", startPosition: 0, resume: false, nextEpisode: true }),
+    "download.list": () => [],
+    "download.enqueue": (args) => (args.episodes || []).map((episode: any) => ({
+      key: `${episode.provider}:${episode.id}`,
+      anime: args.anime,
+      episode,
+      audio: args.audio,
+      status: "queued",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    "download.remove": () => [],
+    "manga.discover": () => ({ featured: [], popular: [mangaFixture], recentlyUpdated: [], publishing: [], categories: [{ id: "cat-1", name: "Ação" }], warning: "" }),
+    "manga.chapters": () => [chapterOne, chapterTwo],
+    "manga.pages": () => [{ index: 0, url: "https://appassets.androidplatform.net/manga/chap-1/0" }, { index: 1, url: "https://appassets.androidplatform.net/manga/chap-1/1" }],
+    "manga.progress.save": (args) => [{ manga: args.manga, chapter: args.chapter, page: args.page, updated: 123 }],
+    "manga.category": () => [mangaFixture],
+    "system.clearCache": () => ({ cleared: true }),
+  };
+  const table = { ...base, ...overrides };
+  callNative.mockImplementation(async (method: string, args?: any) => {
+    const handler = table[method];
+    if (!handler) throw new Error(`Chamada não mockada: ${method}`);
+    return handler(args);
+  });
+}
+
+beforeEach(() => {
+  events = [];
+  historyFixture = [];
+  callNative.mockReset();
+  subscribeNativeEvents.mockReset();
+  subscribeNativeEvents.mockImplementation((listener: (event: NativeEvent) => void) => {
+    events.push(listener);
+    return () => { events = events.filter((item) => item !== listener); };
+  });
+  installApi();
+});
+
+afterEach(() => {
+  cleanup();
+  document.documentElement.dataset.theme = "";
+});
+
+function emitNativeEvent(name: string, data: unknown = {}) {
+  events.forEach((listener) => listener({ version: 1, sequence: Date.now(), name, data }));
+}
+
+describe("AnimeCaos shell", () => {
+  it("carrega o catálogo na tela inicial com navegação inferior", async () => {
     render(<App />);
-    expect(await screen.findByText("Aplicativo conectado")).toBeTruthy();
-    expect(await screen.findByRole("combobox", { name: "Tema" })).toBeTruthy();
-    fireEvent.change(screen.getByRole("combobox", { name: "Tema" }), { target: { value: "dark" } });
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, theme: "dark" }));
-    expect((screen.getByRole("combobox", { name: "Tema" }) as HTMLSelectElement).value).toBe("dark");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    fireEvent.change(screen.getByRole("combobox", { name: "Tema" }), { target: { value: "light" } });
-    expect((screen.getByRole("combobox", { name: "Tema" }) as HTMLSelectElement).value).toBe("light");
-    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(await screen.findByRole("heading", { name: "Fixture Anime" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Destaque: Fixture Anime" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Em alta" })).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    for (const label of ["Início", "Catálogo", "Busca", "Mangás", "Biblioteca", "Ajustes"]) {
+      expect(within(nav).getByRole("button", { name: label })).toBeTruthy();
+    }
+    const brand = screen.getByLabelText("AnimeCaos");
+    expect(brand.textContent).toBe("AAnimeCaos");
+    expect(brand.textContent).not.toContain("Edition Mobile");
   });
 
-  it("autosaves Android-supported playback, audio, scale, and download preferences", async () => {
-    render(<App />);
-    await screen.findByText("Aplicativo conectado");
-    expect(screen.getByText(/Reprodução e fila de downloads ainda não estão conectadas/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Reproduzir próximo episódio automaticamente" }));
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, autoplay: false }));
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Áudio preferido" }), { target: { value: "dublado" } });
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, autoplay: false, audio: "dublado" }));
-
-    fireEvent.change(screen.getByRole("slider", { name: "Escala da interface" }), { target: { value: "1.25" } });
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, autoplay: false, audio: "dublado", uiScale: 1.25 }));
-
-    fireEvent.change(screen.getByRole("slider", { name: "Downloads simultâneos" }), { target: { value: "4" } });
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, autoplay: false, audio: "dublado", uiScale: 1.25, concurrent: 4 }));
-  });
-
-  it("keeps the last edited preference when saves resolve out of order", async () => {
-    const pending: Array<(value: typeof defaults) => void> = [];
-    callNative.mockImplementation((method: string, args?: typeof defaults) => method === "system.health"
-      ? Promise.resolve({ ready: true, goVersion: "go-test", contractVersion: 1 })
-      : method === "accounts.profiles" ? Promise.resolve([])
-        : method === "catalog.discover" ? Promise.resolve({ trending: [], seasonal: [], warning: "" })
-        : method === "settings.save" ? new Promise((resolve) => pending.push(resolve)) : Promise.resolve(defaults));
-
-    render(<App />);
-    await screen.findByText("Aplicativo conectado");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Reproduzir próximo episódio automaticamente" }));
-    await waitFor(() => expect(pending).toHaveLength(1));
-    fireEvent.change(screen.getByRole("combobox", { name: "Áudio preferido" }), { target: { value: "dublado" } });
-    pending[0]({ ...defaults, autoplay: false });
-    await waitFor(() => expect(pending).toHaveLength(2));
-    pending[1]({ ...defaults, autoplay: false, audio: "dublado" });
-    expect(await screen.findByText("Preferências salvas")).toBeTruthy();
-    expect((screen.getByRole("combobox", { name: "Áudio preferido" }) as HTMLSelectElement).value).toBe("dublado");
-  });
-
-  it("shows a retry action when autosave fails", async () => {
-    callNative.mockImplementation(async (method: string, args?: typeof defaults) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      if (method === "settings.save") throw new Error("Banco indisponível");
-      return defaults;
+  it("navega o catálogo completo, filtra, carrega mais páginas e abre detalhes", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    installApi({
+      "catalog.browse": (args) => {
+        calls.push(args);
+        return {
+          items: args.page === 1 ? [anilistAnime] : [catalogAnimeTwo],
+          page: args.page,
+          perPage: 30,
+          total: 60,
+          hasNext: args.page === 1,
+          lastPage: 2,
+          sort: args.sort || "az",
+        };
+      },
     });
     render(<App />);
-    await screen.findByRole("combobox", { name: "Tema" });
-    fireEvent.change(screen.getByRole("combobox", { name: "Tema" }), { target: { value: "dark" } });
-    expect((await screen.findByRole("alert")).textContent).toContain("Banco indisponível");
-    fireEvent.click(screen.getByRole("button", { name: "Tentar salvar novamente" }));
-    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, theme: "dark" }));
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Catálogo" }));
+    const region = await screen.findByRole("region", { name: "Catálogo de animes" });
+    expect(await within(region).findByRole("heading", { name: "Todos os animes" })).toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Ver detalhes de Fixture Anime" })).toBeTruthy();
+    expect(calls[0]).toEqual({ page: 1, sort: "az" });
+    expect(within(region).getByText(/5\.000 títulos/)).toBeTruthy();
+
+    fireEvent.click(within(region).getByRole("button", { name: "Carregar mais títulos" }));
+    expect(await within(region).findByRole("button", { name: "Ver detalhes de Segundo Catálogo" })).toBeTruthy();
+    expect(calls[1]).toEqual({ page: 2, sort: "az" });
+    expect(within(region).queryByRole("button", { name: "Carregar mais títulos" })).toBeNull();
+
+    fireEvent.click(within(region).getByRole("button", { name: "Filme" }));
+    await waitFor(() => expect(calls.some((args) => args.format === "MOVIE" && args.page === 1)).toBe(true));
+    expect(within(region).getByRole("button", { name: "Limpar filtros" })).toBeTruthy();
+    fireEvent.change(within(region).getByRole("combobox", { name: "Status" }), { target: { value: "FINISHED" } });
+    await waitFor(() => expect(calls.some((args) => args.format === "MOVIE" && args.status === "FINISHED")).toBe(true));
+    fireEvent.change(within(region).getByRole("combobox", { name: "Ano" }), { target: { value: "2024" } });
+    await waitFor(() => expect(calls.some((args) => args.year === 2024 && args.status === "FINISHED")).toBe(true));
+    fireEvent.change(within(region).getByRole("combobox", { name: "Gênero" }), { target: { value: "Action" } });
+    await waitFor(() => expect(calls.some((args) => args.genre === "Action" && args.year === 2024)).toBe(true));
+
+    fireEvent.change(within(region).getByRole("searchbox", { name: "Buscar no catálogo" }), { target: { value: "naruto" } });
+    fireEvent.click(within(region).getByRole("button", { name: "Buscar" }));
+    await waitFor(() => expect(calls.some((args) => args.query === "naruto" && args.sort === "relevance" && args.page === 1)).toBe(true));
+    expect(within(region).queryByRole("button", { name: "A–Z" })).toBeNull();
+    expect(await within(region).findByRole("heading", { name: /Resultados para/ })).toBeTruthy();
+
+    fireEvent.click(within(region).getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(calls.some((args) => args.query === undefined && args.sort === "az" && args.page === 1 && args.year === undefined)).toBe(true));
+    fireEvent.click(await within(region).findByRole("button", { name: "Ver detalhes de Fixture Anime" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    expect(dialog).toBeTruthy();
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("catalog.details", { anime: anilistAnime }, expect.anything()));
   });
 
-  it("connects supported accounts through the Android Go contract and leaves MAL gated", async () => {
-    callNative.mockImplementation(async (method: string, args?: { provider: string }) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return ["anilist", "mal", "discord"].map((provider) => ({ provider, connected: false }));
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      if (method === "accounts.login") return [{ provider: args?.provider, connected: true, name: "fixture-user" }];
-      return [];
+  it("mostra erro do catálogo e permite tentar novamente", async () => {
+    let attempts = 0;
+    installApi({
+      "catalog.browse": (args) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("AniList indisponível");
+        return { items: [anilistAnime], page: 1, perPage: 30, total: 1, hasNext: false, lastPage: 1, sort: args.sort || "az" };
+      },
     });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Contas" })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Conectar" })[0]);
-    expect(await screen.findByText("Conectado como fixture-user")).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("accounts.login", { provider: "anilist" });
-    expect(screen.getByRole("button", { name: "Configurar MyAnimeList" })).toHaveProperty("disabled", true);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Catálogo" }));
+    const region = await screen.findByRole("region", { name: "Catálogo de animes" });
+    expect(await within(region).findByText("AniList indisponível")).toBeTruthy();
+    fireEvent.click(within(region).getByRole("button", { name: "Tentar novamente" }));
+    expect(await within(region).findByRole("button", { name: "Ver detalhes de Fixture Anime" })).toBeTruthy();
+    expect(attempts).toBe(2);
   });
 
-  it("renders discovery shelves returned by the shared catalog contract", async () => {
-    callNative.mockImplementation(async (method: string) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return {
-        trending: [{ id: "anilist:701", title: "Fixture Anime", cover: "https://fixture.invalid/cover.jpg", score: 8.3, year: 2026, format: "TV" }],
-        seasonal: [], warning: "",
-      };
-      return [];
+  it("não repete sozinho a página que falhou no catálogo e só tenta de novo pelo usuário", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    let failPageTwo = true;
+    installApi({
+      "catalog.browse": (args) => {
+        calls.push(args);
+        if (args.page === 1) {
+          return { items: [anilistAnime], page: 1, perPage: 30, total: 60, hasNext: true, lastPage: 2, sort: args.sort || "az" };
+        }
+        if (failPageTwo) throw new Error("Página 2 indisponível");
+        return { items: [catalogAnimeTwo], page: 2, perPage: 30, total: 60, hasNext: false, lastPage: 2, sort: args.sort || "az" };
+      },
     });
-    render(<App />);
-    expect(await screen.findByRole("heading", { name: "Em alta" })).toBeTruthy();
-    expect(screen.getByText("Fixture Anime")).toBeTruthy();
-    expect(screen.getByText("2026 · TV · 8.3/10")).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("catalog.discover", {});
+    const timers = new Set<number>();
+    class VisibleIntersectionObserver {
+      private elements = new Set<Element>();
+      private callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
+      observe(element: Element) {
+        this.elements.add(element);
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          if (!this.elements.has(element)) return;
+          this.callback(
+            [{ isIntersecting: true, target: element } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        }, 0);
+        timers.add(timer);
+      }
+      unobserve(element: Element) { this.elements.delete(element); }
+      disconnect() { this.elements.clear(); }
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "Fixture Anime" });
+      fireEvent.click(screen.getByRole("button", { name: "Catálogo" }));
+      const region = await screen.findByRole("region", { name: "Catálogo de animes" });
+      expect(await within(region).findByText("Página 2 indisponível")).toBeTruthy();
+      const pageTwoCalls = () => calls.filter((args) => args.page === 2).length;
+      expect(pageTwoCalls()).toBe(1);
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+      expect(pageTwoCalls()).toBe(1);
+
+      failPageTwo = false;
+      fireEvent.click(within(region).getByRole("button", { name: "Tentar novamente" }));
+      expect(await within(region).findByRole("button", { name: "Ver detalhes de Segundo Catálogo" })).toBeTruthy();
+      expect(pageTwoCalls()).toBe(2);
+    } finally {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("searches the shared catalog and labels results as not playback-verified", async () => {
-    callNative.mockImplementation(async (method: string, args?: { query?: string; page?: number }) => {
-      if (method === "catalog.search") return {
-        items: [{ id: "animefire:1", provider: "animefire", title: "Fixture Search", cover: "", score: 8.2, year: 2024, format: "TV" }],
-        page: args?.page, hasNext: true, warnings: ["Some providers failed", "A disponibilidade dos episódios não foi validada no Android."],
-      };
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      return defaults;
-    });
+  it("fecha os detalhes do anime pelo Voltar do Android usando o histórico da WebView", async () => {
+    window.history.replaceState(null, "");
     render(<App />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar anime" }), { target: { value: "Fixture Search" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-
-    expect(await screen.findByText("Fixture Search")).toBeTruthy();
-    expect(screen.getByText("Disponibilidade de reprodução não verificada no Android.")).toBeTruthy();
-    expect(screen.queryByText("A disponibilidade dos episódios não foi validada no Android.")).toBeNull();
-    expect(screen.getByText("Some providers failed")).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("catalog.search", { query: "Fixture Search", page: 1 }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(screen.getByRole("button", { name: "Próxima página" })).toBeTruthy();
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    expect(await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeNull());
   });
 
-  it("opens anime details, preserves unknown seasons, and does not fake playback", async () => {
-    callNative.mockImplementation(async (method: string, args?: { query?: string; page?: number; anime?: { id?: string; provider?: string } }) => {
-      if (method === "catalog.search") return {
-        items: [{ id: "anime-1", provider: "fixture", title: "Detail Fixture", cover: "", score: 8.2, year: 2024, format: "TV" }],
-        page: args?.page, hasNext: false, warnings: [],
-      };
-      if (method === "catalog.details") return {
-        anime: { id: args?.anime?.id, provider: args?.anime?.provider, title: "Detail Fixture", description: "Fixture synopsis" },
-        episodes: [
-          { id: "e1", animeId: "anime-1", provider: "fixture", title: "First", number: 1, season: 1 },
-          { id: "e2", animeId: "anime-1", provider: "fixture", title: "Unclassified", number: 2, season: 0 },
-        ],
-      };
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      return defaults;
-    });
+  it("mantém o histórico sincronizado ao fechar os detalhes pelo botão Voltar", async () => {
+    window.history.replaceState(null, "");
     render(<App />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar anime" }), { target: { value: "Detail Fixture" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes: Detail Fixture" }));
-    expect(await screen.findByRole("heading", { name: "Detalhes de Detail Fixture" })).toBeTruthy();
-    expect(screen.getByText("Fixture synopsis")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Temporada 1" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Temporada sem número" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Episódio 1: First" }));
-    expect(screen.getByText("A reprodução ainda não está integrada no Android." )).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("catalog.details", { anime: expect.objectContaining({ id: "anime-1", provider: "fixture" }) }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    fireEvent.click(screen.getByRole("button", { name: "Voltar aos resultados" }));
-    expect(screen.queryByRole("heading", { name: "Detalhes de Detail Fixture" })).toBeNull();
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeNull());
+    expect(window.history.state).toBeNull();
   });
 
-  it("cancels replaced details and ignores a late response from the previous card", async () => {
-    const requests: Array<{ animeID: string; resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
-    callNative.mockImplementation((method: string, args?: { query?: string; page?: number; anime?: { id?: string } }, options?: { signal?: AbortSignal }) => {
-      if (method === "catalog.search") return Promise.resolve({ items: [
-        { id: "anime-1", provider: "fixture", title: "First Anime", cover: "", score: 0, year: 0, format: "" },
-        { id: "anime-2", provider: "fixture", title: "Second Anime", cover: "", score: 0, year: 0, format: "" },
-      ], page: args?.page, hasNext: false, warnings: [] });
-      if (method === "catalog.details") return new Promise((resolve) => requests.push({ animeID: args?.anime?.id ?? "", resolve, signal: options?.signal }));
-      if (method === "system.health") return Promise.resolve({ ready: true, goVersion: "go-test", contractVersion: 1 });
-      if (method === "accounts.profiles") return Promise.resolve([]);
-      if (method === "catalog.discover") return Promise.resolve({ trending: [], seasonal: [], warning: "" });
-      return Promise.resolve(defaults);
-    });
+  it("busca animes, abre detalhes e prepara o episódio para o player nativo", async () => {
     render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Busca" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar anime" }), { target: { value: "fixture" } });
     fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes: First Anime" }));
-    await waitFor(() => expect(requests).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Ver detalhes: Second Anime" }));
-    await waitFor(() => expect(requests).toHaveLength(2));
-    expect(requests[0].signal?.aborted).toBe(true);
-    requests[1].resolve({ anime: { id: "anime-2", provider: "fixture", title: "Second Anime" }, episodes: [] });
-    expect(await screen.findByRole("heading", { name: "Detalhes de Second Anime" })).toBeTruthy();
-    requests[0].resolve({ anime: { id: "anime-1", provider: "fixture", title: "First Anime" }, episodes: [] });
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Detalhes de First Anime" })).toBeNull());
+    expect(await screen.findByRole("heading", { name: /Resultados para/ })).toBeTruthy();
+    expect(screen.queryByText(/disponibilidade dos episódios não foi validada/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ver detalhes de Fixture Anime" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    expect(await within(dialog).findByRole("button", { name: "Reproduzir episódio 1: Episódio um" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Reproduzir episódio 2: Episódio dois" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Minha Lista" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reproduzir episódio 1: Episódio um" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("player.prepare", expect.objectContaining({
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+    }), expect.anything()));
+    expect(await screen.findByText(/Abrindo episódio 1 · Legendado · 1080p · AnimeFire/)).toBeTruthy();
   });
 
-  it("retries a failed details request and shows the empty episode state", async () => {
-    let detailCalls = 0;
-    callNative.mockImplementation(async (method: string, args?: { query?: string; page?: number }) => {
-      if (method === "catalog.search") return { items: [
-        { id: "empty-1", provider: "fixture", title: "Empty Fixture", cover: "", score: 0, year: 0, format: "" },
-      ], page: args?.page, hasNext: false, warnings: [] };
-      if (method === "catalog.details") {
-        detailCalls++;
-        if (detailCalls === 1) throw new Error("Provider temporarily unavailable");
-        return { anime: { id: "empty-1", provider: "fixture", title: "Empty Fixture" }, episodes: [] };
-      }
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      return defaults;
+  it("mostra erros de preparação sem sair dos detalhes", async () => {
+    installApi({ "player.prepare": () => { throw new Error("nenhuma fonte de vídeo disponível para este episódio"); } });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    const episode = await within(dialog).findByRole("button", { name: "Reproduzir episódio 1: Episódio um" });
+    fireEvent.click(episode);
+    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    expect(within(dialog).getByRole("alert").textContent).toContain("nenhuma fonte de vídeo disponível");
+  });
+
+  it("adiciona e remove o anime da Minha Lista", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Minha Lista" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("library.favorite", { anime: providerAnime, enabled: true }));
+    expect(await within(dialog).findByRole("button", { name: "Na Minha Lista" })).toBeTruthy();
+  });
+
+  it("continua do histórico e atualiza a lista quando o player salva progresso", async () => {
+    historyFixture = [{
+      key: "animefire:provider:1",
+      anime: providerAnime,
+      episode: episodeThree,
+      position: 600,
+      duration: 1440,
+      progress: 42,
+      completed: false,
+      updated: 100,
+    }];
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Continuar Fixture Anime episódio 3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Histórico" }));
+    const historyPanel = screen.getByRole("tabpanel", { name: "Histórico de animes" });
+    expect(within(historyPanel).getByText("Ep. 3 · 10:00 de 24:00")).toBeTruthy();
+    fireEvent.click(within(historyPanel).getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("player.prepare", expect.objectContaining({
+      anime: providerAnime,
+      episode: episodeThree,
+    }), expect.anything()));
+
+    historyFixture = [{ ...historyFixture[0], position: 1440, progress: 100, completed: true, updated: 101 }];
+    emitNativeEvent("history.changed", { episodeId: "ep-3", completed: true });
+    expect(await within(historyPanel).findByText("Ep. 3 concluído")).toBeTruthy();
+    expect(within(historyPanel).getByRole("button", { name: "Assistir novamente" })).toBeTruthy();
+  });
+
+  it("remove um item do histórico", async () => {
+    historyFixture = [{ key: "animefire:provider:1", anime: providerAnime, episode: episodeThree, position: 600, duration: 1440, progress: 42, completed: false, updated: 100 }];
+    installApi({ "history.remove": () => [] });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Histórico" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remover Fixture Anime do histórico" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("history.remove", { key: "animefire:provider:1" }));
+  });
+
+  it("salva tema, áudio e autoplay em Ajustes e aplica o tema", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dublado" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, audio: "dublado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claro" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, audio: "dublado", theme: "light" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Reproduzir próximo episódio automaticamente" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("settings.save", { ...defaults, audio: "dublado", theme: "light", autoplay: false }));
+  });
+
+  it("mostra erro ao salvar configurações e permite tentar novamente", async () => {
+    installApi({ "settings.save": (args) => { if (args.theme === "dark") throw new Error("Banco indisponível"); return args; } });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Escuro" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Banco indisponível");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar salvar novamente" }));
+    await waitFor(() => expect(callNative.mock.calls.filter(([method]) => method === "settings.save")).toHaveLength(2));
+  });
+
+  it("conecta contas suportadas e mantém MAL desabilitado", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const accounts = await screen.findByRole("region", { name: "Contas" });
+    fireEvent.click(within(accounts).getAllByRole("button", { name: "Conectar" })[0]);
+    expect(await within(accounts).findByText("Conectado como fixture-user")).toBeTruthy();
+    expect(callNative).toHaveBeenCalledWith("accounts.login", { provider: "anilist" });
+    expect(within(accounts).getByRole("button", { name: "Configurar MyAnimeList" })).toHaveProperty("disabled", true);
+  });
+
+  it("explora mangás, abre capítulos no leitor e registra o progresso inicial", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Mangás" }));
+    expect(await screen.findByRole("heading", { name: "Populares" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver capítulos de Manga Fixture" }));
+
+    const mangaDialog = await screen.findByRole("dialog", { name: "Detalhes de Manga Fixture" });
+    const chapter = await within(mangaDialog).findByRole("button", { name: /O começo/ });
+    fireEvent.click(chapter);
+    expect(await screen.findByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeTruthy();
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("manga.pages", { chapterId: "chap-1" }, expect.anything()));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("manga.progress.save", { manga: mangaFixture, chapter: chapterOne, page: 0 }));
+    expect(await screen.findByRole("img", { name: "Página 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar leitor" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeNull());
+  });
+
+  it("Voltar fecha primeiro o leitor e depois os detalhes do mangá pelo histórico", async () => {
+    window.history.replaceState(null, "");
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Mangás" }));
+    expect(await screen.findByRole("heading", { name: "Populares" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver capítulos de Manga Fixture" }));
+    const mangaDialog = await screen.findByRole("dialog", { name: "Detalhes de Manga Fixture" });
+    fireEvent.click(await within(mangaDialog).findByRole("button", { name: /O começo/ }));
+    expect(await screen.findByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Detalhes de Manga Fixture" })).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Manga Fixture" })).toBeNull());
+    expect(window.history.state).toBeNull();
+  });
+
+  it("enfileira download de um episódio, de uma temporada e de todos os episódios", async () => {
+    const seasonTwoEpisode = { id: "ep-4", animeId: "provider:1", provider: "animefire", title: "Episódio extra", number: 1, season: 2, audio: "legendado" };
+    const enqueued: any[] = [];
+    installApi({
+      "catalog.details": () => ({ anime: providerAnime, episodes: [episodeOne, episodeTwo, seasonTwoEpisode] }),
+      "download.enqueue": (args) => {
+        enqueued.push(args);
+        return args.episodes.map((episode: any) => ({
+          key: `${episode.provider}:${episode.id}`,
+          anime: args.anime,
+          episode,
+          audio: args.audio,
+          status: "queued",
+          progress: 0,
+          bytesDownloaded: 0,
+          totalBytes: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }));
+      },
     });
     render(<App />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar anime" }), { target: { value: "empty fixture" } });
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Baixar episódio 1 para assistir offline" }));
+    await waitFor(() => expect(enqueued).toHaveLength(1));
+    expect(enqueued[0]).toEqual({ anime: providerAnime, episodes: [episodeOne], audio: "legendado" });
+    expect(await screen.findByText(/1 episódio adicionado à fila de downloads offline/)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Cancelar download do episódio 1" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Temporada 2" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Baixar temporada 2 (1)" }));
+    await waitFor(() => expect(enqueued).toHaveLength(2));
+    expect(enqueued[1].episodes).toEqual([seasonTwoEpisode]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Baixar todos (3)" }));
+    await waitFor(() => expect(enqueued).toHaveLength(3));
+    expect(enqueued[2].episodes).toEqual([episodeOne, episodeTwo, seasonTwoEpisode]);
+  });
+
+  it("mostra downloads na biblioteca e assiste ao episódio baixado offline", async () => {
+    const completed = {
+      key: "animefire:ep-1",
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+      status: "completed",
+      progress: 100,
+      bytesDownloaded: 1000,
+      totalBytes: 1000,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    installApi({
+      "download.list": () => [completed],
+      "settings.get": () => ({ ...defaults, audio: "dublado" }),
+      "player.prepare": () => ({ session: "s-offline", audio: "legendado", kind: "offline", startPosition: 0, resume: false, nextEpisode: false, offline: true, downloadKey: "animefire:ep-1" }),
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText(/Ep\. 1 · Legendado · Disponível offline/)).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Assistir offline" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("player.prepare", expect.objectContaining({
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+    }), expect.anything()));
+    expect(await screen.findByText(/Abrindo episódio 1 · Offline · Legendado/)).toBeTruthy();
+  });
+
+  it("repete o download falho no áudio original do item", async () => {
+    const failed = {
+      key: "animefire:ep-1",
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "dublado",
+      status: "failed",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      error: "fonte recusou a conexão",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const enqueued: any[] = [];
+    installApi({
+      "download.list": () => [failed],
+      "download.enqueue": (args) => {
+        enqueued.push(args);
+        return [{ ...failed, audio: args.audio, status: "queued", error: undefined }];
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText("fonte recusou a conexão")).toBeTruthy();
+    expect(within(panel).getByText(/Ep\. 1 · Dublado · Download falhou/)).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(enqueued).toHaveLength(1));
+    expect(enqueued[0]).toEqual({ anime: providerAnime, episodes: [episodeOne], audio: "dublado" });
+    expect(await screen.findByText(/1 episódio adicionado à fila de downloads offline/)).toBeTruthy();
+  });
+
+  it("atualiza progresso por evento nativo e remove um download", async () => {
+    const downloading = {
+      key: "animefire:ep-2",
+      anime: providerAnime,
+      episode: episodeTwo,
+      audio: "legendado",
+      status: "downloading",
+      progress: 45,
+      bytesDownloaded: 450,
+      totalBytes: 1000,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    let current = [downloading];
+    installApi({
+      "download.list": () => current,
+      "download.remove": (args) => {
+        current = current.filter((item) => item.key !== args.key);
+        return current;
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText(/Ep\. 2 · Legendado · Baixando 45%/)).toBeTruthy();
+
+    current = [{ ...downloading, status: "completed", progress: 100, bytesDownloaded: 1000 }];
+    emitNativeEvent("download.changed", { key: "animefire:ep-2", status: "completed" });
+    expect(await within(panel).findByRole("button", { name: "Assistir offline" })).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Remover download de Fixture Anime episódio 2" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("download.remove", { key: "animefire:ep-2" }));
+    expect(await within(panel).findByText("Nenhum download ainda")).toBeTruthy();
+  });
+
+  it("busca mangás e limpa o cache de catálogo", async () => {
+    installApi({ "manga.search": (args) => (args.query === "vazio" ? [] : [mangaFixture]) });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Mangás" }));
+    await screen.findByRole("heading", { name: "Populares" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar mangá" }), { target: { value: "fixture" } });
     fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes: Empty Fixture" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Provider temporarily unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    expect(await screen.findByText("Nenhum episódio disponível nesta fonte.")).toBeTruthy();
-    expect(detailCalls).toBe(2);
-  });
+    expect(await screen.findByRole("heading", { name: "Resultados" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver capítulos de Manga Fixture" })).toBeTruthy();
 
-  it("loads the next catalog search page only when the response has more results", async () => {
-    const pages: Array<{ query: string; page: number }> = [];
-    callNative.mockImplementation(async (method: string, args?: { query?: string; page?: number }) => {
-      if (method === "catalog.search") {
-        pages.push({ query: args?.query ?? "", page: args?.page ?? 0 });
-        return { items: [{ id: `page-${args?.page}`, provider: "fixture", title: `Page ${args?.page}`, cover: "", score: 0, year: 0, format: "" }], page: args?.page, hasNext: args?.page === 1, warnings: [] };
-      }
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      return defaults;
-    });
-    render(<App />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar anime" }), { target: { value: "page test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    expect(await screen.findByText("Page 1")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
-    expect(await screen.findByText("Page 2")).toBeTruthy();
-    expect(pages).toEqual([{ query: "page test", page: 1 }, { query: "page test", page: 2 }]);
-  });
-
-  it("cancels replaced search and ignores its late response", async () => {
-    const pending: Array<{ query: string; resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
-    callNative.mockImplementation((method: string, args?: { query?: string }, options?: { signal?: AbortSignal }) => {
-      if (method === "catalog.search") return new Promise((resolve) => pending.push({ query: args?.query ?? "", resolve, signal: options?.signal }));
-      if (method === "system.health") return Promise.resolve({ ready: true, goVersion: "go-test", contractVersion: 1 });
-      if (method === "accounts.profiles") return Promise.resolve([]);
-      if (method === "catalog.discover") return Promise.resolve({ trending: [], seasonal: [], warning: "" });
-      return Promise.resolve(defaults);
-    });
-    render(<App />);
-    const input = screen.getByRole("searchbox", { name: "Buscar anime" });
-    fireEvent.change(input, { target: { value: "old query" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    await waitFor(() => expect(pending).toHaveLength(1));
-    fireEvent.change(input, { target: { value: "new query" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    await waitFor(() => expect(pending).toHaveLength(2));
-    expect(pending[0].signal?.aborted).toBe(true);
-    pending[1].resolve({ items: [{ id: "new", title: "New result", cover: "", score: 0, year: 0, format: "" }], page: 1, hasNext: false, warnings: [] });
-    expect(await screen.findByText("New result")).toBeTruthy();
-    pending[0].resolve({ items: [{ id: "old", title: "Old result", cover: "", score: 0, year: 0, format: "" }], page: 1, hasNext: false, warnings: [] });
-    await waitFor(() => expect(screen.queryByText("Old result")).toBeNull());
-  });
-});
-
-describe("responsive catalog layout", () => {
-  it("keeps the horizontal shelves inside a shrinkable viewport column", () => {
-    const css = readFileSync(resolve(process.cwd(), "src/style.css"), "utf8");
-    const shell = css.match(/\.mobile-shell\s*\{([^}]*)\}/)?.[1] ?? "";
-    const shelves = css.match(/\.discovery-items\s*\{([^}]*)\}/)?.[1] ?? "";
-    const root = css.match(/html,\s*body,\s*#root\s*\{([^}]*)\}/)?.[1] ?? "";
-    const accounts = css.match(/\.account-row\s*\{([^}]*)\}/)?.[1] ?? "";
-    const viewSections = css.match(/\.library-view,\s*\.history-view\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(shell).toMatch(/width\s*:\s*auto/);
-    expect(root).toMatch(/min-width\s*:\s*0/);
-    expect(shell).toMatch(/grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/);
-    expect(shell).toMatch(/min-width\s*:\s*0/);
-    expect(shelves).toMatch(/min-width\s*:\s*0/);
-    expect(shelves).toMatch(/overflow-x\s*:\s*auto/);
-    expect(accounts).toMatch(/grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/);
-    expect(accounts).toMatch(/min-width\s*:\s*0/);
-    expect(viewSections).toMatch(/scroll-margin-top\s*:\s*78px/);
-  });
-});
-
-describe("mobile library and history navigation", () => {
-  afterEach(cleanup);
-  it("loads the saved library and explicit empty history without fabricating progress", async () => {
-    callNative.mockImplementation(async (method: string) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      if (method === "library.get") return [{ id: "saved-1", provider: "animefire", title: "Saved fixture", cover: "", score: 0, year: 0, format: "" }];
-      if (method === "history.get") return [];
-      return defaults;
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Minha Lista" }));
-    expect(await screen.findByRole("heading", { name: "Minha Lista" })).toBeTruthy();
-    expect(screen.getByText("Saved fixture")).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("library.get", {});
-    fireEvent.click(screen.getByRole("button", { name: "Histórico" }));
-    expect(await screen.findByText("Seu histórico está vazio neste aparelho." )).toBeTruthy();
-    expect(screen.getByText("O histórico será criado quando a reprodução Android estiver integrada." )).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("history.get", {});
-  });
-
-  it("adds and removes a favorite from details and refreshes Minha Lista", async () => {
-    const favorite = { id: "saved-1", provider: "animefire", title: "Saved fixture", cover: "", score: 0, year: 0, format: "" };
-    let saved: typeof favorite[] = [];
-    callNative.mockImplementation(async (method: string, args?: { anime?: typeof favorite; enabled?: boolean; query?: string; page?: number }) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [favorite], seasonal: [], warning: "" };
-      if (method === "library.get") return saved;
-      if (method === "history.get") return [];
-      if (method === "library.favorite") {
-        saved = args?.enabled ? [args.anime ?? favorite] : [];
-        return saved;
-      }
-      if (method === "catalog.details") return { anime: favorite, episodes: [] };
-      return defaults;
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes: Saved fixture" }));
-    const add = await screen.findByRole("button", { name: "Adicionar à Minha Lista" });
-    fireEvent.click(add);
-    expect(await screen.findByRole("button", { name: "Remover da Minha Lista" })).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("library.favorite", { anime: expect.objectContaining({ id: "saved-1", provider: "animefire" }), enabled: true });
-    fireEvent.click(screen.getByRole("button", { name: "Minha Lista" }));
-    expect(await screen.findByText("Saved fixture")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Histórico" }));
-    fireEvent.click(screen.getByRole("button", { name: "Minha Lista" }));
-    fireEvent.click(screen.getByRole("button", { name: "Ver detalhes: Saved fixture" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Remover da Minha Lista" }));
-    expect(callNative).toHaveBeenCalledWith("library.favorite", { anime: expect.objectContaining({ id: "saved-1" }), enabled: false });
-  });
-
-  it("scrolls the selected main view into the viewport after navigating from details", async () => {
-    const scrollIntoView = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
-    const favorite = { id: "saved-1", provider: "animefire", title: "Saved fixture", cover: "", score: 0, year: 0, format: "" };
-    callNative.mockImplementation(async (method: string) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [favorite], seasonal: [], warning: "" };
-      if (method === "library.get" || method === "history.get") return [];
-      if (method === "catalog.details") return { anime: favorite, episodes: [] };
-      return defaults;
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes: Saved fixture" }));
-    await screen.findByRole("heading", { name: "Detalhes de Saved fixture" });
-    scrollIntoView.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Minha Lista" }));
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "instant", block: "start" }));
-    expect(screen.getByRole("heading", { name: "Minha Lista" })).toBeTruthy();
-  });
-
-  it("removes only the selected history entry without offering playback resume", async () => {
-    let history = [{ key: "animefire:a1", anime: { id: "a1", provider: "animefire", title: "History fixture" }, episode: { id: "e1", provider: "animefire", number: 1, title: "Episode 1" }, position: 125, updated: 10 }];
-    callNative.mockImplementation(async (method: string, args?: { key?: string }) => {
-      if (method === "system.health") return { ready: true, goVersion: "go-test", contractVersion: 1 };
-      if (method === "settings.get") return defaults;
-      if (method === "accounts.profiles") return [];
-      if (method === "catalog.discover") return { trending: [], seasonal: [], warning: "" };
-      if (method === "library.get") return [];
-      if (method === "history.get") return history;
-      if (method === "history.remove") { history = history.filter((item) => item.key !== args?.key); return history; }
-      return defaults;
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Histórico" }));
-    expect(await screen.findByText("History fixture" )).toBeTruthy();
-    expect(screen.getByText("Episódio 1 · posição salva em 2:05" )).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Retomar|Reproduzir/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Remover History fixture do histórico" }));
-    expect(await screen.findByText("Seu histórico está vazio neste aparelho.")).toBeTruthy();
-    expect(callNative).toHaveBeenCalledWith("history.remove", { key: "animefire:a1" });
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Limpar cache de catálogo" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("system.clearCache", {}));
+    expect(await screen.findByText("Cache de catálogo limpo.")).toBeTruthy();
   });
 });

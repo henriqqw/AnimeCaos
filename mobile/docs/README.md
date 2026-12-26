@@ -26,3 +26,4 @@ Esta documentação acompanha o projeto Android em `mobile/`, que só existe na 
 | Arquitetura, fronteiras e decisões | [Arquitetura](ARCHITECTURE.md) |
 | Etapas e critérios de saída | [Roadmap](ROADMAP.md) |
 | Resultados atuais de validação | [Testes e evidências](TESTING.md) |
+| APK release entregue | [`artifacts/AnimeCaos-3.1.0.apk`](../artifacts/AnimeCaos-3.1.0.apk) — SHA-256 e validação em [Testes](TESTING.md); os APKs 3.0.2 e `AnimeCaosEditionMobile-3.1.0.apk` (nome temporário revertido em 26/12/2026) foram removidos |

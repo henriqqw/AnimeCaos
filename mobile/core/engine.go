@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/catalogsearch"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/integrations"
+	"github.com/henriqqw/animecaos/internal/manga"
 	"github.com/henriqqw/animecaos/internal/netx"
 	"github.com/henriqqw/animecaos/internal/providers"
 	"github.com/henriqqw/animecaos/internal/store"
@@ -24,36 +26,36 @@ import (
 // Engine is the narrow Java-bindable entrypoint. It deliberately contains no
 // Wails or desktop process integrations.
 type Engine struct {
-	mu           sync.Mutex
-	dispatcher   *bridge.Dispatcher
-	credentials  *credentials.Broker
-	externalOpen *nativeactions.ExternalOpener
-	accounts     *integrations.Accounts
-	metadata     *integrations.Metadata
-	catalog      *providers.Catalog
-	root         context.Context
-	cancelRoot   context.CancelFunc
-	operations   map[string]context.CancelFunc
-	operationsWG sync.WaitGroup
-	events       chan string
-	sequence     uint64
-	dataDir      string
-	store        *store.Store
-	settingsMu   sync.Mutex
-	started      bool
-	closed       bool
+	mu             sync.Mutex
+	dispatcher     *bridge.Dispatcher
+	hostDispatcher *bridge.Dispatcher
+	credentials    *credentials.Broker
+	externalOpen   *nativeactions.ExternalOpener
+	accounts       *integrations.Accounts
+	metadata       *integrations.Metadata
+	catalog        *providers.Catalog
+	mangas         *manga.Service
+	mangaPages     *mangaPageCache
+	root           context.Context
+	cancelRoot     context.CancelFunc
+	operations     map[string]context.CancelFunc
+	operationsWG   sync.WaitGroup
+	events         chan string
+	sequence       uint64
+	dataDir        string
+	store          *store.Store
+	settingsMu     sync.Mutex
+	started        bool
+	closed         bool
 }
 
 func NewEngine() *Engine {
 	engine := &Engine{
-		dispatcher: bridge.NewDispatcher(64 * 1024),
-		operations: make(map[string]context.CancelFunc),
-		events:     make(chan string, 64),
+		dispatcher:     bridge.NewDispatcher(64 * 1024),
+		hostDispatcher: bridge.NewDispatcher(256 * 1024),
+		operations:     make(map[string]context.CancelFunc),
+		events:         make(chan string, 64),
 	}
-	_ = engine.dispatcher.Register("system.health", engine.health)
-	_ = engine.dispatcher.Register("system.cancel", engine.cancelOperation)
-	_ = engine.dispatcher.Register("settings.get", engine.getMobileSettings)
-	_ = engine.dispatcher.Register("settings.save", engine.saveMobileSettings)
 	engine.credentials = credentials.NewBroker(func(request credentials.Request) error {
 		if !engine.emitEvent("credentials.request", request) {
 			return errors.New("host nativo não está aceitando credenciais")
@@ -66,17 +68,55 @@ func NewEngine() *Engine {
 		}
 		return nil
 	}, 30*time.Second)
-	_ = engine.dispatcher.Register("accounts.profiles", engine.accountProfiles)
-	_ = engine.dispatcher.Register("accounts.login", engine.accountLogin)
-	_ = engine.dispatcher.Register("accounts.logout", engine.accountLogout)
-	_ = engine.dispatcher.Register("accounts.profile", engine.accountProfile)
-	_ = engine.dispatcher.Register("catalog.discover", engine.catalogDiscover)
-	_ = engine.dispatcher.Register("catalog.search", engine.catalogSearch)
-	_ = engine.dispatcher.Register("catalog.details", engine.catalogDetails)
-	_ = engine.dispatcher.Register("library.get", engine.libraryGet)
-	_ = engine.dispatcher.Register("library.favorite", engine.libraryFavorite)
-	_ = engine.dispatcher.Register("history.get", engine.historyGet)
-	_ = engine.dispatcher.Register("history.remove", engine.historyRemove)
+	shared := []struct {
+		method  string
+		handler bridge.Handler
+	}{
+		{"system.health", engine.health},
+		{"system.cancel", engine.cancelOperation},
+		{"settings.get", engine.getMobileSettings},
+		{"settings.save", engine.saveMobileSettings},
+		{"accounts.profiles", engine.accountProfiles},
+		{"accounts.login", engine.accountLogin},
+		{"accounts.logout", engine.accountLogout},
+		{"accounts.profile", engine.accountProfile},
+		{"catalog.discover", engine.catalogDiscover},
+		{"catalog.browse", engine.catalogBrowse},
+		{"catalog.search", engine.catalogSearch},
+		{"catalog.details", engine.catalogDetails},
+		{"library.get", engine.libraryGet},
+		{"library.favorite", engine.libraryFavorite},
+		{"history.get", engine.historyGet},
+		{"history.remove", engine.historyRemove},
+		{"download.list", engine.downloadList},
+		{"download.enqueue", engine.downloadEnqueue},
+		{"download.remove", engine.downloadRemove},
+		{"player.prepare", engine.playerPrepare},
+		{"manga.discover", engine.mangaDiscover},
+		{"manga.search", engine.mangaSearch},
+		{"manga.category", engine.mangaCategory},
+		{"manga.chapters", engine.mangaChapters},
+		{"manga.pages", engine.mangaPagesList},
+		{"manga.progress.get", engine.mangaProgressGet},
+		{"manga.progress.save", engine.mangaProgressSave},
+		{"system.clearCache", engine.clearCache},
+	}
+	for _, entry := range shared {
+		_ = engine.dispatcher.Register(entry.method, entry.handler)
+		_ = engine.hostDispatcher.Register(entry.method, entry.handler)
+	}
+	// Host-only bridge: these methods accept signed stream/page URLs or write
+	// playback progress on behalf of the native player and manga proxy. Only
+	// Kotlin trusted code calls CallHost; the WebView bridge uses Call, which
+	// rejects them as method_not_allowed.
+	_ = engine.hostDispatcher.Register("history.save", engine.historySave)
+	_ = engine.hostDispatcher.Register("player.plan", engine.playerPlan)
+	_ = engine.hostDispatcher.Register("manga.page", engine.mangaPageSource)
+	_ = engine.hostDispatcher.Register("download.claim", engine.downloadClaim)
+	_ = engine.hostDispatcher.Register("download.update", engine.downloadUpdate)
+	_ = engine.hostDispatcher.Register("download.sync", engine.downloadSync)
+	_ = engine.hostDispatcher.Register("download.plan", engine.downloadPlan)
+	engine.mangaPages = newMangaPageCache()
 	return engine
 }
 
@@ -108,6 +148,7 @@ func (e *Engine) Start(dataDir string) error {
 		providers.NewSushiAnimes(client),
 		providers.NewOnlineCC(client),
 		providers.NewOtakulogia(client),
+		providers.NewAnimesFHD(client),
 	}, Store: dataStore}
 	accounts := integrations.NewAccountsWithCredentialsAndOpen(dataStore, metadata, e.credentials, e.externalOpen.Open)
 	accounts.ReturnToAppURL = "animecaos://oauth/complete"
@@ -116,6 +157,7 @@ func (e *Engine) Start(dataDir string) error {
 	e.store = dataStore
 	e.metadata = metadata
 	e.catalog = catalog
+	e.mangas = manga.New(client)
 	e.accounts = accounts
 	e.started = true
 	e.mu.Unlock()
@@ -123,9 +165,29 @@ func (e *Engine) Start(dataDir string) error {
 	return nil
 }
 
-// Call accepts one versioned JSON request and returns one correlated JSON
-// response. Kotlin must call it on an I/O executor, not the UI thread.
+// Call accepts one versioned JSON request from the WebView bridge and returns
+// one correlated JSON response. Kotlin must call it on an I/O executor, not
+// the UI thread. Methods that expose signed URLs or persist native-player
+// progress are not in this dispatcher; see CallHost.
 func (e *Engine) Call(payload string) string {
+	e.mu.Lock()
+	dispatcher := e.dispatcher
+	e.mu.Unlock()
+	return e.dispatch(payload, dispatcher)
+}
+
+// CallHost is the trusted Android host entrypoint (native player and manga
+// page proxy). It serves the same allowlist as Call plus host-only methods
+// (history.save, player.plan, manga.page). It is never wired to the WebView
+// bridge; JS reaches Go only through Call.
+func (e *Engine) CallHost(payload string) string {
+	e.mu.Lock()
+	dispatcher := e.hostDispatcher
+	e.mu.Unlock()
+	return e.dispatch(payload, dispatcher)
+}
+
+func (e *Engine) dispatch(payload string, dispatcher *bridge.Dispatcher) string {
 	var request bridge.Request
 	_ = json.Unmarshal([]byte(payload), &request)
 	e.mu.Lock()
@@ -152,7 +214,7 @@ func (e *Engine) Call(payload string) string {
 		e.mu.Unlock()
 		e.operationsWG.Done()
 	}()
-	return string(e.dispatcher.Dispatch(ctx, []byte(payload)))
+	return string(dispatcher.Dispatch(ctx, []byte(payload)))
 }
 
 func (e *Engine) Cancel(id string) {
@@ -181,6 +243,31 @@ func (e *Engine) CompleteExternalOpen(id, code string) bool {
 		return false
 	}
 	return e.externalOpen.Complete(id, code)
+}
+
+// PublishEvent lets the trusted Android host enqueue a sequenced Go-to-UI
+// event, for example when the native player saves progress or closes. It is
+// not a dispatcher method and is never exposed to the WebView. The name is
+// restricted to the host-owned player/history namespace and data must be a
+// JSON object small enough for the native event queue.
+func (e *Engine) PublishEvent(name, data string) bool {
+	switch name {
+	case "history.changed", "player.closed", "player.state":
+	default:
+		return false
+	}
+	payload := map[string]any{}
+	if trimmed := strings.TrimSpace(data); trimmed != "" {
+		if len(trimmed) > 16*1024 || !strings.HasPrefix(trimmed, "{") {
+			return false
+		}
+		decoder := json.NewDecoder(strings.NewReader(trimmed))
+		decoder.UseNumber()
+		if err := decoder.Decode(&payload); err != nil {
+			return false
+		}
+	}
+	return e.emitEvent(name, payload)
 }
 
 // CredentialGet, CredentialSet, and CredentialDelete are host-side accessors
@@ -512,7 +599,19 @@ func (e *Engine) historyGet(ctx context.Context, _ json.RawMessage) (any, *bridg
 	}
 	withKeys := make([]mobileHistoryItem, 0, len(items))
 	for _, item := range items {
-		withKeys = append(withKeys, mobileHistoryItem{Key: item.Anime.Key(), History: item})
+		entry := mobileHistoryItem{Key: item.Anime.Key(), History: item}
+		meta := e.loadHistoryMeta(item.Anime.Key())
+		if meta.EpisodeKey == item.Episode.Key() {
+			entry.Duration = meta.Duration
+			entry.Completed = meta.Completed
+			if meta.Duration > 0 {
+				entry.Progress = math.Round(math.Min(100, math.Max(0, item.Position/meta.Duration*100)))
+			}
+		}
+		if entry.Completed {
+			entry.Progress = 100
+		}
+		withKeys = append(withKeys, entry)
 	}
 	return withKeys, nil
 }
@@ -520,6 +619,9 @@ func (e *Engine) historyGet(ctx context.Context, _ json.RawMessage) (any, *bridg
 type mobileHistoryItem struct {
 	Key string `json:"key"`
 	domain.History
+	Duration  float64 `json:"duration,omitempty"`
+	Completed bool    `json:"completed,omitempty"`
+	Progress  float64 `json:"progress,omitempty"`
 }
 
 func (e *Engine) historyRemove(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {
@@ -541,6 +643,7 @@ func (e *Engine) historyRemove(ctx context.Context, raw json.RawMessage) (any, *
 	if err := db.Delete("history", args.Key); err != nil {
 		return nil, &bridge.BridgeError{Code: "history_write_failed", Message: "não foi possível remover o item do histórico", Retryable: true}
 	}
+	_ = db.Delete("history_meta", args.Key)
 	return e.historyGet(ctx, nil)
 }
 

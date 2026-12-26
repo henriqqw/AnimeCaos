@@ -1,0 +1,4 @@
+# Local release signing material must never be committed.
+keystore.properties
+*.jks
+*.keystore

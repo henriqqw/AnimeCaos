@@ -1,16 +1,16 @@
 # Arquitetura Android
 
-**Estado:** shell, preferências, contas básicas, handoff OAuth e persistência privada compilam; compatibilidade e paridade de produto ainda não comprovadas. Revisto em 24/10/2026 com testes Go/TS, build AAR/APK e inspeção do emulador API 36.
+**Estado:** em 25/12/2026 o APK release 3.1.0 adiciona a aba **Catálogo** (índice online da AniList com busca, filtros e paginação via `catalog.browse`) ao app que já tinha host Kotlin, AAR Go, UI React reescrita, player ExoPlayer/Media3, mangás MangaDex e proxies de imagem. Na rodada 3.1.0 passaram `tsc`, Vitest 18/18, `go vet`, `go test -count=1 ./...`, testes unitários Gradle 5/5, `lintRelease` (0 erros, 17 avisos), AAR, `assembleRelease`, `apksigner`, `zipalign` e `aapt2`; a query do catálogo foi sondada live na AniList. Em relato do usuário de 25/12/2026, o APK 3.0.2 foi instalado e usado em aparelho físico (abertura, Home/busca/detalhes, reprodução de vídeo, histórico/progresso e mangás) sem problemas relatados; o APK 3.1.0 ainda não foi instalado nem exercitado em aparelho/emulador. Autoplay, fallback, troca de áudio/legenda, login real e atualização de versão não foram confirmados individualmente.
 
 ## Decisões
 
 | Tema | Decisão | Evidência/estado |
 |---|---|---|
-| Host | Aplicativo Android nativo Kotlin | Gradle/Activity inicial compilados e instalados no emulador API 36 |
-| Regras e serviços | Go exposto por AAR `gomobile bind` | Engine compõe health, settings, contas, descoberta, pesquisa e detalhes por serviços compartilhados; demais domínios não ligados |
-| Interface | React/TypeScript servido via WebViewAssetLoader e bridge de origem restrita | Home exibe prateleiras, pesquisa paginada e detalhes/episódios; layout limita largura; reprodução e demais telas desktop ainda não portadas |
-| Mídia | libmpv embutida; FFmpeg/libav para inspeção e remux; MediaSession Android | Fontes/build/configuração e licenças ainda não auditadas nesta execução |
-| Banco | Mesmo esquema/regras, driver selecionado por build tag; Android com `mattn/go-sqlite3` + NDK | `store.OpenMobile` não importa dados legado; AAR compila o driver e o emulador confirmou `state.db` privado criado pelo Engine |
+| Host | Activity principal WebView + `PlayerActivity` (Media3) + handlers de proxy de mangá | Compila em release; MainActivity foi validada no AVD API 36 em outubro; instalação, abertura, busca/detalhes, player e mangás confirmados em aparelho físico por relato do usuário em 25/12/2026 |
+| Regras e serviços | Go exposto por AAR `gomobile bind` | Engine compõe health, settings, contas, descoberta, catálogo online (`catalog.browse`), pesquisa, detalhes, biblioteca, histórico com progresso, player (`prepare`/`plan`), mangás e limpeza de cache; `CallHost` separa métodos exclusivos do host |
+| Interface | React/TypeScript servido via WebViewAssetLoader e bridge de origem restrita | Seis abas inferiores Início/Catálogo/Busca/Mangás/Biblioteca/Ajustes, detalhes, player nativo e leitor vertical de mangá; `tsc` e 18 testes Vitest passaram; Home, busca, detalhes e mangás exercitados em aparelho (relato do usuário, APK 3.0.2); aba Catálogo ainda não exercitada em aparelho |
+| Mídia | ExoPlayer/Media3 1.11.2 em Kotlin com HLS master, headers por fonte e fallback; MPV/FFmpeg nativos não são usados pelo player | `PlayerActivity` compilado e integrado ao AAR; reprodução de vídeo confirmada em aparelho (relato do usuário, 25/12/2026); autoplay e fallback não confirmados individualmente |
+| Banco | Mesmo esquema/regras, driver selecionado por build tag; Android com `mattn/go-sqlite3` + NDK | `store.OpenMobile` não importa dados legado; o AAR compila o driver; `history`, `history_meta`, `manga_history`, `cache` e `watchlist` ficam no SQLite privado |
 | Credenciais | Cofre Android cifrado com chave Keystore, solicitado pelo broker Go via evento nativo privado | Broker/AES-GCM/Keystore passou no AVD e `integrations.Accounts` foi composto com o broker no AAR; login real ainda não testado |
 | Web dinâmico | WebView Android separada da UI, sem bridge | Desktop usa Selenium/Firefox/GeckoDriver e chromedp |
 | Arquivos | Sandbox para dados + SAF para seleção/compartilhamento | Desktop usa paths e abertura de pasta |
@@ -51,6 +51,24 @@ Não inicializar Wails, `internal/platform` desktop, tray, dependências D-Bus/W
 - Páginas externas nunca recebem interfaces `JavascriptInterface`/WebMessageListener do bridge interno.
 - Eventos `credentials.request` seguem pela fila Go→Application somente para alcançar o cofre nativo. O host os consome antes de notificar listeners da Activity/WebView. Apenas `CompleteCredentialRequest` conclui uma operação correlacionada; o dispatcher React não permite métodos de cofre.
 - `system.browser.open` usa uma allowlist de três origens OAuth HTTPS, é consumido pelo `Application` e abre Custom Tabs. Os callbacks continuam nos listeners loopback existentes; após retorno aceito e perfil obtido, a página abre `animecaos://oauth/complete`, sem transportar código ou token.
+
+## Player, histórico e mangás no Android (25/12/2026)
+
+O player Android usa ExoPlayer/Media3 em `PlayerActivity`, não libmpv. O Go continua sendo a única fonte de resolução de stream: `player.prepare` consulta a fonte do episódio, aplica fallback por `Catalog.ResolveCandidates`, valida os streams com `media.Validate` mantendo o HLS master para ABR, ordena por áudio preferido e altura e emite `player.open` somente ao loop de eventos do host. O plano contém URLs assinadas e headers e fica em memória no host (`AnimeCaosApplication.activePlayerPlan`); o JS recebe apenas o ack (sessão, áudio, qualidade, fonte, posição inicial, se há próximo episódio). `player.plan` permite ao player pedir outro episódio ou tentar novamente. O progresso é gravado por `history.save` em `history` e `history_meta`; o host publica `history.changed` via `Engine.PublishEvent` na mesma fila sequenciada dos eventos Go.
+
+Para manter a fronteira, `Engine.Call` (bridge da WebView) e `Engine.CallHost` (código Kotlin confiável) usam dispatchers separados. `player.plan`, `history.save` e `manga.page` existem só no dispatcher do host; `Engine.Call` os recusa com `method_not_allowed`.
+
+Mangás usam o serviço `internal/manga` compartilhado. A WebView só conhece URLs da própria origem (`https://appassets.androidplatform.net/manga/<capítulo>/<índice>` e `/mangacover/<url em base64url>`). `MangaAssetHandler` chama `manga.page` no host, baixa a imagem com os headers/User-Agent exigidos e devolve o stream ao WebView; `MangaCoverHandler` aceita somente `https://uploads.mangadex.org/...`. O progresso fica em `manga_history` e é retomado pela página salva.
+
+O manifesto permite tráfego cleartext (`usesCleartextTraffic=true`) porque parte das fontes de vídeo ainda serve HTTP; a WebView continua restrita à origem `https://appassets.androidplatform.net` e à CSP local.
+
+## Catálogo online no Android (25/12/2026)
+
+A aba **Catálogo** (`mobile/frontend/src/CatalogView.tsx`) consulta `catalog.browse` no bridge para navegar o índice de animes da AniList (`type: ANIME`, `isAdult: false`), com 30 títulos por página, busca por texto, ordenação (`az`, `relevance`, `popular`, `score`, `newest`, `trending`) e filtros allowlisted de formato, status, ano e gênero. O Go (`mobile/core/catalog_browse.go`) usa o mesmo `integrations.Metadata.Query`/cliente da descoberta, aplica cache SQLite privado de 30 min com stale de 7 dias, timeout de 35 s e valida os argumentos. `catalog.browse` fica na allowlist compartilhada dos dispatchers `Call` e `CallHost`.
+
+A AniList limita a consulta a 5.000 entradas: com 30 itens por página, a página 166 (4.980 entradas) é a última aceita e a 167 responde HTTP 400, embora a 166 ainda venha com `hasNextPage=true`. O Go força `hasNext=false` na página 166 e em página vazia, e a UI avisa o limite sugerindo filtros mais específicos. Com texto de busca, a ordenação A–Z é promovida a `relevance` (`SEARCH_MATCH`) porque a AniList ignorou o termo ao ordenar por `TITLE_ROMAJI` na sondagem live; sem texto, `relevance` cai para A–Z.
+
+O catálogo é online e paginado, não uma lista completa embutida no APK. Os cards são `domain.Anime` com `provider:"anilist"`; ao tocar, a UI reutiliza `openDetails` → `catalog.details`, que resolve o título nos provedores de vídeo sob demanda. Se nenhum provedor tiver correspondência, o detalhe existente mostra o erro/retry; disponibilidade, áudio e legenda não são pré-calculados na listagem.
 
 ## Preferências Android atualmente ligadas
 

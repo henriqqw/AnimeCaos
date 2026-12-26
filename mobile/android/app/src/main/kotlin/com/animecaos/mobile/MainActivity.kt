@@ -18,6 +18,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
@@ -47,6 +48,8 @@ class MainActivity : ComponentActivity() {
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/manga/", MangaAssetHandler(application as AnimeCaosApplication))
+            .addPathHandler("/mangacover/", MangaCoverHandler())
             .build()
         val view = WebView(this).apply {
             tag = MAIN_WEBVIEW_TAG
@@ -119,6 +122,15 @@ class MainActivity : ComponentActivity() {
         })
         eventSubscription = (application as AnimeCaosApplication).addEventListener { event ->
             val current = webView ?: return@addEventListener
+            val envelope = runCatching { JSONObject(event) }.getOrNull() ?: return@addEventListener
+            if (envelope.optString("name") == "player.open") {
+                // The plan carries signed stream URLs. It goes straight to the
+                // native player and is never forwarded to the WebView.
+                val data = envelope.optJSONObject("data")?.toString() ?: return@addEventListener
+                runCatching { (application as AnimeCaosApplication).launchPlayer(this, data) }
+                    .onFailure { Toast.makeText(this, "Não foi possível abrir o player.", Toast.LENGTH_SHORT).show() }
+                return@addEventListener
+            }
             val source = runCatching { URI(current.url ?: "") }.getOrNull()
             if (source == null || !LocalBridgePolicy.acceptsFrame(source, true)) return@addEventListener
             val encoded = JSONObject.quote(event)

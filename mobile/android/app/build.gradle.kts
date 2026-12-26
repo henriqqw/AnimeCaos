@@ -1,6 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// Release signing stays outside the repository. Point
+// ANIMECAOS_KEYSTORE_PROPERTIES at a properties file with storeFile,
+// storePassword, keyAlias and keyPassword, or place keystore.properties in
+// mobile/android (ignored locally). Without it, assembleRelease stays unsigned.
+val releaseKeystorePropertiesFile = System.getenv("ANIMECAOS_KEYSTORE_PROPERTIES")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { path -> file(path) }
+    ?: rootProject.file("keystore.properties").takeIf { it.isFile }
+val releaseKeystoreProperties = Properties().apply {
+    releaseKeystorePropertiesFile?.takeIf { it.isFile }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -12,9 +26,20 @@ android {
         applicationId = "com.animecaos.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 3
+        versionName = "3.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseKeystorePropertiesFile?.isFile == true) {
+            create("release") {
+                storeFile = releaseKeystoreProperties.getProperty("storeFile")?.let { path -> file(path) }
+                storePassword = releaseKeystoreProperties.getProperty("storePassword")
+                keyAlias = releaseKeystoreProperties.getProperty("keyAlias")
+                keyPassword = releaseKeystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildFeatures {
@@ -27,7 +52,11 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = true
+            signingConfig = signingConfigs.findByName("release")
+            // The Go AAR is reached through JNI and reflection from gomobile's
+            // generated Java stubs. Keeping the release unshrunk avoids
+            // stripping those entry points; the APK is already small enough.
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -53,6 +82,9 @@ dependencies {
     implementation("androidx.webkit:webkit:1.15.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.browser:browser:1.10.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-ui:1.11.2")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

@@ -2,22 +2,38 @@
 
 Riscos confirmados e achados corrigidos do app Android em `mobile/`. Até 05/12/2026 estas seções ficavam em `docs/CODE_REVIEW.md` na raiz; foram movidas sem alteração de conteúdo. A revisão do desktop e do core Go compartilhado continua em [`../../docs/CODE_REVIEW.md`](../../docs/CODE_REVIEW.md).
 
-## Riscos ainda abertos (24/10/2026)
+## Riscos ainda abertos
 
-### [P1] APK Android ainda não tem paridade de produto
+### [P1] Paridade de produto incompleta e fluxos não confirmados em aparelho (atualizado em 25/12/2026)
 
-- **Evidência:** o APK debug contém host Kotlin, WebView local, core Go, SQLite privado, health, preferências parciais, cofre Keystore ligado a `integrations.Accounts`, ações OAuth AniList/Discord com fixture, descoberta/busca e detalhes/episódios validados em uma jornada live no AVD. Ainda não há paridade dos fluxos de biblioteca, histórico, player, downloads e mangás. Consulte [`FEATURE_PARITY.md`](FEATURE_PARITY.md).
-- **Impacto:** este artefato não substitui o aplicativo desktop para assistir, baixar ou ler conteúdo.
-- **Mitigação:** manter versão e escopo identificados como desenvolvimento; avançar pelas etapas do [`ROADMAP.md`](ROADMAP.md) e não declarar paridade antes das respectivas jornadas.
-- **Limite de validação:** testes e smoke até agora ocorreram em emulador API 36 x86_64; o Moto g06 físico não foi identificado nesta execução.
+- **Evidência:** em relato do usuário de 25/12/2026, o APK release 3.0.2 foi instalado e aberto em aparelho físico; Home, busca e detalhes carregaram, vídeo reproduziu no player, histórico/progresso salvou em "Continuar assistindo"/Histórico e mangás funcionaram (capas, capítulos, leitura), sem problemas ou travamentos relatados. O modelo do aparelho e a versão do Android não foram informados, e o relato não é um log desta sessão. A rodada 3.1.0 adicionou a aba Catálogo online (AniList) e passou `tsc`, Vitest 18/18, `go vet`, `go test -count=1 ./...`, `testDebugUnitTest` 5/5, `lintRelease` (0 erros, 17 avisos), AAR, `assembleRelease` assinado, `apksigner`, `zipalign`, `aapt2` e sondagem direta da query na AniList; o APK 3.1.0 ainda não foi instalado nem exercitado em aparelho/emulador, e o emulador desta máquina ficou inoperante sem hipervisor.
+- **Não confirmados individualmente em aparelho:** aba Catálogo do 3.1.0 (rolagem infinita, filtros, abertura de detalhes/player), login real (AniList/Discord/MAL), autoplay do próximo episódio, fallback entre fontes, troca de áudio/legenda e atualização de versão instalando por cima.
+- **Paridade pendente de implementação:** downloads, arquivos locais, reprodução offline/CBZ, sincronização de assistido (limiar de 80% e remoto), Diagnose completo, resolver dinâmico (OnlineCC depende de navegador), MAL configurável e atualizador. Consulte [`FEATURE_PARITY.md`](FEATURE_PARITY.md).
+- **Mitigação:** exercitar os fluxos não confirmados acima em aparelho e registrar em [`TESTING.md`](TESTING.md) com modelo/versão do Android e evidências, incluindo a instalação da 3.1.0; manter downloads/offline como pendentes até implementação.
 
-### [P2] APK disponível usa certificado Android Debug
+### [P2] Chave release existe só nesta máquina — backup e teste de atualização pendentes (atualizado em 25/12/2026)
 
-- **Evidência:** `apksigner` confirmou signer `Android Debug` com fingerprint SHA-256 `254b17f279812ed7748e2b517c5cc234acc417d22eaf3d17506c3d5c7416be95`.
-- **Impacto:** esse APK serve para desenvolvimento local e não deve ser tratado como release de distribuição nem como chave persistente de atualização.
-- **Ação antes da entrega:** criar chave release persistente fora do repositório, assinar um APK release e validar atualização com certificado estável.
+- **Evidência:** os APKs release 3.0.2 e 3.1.0 são assinados em v2 com o mesmo certificado próprio `CN=AnimeCaos Mobile, OU=Android, O=AnimeCaos, L=Sao Paulo, ST=SP, C=BR` (SHA-256 `1d1bf7057427174492552c7feb672aad0a7fe3175cb6bcdf2b564c82b890d73a`). O keystore e o `keystore.properties` estão fora do repositório, em `C:\Users\SnyX\.animecaos\android-release\`. A instalação em aparelho físico funcionou (relato do usuário, 25/12/2026), mas a atualização de 3.0.2 para 3.1.0 (ou qualquer versão seguinte) ainda não foi testada. Os APKs debug de outubro usavam certificado Android Debug e não servem de base de atualização.
+- **Impacto:** perder o keystore ou a senha impede atualizar o app instalado com a mesma assinatura.
+- **Ação:** guardar cópia segura do keystore e da senha; na próxima instalação em aparelho, instalar a 3.1.0 sobre a 3.0.2 mantendo o mesmo certificado e registrar o resultado em [`TESTING.md`](TESTING.md). `mobile/android/.gitignore` ignora `keystore.properties`, `*.jks` e `*.keystore` locais.
+
+### [P3] Catálogo online limitado pela AniList e sem disponibilidade pré-verificada para "todos os animes" (25/12/2026)
+
+- **Evidência:** a AniList limita cada consulta a 5.000 entradas (`total` máximo observado 5000 e HTTP 400 `Page depth exceeds maximum allowed for API requests (5000 entries)` na página 167 com 30 itens, mesmo com `hasNextPage=true` na 166). Em sondagem live, busca por texto (`one piece`) nas páginas 3 e 10 retornou 0 itens com `total` 60 e 270, e o filtro `TV`+`seasonYear=2020` na página 11 retornou 0 itens com `total` 300. O índice só lista `type: ANIME` e `isAdult:false`; a existência do título nos provedores de vídeo (AnimeFire, Otakulogia, AnimesFHD, SushiAnimes, OnlineCC), áudio e legenda só é resolvida por `catalog.details`/`player.plan` ao abrir o título/episódio.
+- **Impacto:** a aba Catálogo não é uma lista completa e offline de todos os animes; títulos fora das primeiras 5.000 entradas de uma consulta só aparecem com filtros mais específicos (ano, formato, gênero, busca), e um título listado pode não ter fonte disponível.
+- **Mitigação:** o Go encerra a paginação na página 166 e em página vazia; a UI explica o limite de 5.000 e orienta filtrar; a disponibilidade continua sob demanda com erro/retry nos detalhes. O usuário foi informado de que o catálogo é online.
+
+### [P3] Estado de outubro preservado como histórico (24/10/2026)
+
+- **Evidência histórica:** até 24/10/2026 o APK debug continha host Kotlin, WebView local, core Go, SQLite privado, health, preferências parciais, cofre Keystore ligado a `integrations.Accounts`, ações OAuth com fixture, descoberta/busca e detalhes/episódios validados no AVD API 36, sem player, mangás ou downloads. O smoke de outubro cobriu 320×640 no AVD, não aparelho físico (Moto g06 ausente no ADB).
 
 ## Achados corrigidos
+
+### [P2] Métodos host-only alcançáveis pelo bridge da WebView — corrigido (25/12/2026)
+
+- **Evidência:** `history.save`, `player.plan` e `manga.page` estavam registrados no mesmo dispatcher de `Engine.Call`, usado pelo bridge JS da WebView; o JS podia chamá-los e receber URLs/headers assinados de stream/página ou gravar histórico arbitrário, contrariando a regra de que URLs assinadas ficam só no host.
+- **Correção:** `Engine` passou a ter dois dispatchers (`Call` com 64 KB para a WebView e `CallHost` com 256 KB para código Kotlin confiável). Os três métodos existem só no dispatcher do host; `AnimeCaosApplication.callEngineRaw` passou a usar `callHost`, enquanto `MainActivity` mantém `engine.call`. `manga.pages` continua no bridge com URLs opacas da própria origem.
+- **Validação:** `mobile/core/host_methods_test.go` confirma `method_not_allowed` via `Call` e `invalid_arguments` via `CallHost` para os três métodos, além de `history.save/get/remove`, progresso de mangá e `PublishEvent`. AAR e APK release 3.0.2 foram regenerados; runtime em aparelho confirmado por relato do usuário em 25/12/2026 (abertura, Home/busca/detalhes, reprodução, histórico/progresso e mangás).
 
 ### [P2] Grid da Home excedia a viewport do Android — corrigido e validado no AVD
 

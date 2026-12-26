@@ -1,76 +1,118 @@
-import React, { useEffect, useRef, useState } from "react";
-import { callNative, subscribeNativeEvents, type NativeEvent } from "./bridge";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { callNative, subscribeNativeEvents } from "./bridge";
+import CatalogView from "./CatalogView";
+import MangaView from "./MangaView";
+import type {
+  Account,
+  Anime,
+  Detail,
+  Discovery,
+  Episode,
+  Health,
+  HistoryItem,
+  MangaProgress,
+  MobileSettings,
+  PlayerAck,
+  SearchResult,
+  Tab,
+} from "./types";
+import {
+  animeMeta,
+  audioLabel,
+  chapterLabel,
+  EmptyState,
+  ErrorBanner,
+  formatDuration,
+  formatEpisodeNumber,
+  Icon,
+  LoadingLine,
+  mangaCoverUrl,
+  Poster,
+  PosterCard,
+  posterOf,
+  providerLabel,
+  Shelf,
+  ShelfRow,
+  SkeletonRow,
+  type IconName,
+} from "./ui";
 
-type Health = { ready: boolean; goVersion: string; contractVersion: number };
-type Account = { provider: string; connected: boolean; name?: string; error?: string };
-type DiscoveryAnime = { id: string; provider: string; title: string; cover: string; score: number; year: number; format: string; episodeCount: number; description?: string };
-type Discovery = { trending: DiscoveryAnime[]; seasonal: DiscoveryAnime[]; warning: string };
-type SearchResult = { items: DiscoveryAnime[]; page: number; hasNext: boolean; warnings: string[] };
-type AnimeEpisode = { id: string; animeId: string; provider: string; title: string; number: number; season: number };
-type AnimeDetails = { anime: DiscoveryAnime; episodes: AnimeEpisode[] };
-type HistoryItem = { key: string; anime: DiscoveryAnime; episode: AnimeEpisode; position: number; updated: number };
-type MainView = "discovery" | "library" | "history";
-type MobileSettings = {
-  uiScale: number;
-  theme: "system" | "light" | "dark";
-  playerMode: string;
-  playerPath: string;
-  downloadsDir: string;
-  concurrent: number;
-  autoClose: boolean;
-  autoCloseMs: number;
-  autoplay: boolean;
-  audio: string;
-  discord: boolean;
-  width: number;
-  height: number;
-  x: number;
-  y: number;
-};
+type DetailsState = { anime: Anime; detail?: Detail; loading: boolean; error: string };
+
+const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
+  { id: "home", label: "Início", icon: "home" },
+  { id: "catalog", label: "Catálogo", icon: "grid" },
+  { id: "search", label: "Busca", icon: "search" },
+  { id: "manga", label: "Mangás", icon: "book" },
+  { id: "library", label: "Biblioteca", icon: "library" },
+  { id: "settings", label: "Ajustes", icon: "settings" },
+];
+
+const EPISODE_CHUNK = 60;
 
 export default function App() {
   const [health, setHealth] = useState<Health>();
+  const [healthError, setHealthError] = useState("");
   const [settings, setSettings] = useState<MobileSettings>();
+  const [settingsError, setSettingsError] = useState("");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountsError, setAccountsError] = useState("");
+  const [accountOperation, setAccountOperation] = useState("");
+  const [tab, setTab] = useState<Tab>("home");
   const [discovery, setDiscovery] = useState<Discovery>();
-  const [view, setView] = useState<MainView>("discovery");
-  const [library, setLibrary] = useState<DiscoveryAnime[]>([]);
+  const [discoveryLoading, setDiscoveryLoading] = useState(true);
+  const [discoveryError, setDiscoveryError] = useState("");
+  const [library, setLibrary] = useState<Anime[]>([]);
   const [libraryError, setLibraryError] = useState("");
-  const [favoriteError, setFavoriteError] = useState("");
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyError, setHistoryError] = useState("");
+  const [mangaProgress, setMangaProgress] = useState<MangaProgress[]>([]);
+  const [mangaResume, setMangaResume] = useState<{ item: MangaProgress; nonce: number } | null>(null);
+  const [libraryTab, setLibraryTab] = useState<"list" | "history" | "manga">("list");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<SearchResult>();
   const [searchResultQuery, setSearchResultQuery] = useState("");
-  const [searchError, setSearchError] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
-  const [selectedAnime, setSelectedAnime] = useState<DiscoveryAnime>();
-  const [animeDetails, setAnimeDetails] = useState<AnimeDetails>();
-  const [detailsError, setDetailsError] = useState("");
-  const [detailsLoading, setDetailsLoading] = useState(false);
-  const [selectedEpisodeMessage, setSelectedEpisodeMessage] = useState("");
-  const detailsSection = useRef<HTMLElement>(null);
-  const discoverySection = useRef<HTMLElement>(null);
-  const librarySection = useRef<HTMLElement>(null);
-  const historySection = useRef<HTMLElement>(null);
-  const previousView = useRef<MainView>("discovery");
+  const [searchError, setSearchError] = useState("");
+  const [details, setDetails] = useState<DetailsState>();
+  const [playingKey, setPlayingKey] = useState("");
+  const [playError, setPlayError] = useState("");
+  const [toast, setToast] = useState("");
+  const [clearingCache, setClearingCache] = useState(false);
+
+  const contentRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<MobileSettings | undefined>(undefined);
-  const [error, setError] = useState("");
-  const [settingsError, setSettingsError] = useState("");
-  const [accountsError, setAccountsError] = useState("");
-  const [accountOperation, setAccountOperation] = useState("");
-  const [discoveryError, setDiscoveryError] = useState("");
-  const [discoveryLoading, setDiscoveryLoading] = useState(true);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
-  const [lastEvent, setLastEvent] = useState<NativeEvent>();
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const saveRevision = useRef(0);
-  const searchRevision = useRef(0);
   const searchController = useRef<AbortController | undefined>(undefined);
+  const searchRevision = useRef(0);
+  const searchRequestedPage = useRef(1);
   const detailsController = useRef<AbortController | undefined>(undefined);
   const detailsRevision = useRef(0);
-  const searchRequestedPage = useRef(1);
+  const playController = useRef<AbortController | undefined>(undefined);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const resumeNonce = useRef(0);
 
+  function notify(message: string) {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 4500);
+  }
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const items = await callNative<HistoryItem[]>("history.get", {});
+      if (!Array.isArray(items)) throw new Error("Resposta inválida do histórico.");
+      setHistory(items);
+      setHistoryError("");
+    } catch (reason) {
+      setHistoryError(reason instanceof Error ? reason.message : "Não foi possível carregar o histórico.");
+    }
+  }, []);
+
+  // Theme and text scale are owned by the root element so overlays and portals
+  // inherit them.
   useEffect(() => {
     const root = document.documentElement;
     const systemTheme = window.matchMedia?.("(prefers-color-scheme: light)");
@@ -80,113 +122,162 @@ export default function App() {
         : settings?.theme === "light" ? "light" : "dark";
     };
     applyTheme();
-    systemTheme?.addEventListener("change", applyTheme);
-    if (settings) document.documentElement.style.fontSize = `${settings.uiScale}rem`;
-    return () => systemTheme?.removeEventListener("change", applyTheme);
-  }, [settings?.theme, settings?.uiScale]);
+    systemTheme?.addEventListener?.("change", applyTheme);
+    // The stylesheet uses px sizes, so Chromium's CSS zoom applies the chosen
+    // UI scale consistently across posters, lists and the manga reader.
+    root.style.zoom = settings && settings.uiScale !== 1 ? String(settings.uiScale) : "";
+    return () => systemTheme?.removeEventListener?.("change", applyTheme);
+  }, [settings?.theme, settings?.uiScale, settings]);
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = subscribeNativeEvents((event) => active && setLastEvent(event));
+    const unsubscribe = subscribeNativeEvents((event) => {
+      if (!active) return;
+      if (event.name === "history.changed") void refreshHistory();
+    });
+
     callNative<Health>("system.health")
-      .then((value) => active && setHealth(value))
-      .catch((reason: unknown) => active && setError(reason instanceof Error ? reason.message : "Falha ao iniciar o AnimeCaos."));
+      .then((value) => { if (active) setHealth(value); })
+      .catch((reason: unknown) => {
+        if (active) setHealthError(reason instanceof Error ? reason.message : "Falha ao iniciar o AnimeCaos.");
+      });
     callNative<MobileSettings>("settings.get")
       .then((value) => {
         if (!active) return;
         settingsRef.current = value;
         setSettings(value);
       })
-      .catch((reason: unknown) => active && setSettingsError(reason instanceof Error ? reason.message : "Não foi possível carregar as configurações."));
+      .catch((reason: unknown) => {
+        if (active) setSettingsError(reason instanceof Error ? reason.message : "Não foi possível carregar as configurações.");
+      });
     callNative<Account[]>("accounts.profiles")
+      .then((items) => { if (active && Array.isArray(items)) setAccounts(items); })
+      .catch((reason: unknown) => {
+        if (active) setAccountsError(reason instanceof Error ? reason.message : "Não foi possível carregar as contas.");
+      });
+    callNative<Anime[]>("library.get", {})
       .then((items) => {
-        if (!Array.isArray(items)) throw new Error("Resposta inválida ao carregar as contas.");
-        if (active) setAccounts(items);
-      })
-      .catch((reason: unknown) => active && setAccountsError(reason instanceof Error ? reason.message : "Não foi possível carregar as contas."));
-    callNative<DiscoveryAnime[]>("library.get", {})
-      .then((items) => {
+        if (!active) return;
         if (!Array.isArray(items)) throw new Error("Resposta inválida da Minha Lista.");
-        if (active) setLibrary(items);
+        setLibrary(items);
+        setLibraryError("");
       })
-      .catch((reason: unknown) => active && setLibraryError(reason instanceof Error ? reason.message : "Não foi possível carregar a Minha Lista."));
-    callNative<HistoryItem[]>("history.get", {})
-      .then((items) => {
-        if (!Array.isArray(items)) throw new Error("Resposta inválida do histórico.");
-        if (active) setHistory(items);
-      })
-      .catch((reason: unknown) => active && setHistoryError(reason instanceof Error ? reason.message : "Não foi possível carregar o histórico."));
+      .catch((reason: unknown) => {
+        if (active) setLibraryError(reason instanceof Error ? reason.message : "Não foi possível carregar a Minha Lista.");
+      });
+    void refreshHistory();
+    callNative<MangaProgress[]>("manga.progress.get", {})
+      .then((items) => { if (active && Array.isArray(items)) setMangaProgress(items); })
+      .catch(() => undefined);
     callNative<Discovery>("catalog.discover", {})
       .then((value) => {
+        if (!active) return;
         if (!Array.isArray(value?.trending) || !Array.isArray(value?.seasonal)) throw new Error("Resposta inválida do catálogo.");
-        if (active) setDiscovery(value);
+        setDiscovery(value);
+        setDiscoveryError("");
       })
-      .catch((reason: unknown) => active && setDiscoveryError(reason instanceof Error ? reason.message : "Não foi possível carregar a descoberta."))
-      .finally(() => active && setDiscoveryLoading(false));
+      .catch((reason: unknown) => {
+        if (active) setDiscoveryError(reason instanceof Error ? reason.message : "Não foi possível carregar a descoberta.");
+      })
+      .finally(() => { if (active) setDiscoveryLoading(false); });
+
     return () => {
       active = false;
       searchController.current?.abort();
       detailsController.current?.abort();
+      playController.current?.abort();
       unsubscribe();
     };
+  }, [refreshHistory]);
+
+  useEffect(() => () => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
   }, []);
 
-  useEffect(() => {
-    if (selectedAnime) detailsSection.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  }, [selectedAnime]);
+  function selectTab(next: Tab) {
+    setTab(next);
+    try {
+      contentRef.current?.scrollTo({ top: 0 });
+    } catch {
+      // jsdom and older WebViews may not implement scrollTo; ignoring is safe.
+    }
+  }
 
-  useEffect(() => {
-    if (previousView.current === view) return;
-    previousView.current = view;
-    const section = view === "discovery" ? discoverySection.current : view === "library" ? librarySection.current : historySection.current;
-    section?.scrollIntoView?.({ behavior: "instant", block: "start" });
-  }, [view]);
+  async function loadDiscovery() {
+    setDiscoveryLoading(true);
+    setDiscoveryError("");
+    try {
+      const value = await callNative<Discovery>("catalog.discover", {});
+      if (!Array.isArray(value?.trending) || !Array.isArray(value?.seasonal)) throw new Error("Resposta inválida do catálogo.");
+      setDiscovery(value);
+    } catch (reason) {
+      setDiscoveryError(reason instanceof Error ? reason.message : "Não foi possível carregar a descoberta.");
+    } finally {
+      setDiscoveryLoading(false);
+    }
+  }
 
-  async function openAnimeDetails(anime: DiscoveryAnime) {
+  async function loadSettings() {
+    setSettingsError("");
+    try {
+      const value = await callNative<MobileSettings>("settings.get");
+      settingsRef.current = value;
+      setSettings(value);
+    } catch (reason) {
+      setSettingsError(reason instanceof Error ? reason.message : "Não foi possível carregar as configurações.");
+    }
+  }
+
+  async function openDetails(anime: Anime) {
     if (!anime.id || !anime.provider || !anime.title) {
-      setDetailsError("Este card não tem identidade de catálogo suficiente para abrir detalhes.");
+      notify("Este item não tem dados suficientes para abrir os detalhes.");
       return;
     }
     detailsController.current?.abort();
+    playController.current?.abort();
     const controller = new AbortController();
     detailsController.current = controller;
     const revision = ++detailsRevision.current;
-    setSelectedAnime(anime);
-    setAnimeDetails(undefined);
-    setDetailsError("");
-    setSelectedEpisodeMessage("");
-    setDetailsLoading(true);
+    setDetails({ anime, loading: true, error: "" });
+    setPlayError("");
+    setPlayingKey("");
+    setLibraryError("");
     try {
-      const value = await callNative<AnimeDetails>("catalog.details", { anime }, { signal: controller.signal });
+      const value = await callNative<Detail>("catalog.details", { anime }, { signal: controller.signal });
       if (!value?.anime || !Array.isArray(value.episodes)) throw new Error("Resposta inválida ao carregar os episódios.");
-      if (revision === detailsRevision.current) setAnimeDetails(value);
+      if (revision === detailsRevision.current) {
+        setDetails((current) => (current ? { ...current, detail: value, loading: false } : current));
+      }
     } catch (reason) {
       if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
-      if (revision === detailsRevision.current) setDetailsError(reason instanceof Error ? reason.message : "Não foi possível carregar os detalhes agora.");
-    } finally {
-      if (revision === detailsRevision.current) setDetailsLoading(false);
+      if (revision === detailsRevision.current) {
+        setDetails((current) => (current ? { ...current, error: reason instanceof Error ? reason.message : "Não foi possível carregar os detalhes agora.", loading: false } : current));
+      }
     }
   }
 
-  function closeAnimeDetails() {
+  function closeDetails() {
     detailsController.current?.abort();
     detailsRevision.current++;
-    setSelectedAnime(undefined);
-    setAnimeDetails(undefined);
-    setDetailsError("");
-    setDetailsLoading(false);
-    setSelectedEpisodeMessage("");
+    playController.current?.abort();
+    setDetails(undefined);
+    setPlayError("");
+    setPlayingKey("");
+    setLibraryError("");
   }
 
-  async function toggleFavorite(anime: DiscoveryAnime) {
+  async function toggleFavorite(anime: Anime) {
     const enabled = !library.some((item) => item.provider === anime.provider && item.id === anime.id);
-    setFavoriteError("");
+    setLibraryError("");
     try {
-      const items = await callNative<DiscoveryAnime[]>("library.favorite", { anime, enabled });
+      const items = await callNative<Anime[]>("library.favorite", { anime, enabled });
       if (!Array.isArray(items)) throw new Error("Resposta inválida ao atualizar a Minha Lista.");
       setLibrary(items);
+      notify(enabled ? "Adicionado à Minha Lista." : "Removido da Minha Lista.");
     } catch (reason) {
-      setFavoriteError(reason instanceof Error ? reason.message : "Não foi possível atualizar a Minha Lista.");
+      const message = reason instanceof Error ? reason.message : "Não foi possível atualizar a Minha Lista.";
+      setLibraryError(message);
+      notify(message);
     }
   }
 
@@ -201,13 +292,14 @@ export default function App() {
     }
   }
 
-  async function runSearch(page = 1) {
-    const query = searchQuery.trim();
+  async function runSearch(page = 1, overrideQuery?: string) {
+    const query = (overrideQuery ?? searchQuery).trim();
     if (!query) {
       setSearchError("Digite um título para pesquisar.");
       setSearchResult(undefined);
       return;
     }
+    if (overrideQuery !== undefined) setSearchQuery(query);
     searchController.current?.abort();
     const controller = new AbortController();
     searchController.current = controller;
@@ -215,8 +307,8 @@ export default function App() {
     searchRequestedPage.current = page;
     setSearchLoading(true);
     setSearchError("");
-    setSearchResult(undefined);
     setSearchResultQuery(query);
+    setSearchResult(undefined);
     try {
       const value = await callNative<SearchResult>("catalog.search", { query, page }, { signal: controller.signal });
       if (!Array.isArray(value?.items) || !Array.isArray(value?.warnings) || value.page !== page) throw new Error("Resposta inválida da pesquisa.");
@@ -226,6 +318,42 @@ export default function App() {
       if (revision === searchRevision.current) setSearchError(reason instanceof Error ? reason.message : "Não foi possível pesquisar agora.");
     } finally {
       if (revision === searchRevision.current) setSearchLoading(false);
+    }
+  }
+
+  async function playEpisode(anime: Anime, episode: Episode) {
+    const key = `${episode.provider}:${episode.id}`;
+    playController.current?.abort();
+    const controller = new AbortController();
+    playController.current = controller;
+    setPlayingKey(key);
+    setPlayError("");
+    try {
+      const ack = await callNative<PlayerAck>("player.prepare", {
+        anime,
+        episode,
+        audio: settingsRef.current?.audio || "legendado",
+      }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const extras = [
+        audioLabel(ack?.audio),
+        ack?.quality && ack.quality !== "auto" ? ack.quality : "",
+        ack?.selectedSource ? providerLabel(ack.selectedSource) : "",
+      ].filter(Boolean).join(" · ");
+      const episodeLabel = `episódio ${formatEpisodeNumber(episode.number)}`;
+      if (ack?.resume && ack.startPosition > 3) {
+        notify(`Retomando ${episodeLabel} de ${formatDuration(ack.startPosition)}${extras ? ` · ${extras}` : ""}`);
+      } else {
+        notify(`Abrindo ${episodeLabel}${extras ? ` · ${extras}` : ""}`);
+      }
+      void refreshHistory();
+    } catch (reason) {
+      if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
+      const message = reason instanceof Error ? reason.message : "Não foi possível preparar este episódio.";
+      setPlayError(message);
+      notify(message);
+    } finally {
+      if (!controller.signal.aborted) setPlayingKey("");
     }
   }
 
@@ -257,29 +385,9 @@ export default function App() {
     if (current) saveSettings({ ...current, [key]: value });
   }
 
-  function toggleTheme() {
-    const current = settingsRef.current;
-    if (!current) return;
-    updateSetting("theme", current.theme === "dark" ? "light" : "dark");
-  }
-
   function retrySave() {
     const current = settingsRef.current;
     if (current) saveSettings(current);
-  }
-
-  async function retryDiscovery() {
-    setDiscoveryLoading(true);
-    setDiscoveryError("");
-    try {
-      const value = await callNative<Discovery>("catalog.discover");
-      if (!Array.isArray(value?.trending) || !Array.isArray(value?.seasonal)) throw new Error("Resposta inválida do catálogo.");
-      setDiscovery(value);
-    } catch (reason) {
-      setDiscoveryError(reason instanceof Error ? reason.message : "Não foi possível carregar a descoberta.");
-    } finally {
-      setDiscoveryLoading(false);
-    }
   }
 
   async function accountAction(provider: string, action: "login" | "logout") {
@@ -295,168 +403,701 @@ export default function App() {
     }
   }
 
+  async function clearCache() {
+    setClearingCache(true);
+    try {
+      await callNative("system.clearCache", {});
+      notify("Cache de catálogo limpo.");
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : "Não foi possível limpar o cache.");
+    } finally {
+      setClearingCache(false);
+    }
+  }
+
+  function resumeManga(item: MangaProgress) {
+    resumeNonce.current += 1;
+    setMangaResume({ item, nonce: resumeNonce.current });
+    selectTab("manga");
+  }
+
+  const featured = discovery?.trending[0] ?? discovery?.seasonal[0];
+  const suggestions = Array.from(new Set([...(discovery?.trending ?? []), ...(discovery?.seasonal ?? [])].map((item) => item.title))).slice(0, 8);
+  const historyByKey = new Map(history.map((item) => [item.key, item]));
+  const hasBootError = Boolean(healthError);
+  const bootMessage = healthError || (!health ? "Iniciando AnimeCaos…" : "");
+
   return (
-    <main className="mobile-shell" data-theme={settings?.theme ?? "dark"}>
-      <header className="brand-mark" aria-label="AnimeCaos">
-        <span className="brand-symbol" aria-hidden="true">A</span>
-        <span>Anime<span className="brand-accent">Caos</span></span>
+    <div className="app-shell">
+      <header className="top-bar">
+        <div className="brand-mark" aria-label="AnimeCaos">
+          <span className="brand-symbol" aria-hidden="true">A</span>
+          <span>Anime<span className="brand-accent">Caos</span></span>
+        </div>
+        <button type="button" className="icon-button" aria-label="Abrir busca" onClick={() => selectTab("search")}>
+          <Icon name="search" />
+        </button>
       </header>
-      <section className="status-panel" aria-live="polite">
-        <p className="eyebrow">ANDROID · NÚCLEO GO</p>
-        <h1>{health?.ready ? "Aplicativo conectado" : error ? "Não foi possível iniciar" : "Iniciando AnimeCaos…"}</h1>
-        {health && <p>Go {health.goVersion} · contrato {health.contractVersion}</p>}
-        {error && <p className="error-message">{error}</p>}
-        {!health && !error && <span className="progress-dot" aria-label="Carregando" />}
-        <nav className="main-navigation" aria-label="Navegação principal">
-          <button type="button" aria-current={view === "discovery" ? "page" : undefined} onClick={() => { closeAnimeDetails(); setView("discovery"); }}>Descoberta</button>
-          <button type="button" aria-current={view === "library" ? "page" : undefined} onClick={() => { closeAnimeDetails(); setView("library"); }}>Minha Lista</button>
-          <button type="button" aria-current={view === "history" ? "page" : undefined} onClick={() => { closeAnimeDetails(); setView("history"); }}>Histórico</button>
-        </nav>
-        {view === "discovery" && <section className="discovery-panel" aria-label="Descoberta" ref={discoverySection}>
-          <div className="settings-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Descoberta</h2></div></div>
-          {discoveryLoading && <p role="status">Carregando títulos…</p>}
-          {discoveryError && <div className="save-error"><p className="error-message" role="alert">{discoveryError}</p><button type="button" onClick={() => void retryDiscovery()}>Tentar novamente</button></div>}
-          {discovery?.warning && <p className="catalog-warning" role="status">{discovery.warning}</p>}
-          {discovery && <>
-            <DiscoveryShelf title="Em alta" items={discovery.trending} onSelect={openAnimeDetails} />
-            <DiscoveryShelf title="Temporada atual" items={discovery.seasonal} onSelect={openAnimeDetails} />
-          </>}
-          <form className="mobile-search" role="search" onSubmit={(event) => { event.preventDefault(); void runSearch(1); }}>
-            <label htmlFor="anime-search">Buscar animes</label>
-            <div className="mobile-search-controls">
-              <input id="anime-search" aria-label="Buscar anime" type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} maxLength={160} placeholder="Nome do anime" />
-              <button type="submit" disabled={!searchQuery.trim()}>Buscar</button>
+
+      <div className="app-content" ref={contentRef}>
+        {!health && !healthError ? <div className="boot-status"><LoadingLine label={bootMessage} /></div> : null}
+        {hasBootError ? <div className="boot-status"><ErrorBanner message={healthError} /></div> : null}
+
+        <section className="tab-page home-tab" hidden={tab !== "home"} aria-label="Início">
+          {discoveryLoading && !discovery ? (
+            <div className="home-skeleton" aria-hidden="true">
+              <span className="skeleton-hero" />
+              <SkeletonRow />
+              <Shelf title="Carregando catálogo…"><span className="sr-only">Carregando títulos…</span></Shelf>
             </div>
+          ) : null}
+          {discoveryError ? <ErrorBanner message={discoveryError} onRetry={() => void loadDiscovery()} /> : null}
+          {discovery ? (
+            <>
+              {discovery.warning ? <p className="catalog-warning" role="status">{discovery.warning}</p> : null}
+              {featured ? (
+                <Hero anime={featured} onDetails={() => void openDetails(featured)} onSearch={() => selectTab("search")} />
+              ) : null}
+              {history.length > 0 ? (
+                <Shelf title="Continuar assistindo">
+                  <div className="continue-row">
+                    {history.slice(0, 10).map((item) => {
+                      const key = `${item.episode.provider}:${item.episode.id}`;
+                      const busy = playingKey === key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className="continue-card"
+                          disabled={busy}
+                          onClick={() => void playEpisode(item.anime, item.episode)}
+                          aria-label={`${item.completed ? "Assistir novamente" : "Continuar"} ${item.anime.title} episódio ${formatEpisodeNumber(item.episode.number)}`}
+                        >
+                          <Poster src={posterOf(item.anime)} title={item.anime.title} />
+                          <span className="continue-info">
+                            <strong>{item.anime.title}</strong>
+                            <span>Ep. {formatEpisodeNumber(item.episode.number)}{item.progress ? ` · ${Math.round(item.progress)}%` : ""}</span>
+                            <span className="mini-progress" aria-hidden="true"><span style={{ width: `${historyProgress(item)}%` }} /></span>
+                            <span className="continue-cta">
+                              {busy ? <><span className="spinner tiny" /> Abrindo…</> : <><Icon name="play" size={14} filled /> {item.completed ? "Assistir novamente" : "Continuar"}</>}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Shelf>
+              ) : null}
+              {discovery.trending.length > 0 ? (
+                <Shelf title="Em alta">
+                  <ShelfRow>
+                    {discovery.trending.map((anime) => (
+                      <PosterCard key={`trending:${anime.provider}:${anime.id}`} anime={anime} onSelect={(item) => void openDetails(item)} />
+                    ))}
+                  </ShelfRow>
+                </Shelf>
+              ) : null}
+              {discovery.seasonal.length > 0 ? (
+                <Shelf title="Temporada atual">
+                  <ShelfRow>
+                    {discovery.seasonal.map((anime) => (
+                      <PosterCard key={`seasonal:${anime.provider}:${anime.id}`} anime={anime} onSelect={(item) => void openDetails(item)} />
+                    ))}
+                  </ShelfRow>
+                </Shelf>
+              ) : null}
+              {discovery.trending.length === 0 && discovery.seasonal.length === 0 ? (
+                <EmptyState icon="spark" title="Catálogo vazio" text="O catálogo de descoberta não retornou títulos agora. Use a busca para encontrar animes." action={<button type="button" className="primary-button" onClick={() => selectTab("search")}>Ir para a busca</button>} />
+              ) : null}
+            </>
+          ) : null}
+        </section>
+
+        <CatalogView active={tab === "catalog"} onSelect={(anime) => void openDetails(anime)} />
+
+        <section className="tab-page search-tab" hidden={tab !== "search"} aria-label="Busca">
+          <header className="page-head">
+            <p className="eyebrow">CATÁLOGO</p>
+            <h1>Busca</h1>
+          </header>
+          <form className="search-box" role="search" onSubmit={(event) => { event.preventDefault(); void runSearch(1); }}>
+            <Icon name="search" size={18} />
+            <input
+              type="search"
+              aria-label="Buscar anime"
+              placeholder="Nome do anime"
+              maxLength={160}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            <button type="submit" disabled={!searchQuery.trim() || searchLoading}>Buscar</button>
           </form>
-          {searchLoading && <p role="status">Pesquisando fontes…</p>}
-          {searchError && <div className="save-error"><p className="error-message" role="alert">{searchError}</p><button type="button" onClick={() => void runSearch(searchRequestedPage.current)}>Tentar novamente</button></div>}
-          {searchResult && searchResultQuery === searchQuery.trim() && <section className="search-results" aria-label="Resultados da pesquisa">
-            <h2>Resultados</h2>
-            <p className="search-availability-note">Disponibilidade de reprodução não verificada no Android.</p>
-            {searchResult.warnings.filter((warning) => warning !== "A disponibilidade dos episódios não foi validada no Android.").map((warning) => <p className="catalog-warning" role="status" key={warning}>{warning}</p>)}
-            {searchResult.items.length === 0 ? <p role="status">Nenhum título encontrado nesta página.</p> : <DiscoveryShelf title="Animes encontrados" items={searchResult.items} onSelect={openAnimeDetails} />}
-            <nav className="search-pagination" aria-label="Paginação da pesquisa">
-              <button type="button" disabled={searchLoading || searchResult.page <= 1} onClick={() => void runSearch(searchResult.page - 1)}>Página anterior</button>
-              <span>Página {searchResult.page}</span>
-              <button type="button" disabled={searchLoading || !searchResult.hasNext} onClick={() => void runSearch(searchResult.page + 1)}>Próxima página</button>
-            </nav>
-          </section>}
-        </section>}
-        {selectedAnime && <section className="anime-detail" aria-label="Detalhes do anime" ref={detailsSection} tabIndex={-1}>
-          <button className="detail-back" type="button" onClick={closeAnimeDetails}>Voltar aos resultados</button>
-          <h2>Detalhes de {animeDetails?.anime.title ?? selectedAnime.title}</h2>
-          <button className="favorite-toggle" type="button" onClick={() => void toggleFavorite(animeDetails?.anime ?? selectedAnime)}>
-            {library.some((item) => item.provider === (animeDetails?.anime ?? selectedAnime).provider && item.id === (animeDetails?.anime ?? selectedAnime).id) ? "Remover da Minha Lista" : "Adicionar à Minha Lista"}
-          </button>
-          {favoriteError && <p className="error-message" role="alert">{favoriteError}</p>}
-          {(animeDetails?.anime.description || selectedAnime.description) && <p className="detail-description">{animeDetails?.anime.description || selectedAnime.description}</p>}
-          {detailsLoading && <p role="status">Carregando temporadas e episódios…</p>}
-          {detailsError && <div className="save-error"><p role="alert" className="error-message">{detailsError}</p><button type="button" onClick={() => void openAnimeDetails(selectedAnime)}>Tentar novamente</button></div>}
-          {animeDetails && animeDetails.episodes.length === 0 && <p role="status">Nenhum episódio disponível nesta fonte.</p>}
-          {animeDetails && groupEpisodesBySeason(animeDetails.episodes).map(({ season, episodes }) => <section className="detail-season" key={season ?? "unknown"}>
-            <h3>{season ? `Temporada ${season}` : "Temporada sem número"}</h3>
-            <div className="detail-episodes">{episodes.map((episode) => <button type="button" key={`${episode.provider}:${episode.id}`} onClick={() => setSelectedEpisodeMessage("A reprodução ainda não está integrada no Android.")}>
-              Episódio {episode.number}: {episode.title || "Sem título"}
-            </button>)}</div>
-          </section>)}
-          {selectedEpisodeMessage && <p className="setting-note" role="status">{selectedEpisodeMessage}</p>}
-        </section>}
-        {view === "library" && <section className="library-view" aria-label="Minha Lista" ref={librarySection}>
-          <h2>Minha Lista</h2>
-          {libraryError && <p className="error-message" role="alert">{libraryError}</p>}
-          {!libraryError && library.length === 0 && <p role="status">Sua lista está vazia.</p>}
-          {library.length > 0 && <DiscoveryShelf title="Animes salvos" items={library} onSelect={openAnimeDetails} />}
-        </section>}
-        {view === "history" && <section className="history-view" aria-label="Histórico" ref={historySection}>
-          <h2>Histórico</h2>
-          {historyError && <p className="error-message" role="alert">{historyError}</p>}
-          {!historyError && history.length === 0 && <><p role="status">Seu histórico está vazio neste aparelho.</p><p className="setting-note">O histórico será criado quando a reprodução Android estiver integrada.</p></>}
-          {history.map((item) => <article className="history-card" key={item.key}>
-            <button className="history-title" type="button" onClick={() => { setView("discovery"); void openAnimeDetails(item.anime); }}>{item.anime.title}</button>
-            <p>{`Episódio ${item.episode.number} · posição salva em ${formatDuration(item.position)}`}</p>
-            <button className="history-remove" type="button" aria-label={`Remover ${item.anime.title} do histórico`} onClick={() => void removeHistory(item.key)}>Remover do histórico</button>
-          </article>)}
-        </section>}
-        {settings && <section className="settings-panel" aria-label="Configurações">
-          <div className="settings-heading">
-            <div><p className="eyebrow">PREFERÊNCIAS</p><h2>Configurações</h2></div>
-            <span role="status">{saveState === "saving" ? "Salvando…" : saveState === "saved" ? "Preferências salvas" : ""}</span>
+
+          {suggestions.length > 0 && !searchResult && !searchLoading ? (
+            <div className="search-suggestions">
+              <p className="eyebrow">SUGESTÕES</p>
+              <div className="chip-row">
+                {suggestions.map((title) => (
+                  <button key={title} type="button" className="chip" onClick={() => void runSearch(1, title)}>{title}</button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {searchLoading ? <LoadingLine label="Pesquisando fontes…" /> : null}
+          {searchError ? (
+            <ErrorBanner
+              message={searchError}
+              onRetry={() => void runSearch(searchRequestedPage.current, searchResultQuery || searchQuery)}
+            />
+          ) : null}
+
+          {searchResult ? (
+            <section className="search-results" aria-label="Resultados da pesquisa">
+              <div className="shelf-head">
+                <h2>Resultados para “{searchResultQuery}”</h2>
+                <span>{searchResult.items.length} nesta página</span>
+              </div>
+              {searchResult.warnings.filter((warning) => warning !== "A disponibilidade dos episódios não foi validada no Android.").map((warning) => (
+                <p className="catalog-warning" role="status" key={warning}>{warning}</p>
+              ))}
+              {searchResult.items.length === 0 ? (
+                <EmptyState icon="search" title="Nada encontrado" text="Tente outro título, em português ou inglês." />
+              ) : (
+                <div className="poster-grid">
+                  {searchResult.items.map((anime) => (
+                    <PosterCard
+                      key={`${anime.provider}:${anime.id}`}
+                      anime={anime}
+                      badge={providerLabel(anime.provider)}
+                      onSelect={(item) => void openDetails(item)}
+                    />
+                  ))}
+                </div>
+              )}
+              <nav className="pagination" aria-label="Paginação da pesquisa">
+                <button type="button" className="ghost-button" disabled={searchLoading || searchResult.page <= 1} onClick={() => void runSearch(searchResult.page - 1, searchResultQuery)}>Anterior</button>
+                <span>Página {searchResult.page}</span>
+                <button type="button" className="ghost-button" disabled={searchLoading || !searchResult.hasNext} onClick={() => void runSearch(searchResult.page + 1, searchResultQuery)}>Próxima</button>
+              </nav>
+            </section>
+          ) : null}
+        </section>
+
+        <MangaView
+          active={tab === "manga"}
+          progress={mangaProgress}
+          onProgress={setMangaProgress}
+          onNotify={notify}
+          resumeRequest={mangaResume}
+        />
+
+        <section className="tab-page library-tab" hidden={tab !== "library"} aria-label="Biblioteca">
+          <header className="page-head">
+            <p className="eyebrow">SEU ACERVO</p>
+            <h1>Biblioteca</h1>
+          </header>
+          <div className="segment-control library-segments" role="tablist" aria-label="Seções da biblioteca">
+            <button type="button" role="tab" aria-selected={libraryTab === "list"} className={libraryTab === "list" ? "active" : ""} onClick={() => setLibraryTab("list")}>Minha Lista</button>
+            <button type="button" role="tab" aria-selected={libraryTab === "history"} className={libraryTab === "history" ? "active" : ""} onClick={() => setLibraryTab("history")}>Histórico</button>
+            <button type="button" role="tab" aria-selected={libraryTab === "manga"} className={libraryTab === "manga" ? "active" : ""} onClick={() => setLibraryTab("manga")}>Mangás</button>
           </div>
-          <label className="setting-control">
-            <span>Tema</span>
-            <select aria-label="Tema" value={settings.theme} onChange={(event) => updateSetting("theme", event.target.value as MobileSettings["theme"])}>
-              <option value="system">Do sistema</option><option value="dark">Escuro</option><option value="light">Claro</option>
-            </select>
-          </label>
-          <label className="setting-control setting-range">
-            <span>Escala da interface <strong>{settings.uiScale.toFixed(2)}×</strong></span>
-            <input aria-label="Escala da interface" type="range" min="1" max="1.5" step="0.05" value={settings.uiScale} onChange={(event) => updateSetting("uiScale", Number(event.target.value))} />
-          </label>
-          <label className="setting-control">
-            <span>Áudio preferido</span>
-            <select aria-label="Áudio preferido" value={settings.audio} onChange={(event) => updateSetting("audio", event.target.value)}>
-              <option value="legendado">Legendado</option><option value="dublado">Dublado</option>
-            </select>
-          </label>
-          <label className="setting-control setting-range">
-            <span>Downloads simultâneos <strong>{settings.concurrent}</strong></span>
-            <input aria-label="Downloads simultâneos" type="range" min="1" max="5" step="1" value={settings.concurrent} onChange={(event) => updateSetting("concurrent", Number(event.target.value))} />
-          </label>
-          <label className="setting-toggle">
-            <span>Reproduzir próximo episódio automaticamente</span>
-            <input aria-label="Reproduzir próximo episódio automaticamente" type="checkbox" checked={settings.autoplay} onChange={(event) => updateSetting("autoplay", event.target.checked)} />
-          </label>
-          <p className="setting-note">As preferências ficam salvas no aparelho. Reprodução e fila de downloads ainda não estão conectadas no Android; áudio, autoplay e concorrência só terão efeito quando essas áreas forem integradas.</p>
-        </section>}
-        {settings && <section className="settings-panel accounts-panel" aria-label="Contas">
-          <div className="settings-heading"><div><p className="eyebrow">INTEGRAÇÕES</p><h2>Contas</h2></div></div>
-          {(["anilist", "mal", "discord"] as const).map((provider) => {
-            const account = accounts.find((item) => item.provider === provider);
-            const label = provider === "anilist" ? "AniList" : provider === "mal" ? "MyAnimeList" : "Discord";
-            return <div className="account-row" key={provider}>
-              <div><strong>{label}</strong><span>{account?.connected ? `Conectado${account.name ? ` como ${account.name}` : ""}` : "Desconectado"}</span></div>
-              {provider === "mal" && !account?.connected ? <button type="button" disabled aria-label="Configurar MyAnimeList">Configuração pendente</button> : <button type="button" disabled={!!accountOperation} onClick={() => void accountAction(provider, account?.connected ? "logout" : "login")}>
-                {accountOperation === `${provider}.${account?.connected ? "logout" : "login"}` ? "Aguarde…" : account?.connected ? "Desconectar" : "Conectar"}
-              </button>}
-            </div>;
-          })}
-          <p className="setting-note">O login abre o navegador seguro do Android. AniList e Discord usam as integrações existentes. MyAnimeList permanece indisponível até configurar os dados OAuth do usuário; nenhum Client Secret é incluído no aplicativo.</p>
-          {accountsError && <p className="error-message" role="alert">{accountsError}</p>}
-        </section>}
-        {settingsError && <div className="save-error"><p className="error-message" role="alert">{settingsError}</p><button type="button" onClick={retrySave}>Tentar salvar novamente</button></div>}
-        {lastEvent && <p className="event-note" data-testid="last-native-event">Evento Go #{lastEvent.sequence}: {lastEvent.name}</p>}
-      </section>
-    </main>
+
+          {libraryTab === "list" ? (
+            <div role="tabpanel" aria-label="Minha Lista">
+              {libraryError ? <ErrorBanner message={libraryError} /> : null}
+              {library.length === 0 && !libraryError ? (
+                <EmptyState
+                  icon="heart"
+                  title="Sua lista está vazia"
+                  text="Toque em Minha Lista nos detalhes de um anime para guardar títulos aqui."
+                  action={<button type="button" className="primary-button" onClick={() => selectTab("search")}>Encontrar animes</button>}
+                />
+              ) : (
+                <div className="poster-grid">
+                  {library.map((anime) => (
+                    <PosterCard
+                      key={`${anime.provider}:${anime.id}`}
+                      anime={anime}
+                      badge={providerLabel(anime.provider)}
+                      progress={historyByKey.get(`${anime.provider}:${anime.id}`)?.progress}
+                      onSelect={(item) => void openDetails(item)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {libraryTab === "history" ? (
+            <div role="tabpanel" aria-label="Histórico de animes">
+              {historyError ? <ErrorBanner message={historyError} onRetry={() => void refreshHistory()} /> : null}
+              {history.length === 0 && !historyError ? (
+                <EmptyState
+                  icon="clock"
+                  title="Nada por aqui ainda"
+                  text="Os episódios que você assistir aparecem aqui para continuar de onde parou."
+                  action={<button type="button" className="primary-button" onClick={() => selectTab("search")}>Encontrar animes</button>}
+                />
+              ) : null}
+              <div className="history-list">
+                {history.map((item) => {
+                  const key = `${item.episode.provider}:${item.episode.id}`;
+                  const busy = playingKey === key;
+                  const progress = historyProgress(item);
+                  return (
+                    <article className="history-card" key={item.key}>
+                      <button type="button" className="history-cover" onClick={() => void openDetails(item.anime)} aria-label={`Ver detalhes de ${item.anime.title}`}>
+                        <Poster src={posterOf(item.anime)} title={item.anime.title} />
+                      </button>
+                      <div className="history-body">
+                        <button type="button" className="history-title" onClick={() => void openDetails(item.anime)}>{item.anime.title}</button>
+                        <p className="history-meta">
+                          {item.completed
+                            ? `Ep. ${formatEpisodeNumber(item.episode.number)} concluído`
+                            : item.duration && item.duration > 0
+                              ? `Ep. ${formatEpisodeNumber(item.episode.number)} · ${formatDuration(item.position)} de ${formatDuration(item.duration)}`
+                              : `Ep. ${formatEpisodeNumber(item.episode.number)}${item.position > 0 ? ` · ${formatDuration(item.position)}` : ""}`}
+                        </p>
+                        {progress > 0 ? <span className="progress-track" aria-hidden="true"><span style={{ width: `${progress}%` }} /></span> : null}
+                        <div className="history-actions">
+                          <button type="button" className="primary-button small" disabled={busy} onClick={() => void playEpisode(item.anime, item.episode)}>
+                            {busy ? <><span className="spinner tiny" /> Abrindo…</> : <><Icon name="play" size={14} filled /> {item.completed ? "Assistir novamente" : "Continuar"}</>}
+                          </button>
+                          <button type="button" className="icon-button danger" aria-label={`Remover ${item.anime.title} do histórico`} onClick={() => void removeHistory(item.key)}>
+                            <Icon name="trash" size={18} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {libraryTab === "manga" ? (
+            <div role="tabpanel" aria-label="Progresso de mangás">
+              {mangaProgress.length === 0 ? (
+                <EmptyState
+                  icon="book"
+                  title="Sem leituras recentes"
+                  text="Abra um mangá na aba Mangás para acompanhar seu progresso aqui."
+                  action={<button type="button" className="primary-button" onClick={() => selectTab("manga")}>Explorar mangás</button>}
+                />
+              ) : (
+                <div className="history-list">
+                  {mangaProgress.map((item) => (
+                    <article className="history-card" key={item.manga.id}>
+                      <button type="button" className="history-cover" onClick={() => resumeManga(item)} aria-label={`Continuar leitura de ${item.manga.title}`}>
+                        <Poster src={mangaCoverUrl(item.manga.cover)} title={item.manga.title} />
+                      </button>
+                      <div className="history-body">
+                        <button type="button" className="history-title" onClick={() => resumeManga(item)}>{item.manga.title}</button>
+                        <p className="history-meta">{chapterLabel(item.chapter)} · página {item.page + 1}</p>
+                        <div className="history-actions">
+                          <button type="button" className="primary-button small" onClick={() => resumeManga(item)}>
+                            <Icon name="book" size={14} /> Continuar leitura
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="tab-page settings-tab" hidden={tab !== "settings"} aria-label="Ajustes">
+          <header className="page-head">
+            <p className="eyebrow">PREFERÊNCIAS</p>
+            <h1>Ajustes</h1>
+          </header>
+          {!settings && !settingsError ? <LoadingLine label="Carregando configurações…" /> : null}
+          {!settings && settingsError ? <ErrorBanner message={settingsError} onRetry={() => void loadSettings()} /> : null}
+          {settings ? (
+            <>
+              <section className="settings-card" aria-label="Aparência">
+                <h2>Aparência</h2>
+                <div className="setting-row">
+                  <div><strong>Tema</strong><span>Aparência do aplicativo</span></div>
+                  <div className="segment-control compact" role="group" aria-label="Tema">
+                    {(["system", "dark", "light"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={settings.theme === value}
+                        className={settings.theme === value ? "active" : ""}
+                        onClick={() => updateSetting("theme", value)}
+                      >
+                        {value === "system" ? "Sistema" : value === "dark" ? "Escuro" : "Claro"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="setting-row slider-row">
+                  <div><strong>Escala da interface</strong><span>{settings.uiScale.toFixed(2)}×</span></div>
+                  <input
+                    aria-label="Escala da interface"
+                    type="range"
+                    min="1"
+                    max="1.5"
+                    step="0.05"
+                    value={settings.uiScale}
+                    onChange={(event) => updateSetting("uiScale", Number(event.target.value))}
+                  />
+                </label>
+              </section>
+
+              <section className="settings-card" aria-label="Reprodução">
+                <h2>Reprodução</h2>
+                <div className="setting-row">
+                  <div><strong>Áudio preferido</strong><span>Usado quando a fonte oferece as duas opções</span></div>
+                  <div className="segment-control compact" role="group" aria-label="Áudio preferido">
+                    {(["legendado", "dublado"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={settings.audio === value}
+                        className={settings.audio === value ? "active" : ""}
+                        onClick={() => updateSetting("audio", value)}
+                      >
+                        {value === "legendado" ? "Legendado" : "Dublado"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="setting-row toggle-row">
+                  <div><strong>Reproduzir próximo episódio</strong><span>Avança automaticamente ao terminar</span></div>
+                  <input
+                    aria-label="Reproduzir próximo episódio automaticamente"
+                    type="checkbox"
+                    checked={settings.autoplay}
+                    onChange={(event) => updateSetting("autoplay", event.target.checked)}
+                  />
+                </label>
+                {saveState !== "idle" ? <p className="save-state" role="status">{saveState === "saving" ? "Salvando…" : "Preferências salvas"}</p> : null}
+                {settingsError ? <ErrorBanner message={settingsError} onRetry={retrySave} retryLabel="Tentar salvar novamente" /> : null}
+              </section>
+
+              <section className="settings-card accounts-panel" aria-label="Contas">
+                <h2>Contas</h2>
+                {(["anilist", "mal", "discord"] as const).map((provider) => {
+                  const account = accounts.find((item) => item.provider === provider);
+                  const label = provider === "anilist" ? "AniList" : provider === "mal" ? "MyAnimeList" : "Discord";
+                  const action = account?.connected ? "logout" : "login";
+                  const busy = accountOperation === `${provider}.${action}`;
+                  return (
+                    <div className="account-row" key={provider}>
+                      <div>
+                        <strong>{label}</strong>
+                        <span>{account?.connected ? `Conectado${account.name ? ` como ${account.name}` : ""}` : "Desconectado"}</span>
+                      </div>
+                      {provider === "mal" && !account?.connected ? (
+                        <button type="button" className="ghost-button small" disabled aria-label="Configurar MyAnimeList">Configuração pendente</button>
+                      ) : (
+                        <button type="button" className="ghost-button small" disabled={Boolean(accountOperation)} onClick={() => void accountAction(provider, action)}>
+                          {busy ? "Aguarde…" : account?.connected ? "Desconectar" : "Conectar"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="setting-note">O login abre o navegador seguro do Android. AniList e Discord usam as integrações existentes. MyAnimeList permanece indisponível até configurar os dados OAuth; nenhum Client Secret é incluído no aplicativo.</p>
+                {accountsError ? <p className="error-message" role="alert">{accountsError}</p> : null}
+              </section>
+
+              <section className="settings-card" aria-label="Sobre">
+                <h2>Sobre</h2>
+                <div className="about-row"><span>Versão</span><strong>AnimeCaos para Android 3.1.0</strong></div>
+                <div className="about-row"><span>Núcleo</span><strong>{health?.ready ? `Conectado · ${health.goVersion}` : healthError ? "Indisponível" : "Iniciando…"}</strong></div>
+                <div className="about-row"><span>Contrato</span><strong>{health ? `v${health.contractVersion}` : "—"}</strong></div>
+                <button type="button" className="ghost-button wide" disabled={clearingCache} onClick={() => void clearCache()}>
+                  {clearingCache ? "Limpando…" : "Limpar cache de catálogo"}
+                </button>
+              </section>
+            </>
+          ) : null}
+        </section>
+      </div>
+
+      <nav className="tab-bar" aria-label="Navegação principal">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`tab-button ${tab === item.id ? "active" : ""}`}
+            aria-current={tab === item.id ? "page" : undefined}
+            onClick={() => selectTab(item.id)}
+          >
+            <Icon name={item.icon} size={21} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {details ? (
+        <AnimeDetailOverlay
+          key={`${details.anime.provider}:${details.anime.id}`}
+          state={details}
+          onClose={closeDetails}
+          onRetry={() => void openDetails(details.anime)}
+          favorite={library.some((item) => item.provider === (details.detail?.anime ?? details.anime).provider && item.id === (details.detail?.anime ?? details.anime).id)}
+          onToggleFavorite={(anime) => void toggleFavorite(anime)}
+          libraryError={libraryError}
+          history={history}
+          playingKey={playingKey}
+          playError={playError}
+          onPlay={(anime, episode) => void playEpisode(anime, episode)}
+        />
+      ) : null}
+
+      {playingKey ? (
+        <div className="preparing-pill" role="status">
+          <span className="spinner tiny" aria-hidden="true" /> Preparando episódio…
+        </div>
+      ) : null}
+      {toast ? <div className="toast" role="status" aria-live="polite">{toast}</div> : null}
+    </div>
   );
 }
 
-function DiscoveryShelf({ title, items, onSelect }: { title: string; items: DiscoveryAnime[]; onSelect?: (anime: DiscoveryAnime) => void }) {
-  return <section className="discovery-shelf" aria-label={title}>
-    <h2>{title}</h2>
-    {items.length === 0 ? <p className="setting-note">Nenhum título disponível nesta prateleira.</p> : <div className="discovery-items">
-      {items.map((anime) => <button className="discovery-card" type="button" aria-label={`Ver detalhes: ${anime.title}`} onClick={() => onSelect?.(anime)} key={`${title}:${anime.id}`}>
-        {anime.cover && <img src={anime.cover} alt="" loading="lazy" />}
-        <strong>{anime.title}</strong>
-        <span>{[anime.year || "", anime.format, anime.score ? `${anime.score.toFixed(1)}/10` : ""].filter(Boolean).join(" · ")}</span>
-      </button>)}
-    </div>}
-  </section>;
+function Hero({ anime, onDetails, onSearch }: { anime: Anime; onDetails: () => void; onSearch: () => void }) {
+  return (
+    <section className="hero" aria-label={`Destaque: ${anime.title}`}>
+      {anime.banner || anime.cover ? (
+        <img
+          className="hero-backdrop"
+          src={anime.banner || anime.cover}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={(event) => { event.currentTarget.style.display = "none"; }}
+        />
+      ) : null}
+      <div className="hero-shade" />
+      <div className="hero-body">
+        <p className="eyebrow">DESTAQUE</p>
+        <h1>{anime.title}</h1>
+        <p className="hero-meta">{animeMeta(anime) || "Catálogo AniList"}</p>
+        <div className="hero-actions">
+          <button type="button" className="primary-button" onClick={onDetails}><Icon name="play" size={16} filled /> Ver episódios</button>
+          <button type="button" className="ghost-button on-dark" onClick={onSearch}>Buscar títulos</button>
+        </div>
+      </div>
+    </section>
+  );
 }
 
-function groupEpisodesBySeason(episodes: AnimeEpisode[]) {
-  const grouped = new Map<number | null, AnimeEpisode[]>();
+type AnimeDetailOverlayProps = {
+  state: DetailsState;
+  onClose: () => void;
+  onRetry: () => void;
+  favorite: boolean;
+  onToggleFavorite: (anime: Anime) => void;
+  libraryError: string;
+  history: HistoryItem[];
+  playingKey: string;
+  playError: string;
+  onPlay: (anime: Anime, episode: Episode) => void;
+};
+
+function AnimeDetailOverlay({
+  state,
+  onClose,
+  onRetry,
+  favorite,
+  onToggleFavorite,
+  libraryError,
+  history,
+  playingKey,
+  playError,
+  onPlay,
+}: AnimeDetailOverlayProps) {
+  const [seasonIndex, setSeasonIndex] = useState(0);
+  const [episodeLimit, setEpisodeLimit] = useState(EPISODE_CHUNK);
+  const [expanded, setExpanded] = useState(false);
+
+  const anime = state.detail?.anime ?? state.anime;
+  const title = anime.title || state.anime.title;
+  const description = anime.description || state.anime.description || "";
+  const episodes = state.detail?.episodes ?? [];
+  const seasons = groupEpisodesBySeason(episodes);
+  const safeSeasonIndex = Math.min(seasonIndex, Math.max(0, seasons.length - 1));
+  const selectedSeason = seasons[safeSeasonIndex];
+  const visibleEpisodes = selectedSeason ? selectedSeason.episodes.slice(0, episodeLimit) : [];
+  const animeProgress = history.find((item) => item.anime.provider === anime.provider && item.anime.id === anime.id)
+    ?? history.find((item) => item.anime.provider === state.anime.provider && item.anime.id === state.anime.id);
+  const descriptionLong = description.length > 360;
+  const meta = [
+    anime.year ? String(anime.year) : "",
+    anime.format || "",
+    anime.status || "",
+    anime.score ? `${anime.score.toFixed(1)}/10` : "",
+    anime.episodeCount ? `${anime.episodeCount} episódios` : "",
+  ].filter(Boolean).join(" · ");
+  const backdrop = anime.banner || state.anime.banner || anime.cover || state.anime.cover || "";
+  const cover = anime.cover || state.anime.cover || "";
+
+  function selectSeason(index: number) {
+    setSeasonIndex(index);
+    setEpisodeLimit(EPISODE_CHUNK);
+  }
+
+  return (
+    <div className="screen-overlay anime-detail" role="dialog" aria-modal="true" aria-label={`Detalhes de ${title}`}>
+      <header className="overlay-bar">
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Voltar">
+          <Icon name="back" />
+        </button>
+        <span>{providerLabel(anime.provider)}</span>
+        <span className="overlay-bar-spacer" />
+      </header>
+      <div className="anime-detail-scroll">
+        <div className="anime-backdrop" aria-hidden="true">
+          {backdrop ? (
+            <img src={backdrop} alt="" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+          ) : null}
+          <span className="anime-backdrop-shade" />
+        </div>
+        <div className="anime-detail-content">
+          <div className="anime-detail-head">
+            <Poster src={cover} title={title} className="detail-poster" />
+            <div className="anime-detail-info">
+              <h1>{title}</h1>
+              {meta ? <p className="meta-line">{meta}</p> : null}
+              {audioLabel(anime.audio || state.anime.audio) ? <p className="audio-line">Áudio: {audioLabel(anime.audio || state.anime.audio)}</p> : null}
+              <button
+                type="button"
+                className={`favorite-button ${favorite ? "active" : ""}`}
+                aria-pressed={favorite}
+                onClick={() => onToggleFavorite(anime)}
+              >
+                <Icon name="heart" size={18} filled={favorite} /> {favorite ? "Na Minha Lista" : "Minha Lista"}
+              </button>
+            </div>
+          </div>
+
+          {libraryError ? <ErrorBanner message={libraryError} /> : null}
+          {description ? (
+            <div className="detail-description-wrap">
+              <p className={`detail-description ${!expanded && descriptionLong ? "clamped" : ""}`}>{description}</p>
+              {descriptionLong ? (
+                <button type="button" className="text-button" onClick={() => setExpanded((value) => !value)}>
+                  {expanded ? "Ler menos" : "Ler mais"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {state.loading ? <LoadingLine label="Carregando temporadas e episódios…" /> : null}
+          {state.error ? <ErrorBanner message={state.error} onRetry={onRetry} /> : null}
+          {playError ? <ErrorBanner message={playError} /> : null}
+
+          {animeProgress && state.detail ? (
+            <button
+              type="button"
+              className="primary-button wide resume-button"
+              disabled={playingKey === `${animeProgress.episode.provider}:${animeProgress.episode.id}`}
+              onClick={() => onPlay(animeProgress.anime, animeProgress.episode)}
+            >
+              <Icon name="play" size={16} filled />
+              {animeProgress.completed
+                ? `Assistir novamente · Ep. ${formatEpisodeNumber(animeProgress.episode.number)}`
+                : `Continuar Ep. ${formatEpisodeNumber(animeProgress.episode.number)} · ${formatDuration(animeProgress.position)}`}
+            </button>
+          ) : null}
+
+          {state.detail && episodes.length === 0 ? (
+            <EmptyState icon="play" title="Sem episódios" text="Nenhum episódio disponível nesta fonte." />
+          ) : null}
+
+          {seasons.length > 0 ? (
+            <section className="episodes-section" aria-label="Episódios">
+              {seasons.length > 1 ? (
+                <div className="chip-row season-row" role="tablist" aria-label="Temporadas">
+                  {seasons.map((item, index) => (
+                    <button
+                      key={item.season ?? "unknown"}
+                      type="button"
+                      role="tab"
+                      aria-selected={safeSeasonIndex === index}
+                      className={`chip ${safeSeasonIndex === index ? "active" : ""}`}
+                      onClick={() => selectSeason(index)}
+                    >
+                      {item.season ? `Temporada ${item.season}` : "Extras"}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="shelf-head episode-head">
+                  <h2>Episódios</h2>
+                  <span>{episodes.length} disponíveis</span>
+                </div>
+              )}
+              <div className="episode-list">
+                {visibleEpisodes.map((episode) => {
+                  const key = `${episode.provider}:${episode.id}`;
+                  const busy = playingKey === key;
+                  const current = animeProgress && animeProgress.episode.provider === episode.provider && animeProgress.episode.id === episode.id;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`episode-row ${current ? "current" : ""}`}
+                      disabled={Boolean(playingKey)}
+                      onClick={() => onPlay(anime, episode)}
+                      aria-label={`Reproduzir episódio ${formatEpisodeNumber(episode.number)}${episode.title ? `: ${episode.title}` : ""}`}
+                    >
+                      <span className="episode-number">{formatEpisodeNumber(episode.number)}</span>
+                      <span className="episode-info">
+                        <strong>{episode.title || `Episódio ${formatEpisodeNumber(episode.number)}`}</strong>
+                        <span>
+                          {[
+                            episode.audio ? audioLabel(episode.audio) : "",
+                            current ? (animeProgress?.completed ? "Concluído" : "Em andamento") : "",
+                          ].filter(Boolean).join(" · ")}
+                        </span>
+                        {current && animeProgress && !animeProgress.completed && historyProgress(animeProgress) > 0 ? (
+                          <span className="progress-track" aria-hidden="true"><span style={{ width: `${historyProgress(animeProgress)}%` }} /></span>
+                        ) : null}
+                      </span>
+                      <span className="episode-action">{busy ? <span className="spinner tiny" aria-hidden="true" /> : <Icon name="play" size={18} filled />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedSeason && episodeLimit < selectedSeason.episodes.length ? (
+                <button type="button" className="ghost-button wide" onClick={() => setEpisodeLimit((value) => value + EPISODE_CHUNK)}>
+                  Mostrar mais episódios ({selectedSeason.episodes.length - episodeLimit} restantes)
+                </button>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function historyProgress(item: HistoryItem) {
+  if (item.completed) return 100;
+  if (typeof item.progress === "number" && Number.isFinite(item.progress)) return Math.max(0, Math.min(100, item.progress));
+  if (item.duration && item.duration > 0) return Math.max(0, Math.min(100, (item.position / item.duration) * 100));
+  return 0;
+}
+
+function groupEpisodesBySeason(episodes: Episode[]) {
+  const grouped = new Map<number | null, Episode[]>();
   for (const episode of episodes) {
     const season = episode.season > 0 ? episode.season : null;
-    const group = grouped.get(season) ?? [];
-    group.push(episode);
-    grouped.set(season, group);
+    const list = grouped.get(season) ?? [];
+    list.push(episode);
+    grouped.set(season, list);
   }
-  return [...grouped].map(([season, values]) => ({ season, episodes: values }));
-}
-
-function formatDuration(seconds: number) {
-  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
-  const minutes = Math.floor(safeSeconds / 60);
-  const remaining = safeSeconds % 60;
-  return `${minutes}:${String(remaining).padStart(2, "0")}`;
+  return [...grouped.entries()]
+    .map(([season, values]) => ({
+      season,
+      episodes: [...values].sort((left, right) => (left.number || 0) - (right.number || 0)),
+    }))
+    .sort((left, right) => (left.season ?? Number.MAX_SAFE_INTEGER) - (right.season ?? Number.MAX_SAFE_INTEGER));
 }

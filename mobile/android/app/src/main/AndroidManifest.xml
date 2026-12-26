@@ -9,7 +9,7 @@
         android:icon="@drawable/ic_launcher"
         android:label="AnimeCaos"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.AnimeCaos.Starting">
         <activity
             android:name=".MainActivity"
@@ -28,5 +28,12 @@
                 <data android:scheme="animecaos" android:host="oauth" android:path="/complete" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".PlayerActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.AnimeCaos.Player" />
     </application>
 </manifest>

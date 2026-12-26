@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// UserAgent goes with every request that does not bring its own. A source can
+// tie an address to it, so who checks an address and who plays it use the same.
+const UserAgent = "Mozilla/5.0 AnimeCaos/3.0"
+
 type HTTPError struct {
 	Status     int
 	RetryAfter time.Duration
@@ -85,7 +89,7 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, header
 		if e != nil {
 			return nil, e
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 AnimeCaos/3.0")
+		req.Header.Set("User-Agent", UserAgent)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}

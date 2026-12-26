@@ -1,29 +1,51 @@
 package platform
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-func TestPublishNeverOverwrites(t *testing.T) {
-	dir := t.TempDir()
-	temp := filepath.Join(dir, "part")
-	dest := filepath.Join(dir, "final")
-	os.WriteFile(temp, []byte("new"), 0600)
-	os.WriteFile(dest, []byte("old"), 0600)
-	if Publish(temp, dest) == nil {
-		t.Fatal("overwrote destination")
+func TestPublish(t *testing.T) {
+	forbidden := func(from, to string) error {
+		return &os.LinkError{Op: "link", Old: from, New: to, Err: fs.ErrPermission}
 	}
-	b, _ := os.ReadFile(dest)
-	if string(b) != "old" {
-		t.Fatal("lost original")
-	}
-	os.Remove(dest)
-	if e := Publish(temp, dest); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := os.Stat(temp); !os.IsNotExist(e) {
-		t.Fatal("temporary file retained")
+	for name, linker := range map[string]func(string, string) error{"hard link": os.Link, "without hard links": forbidden} {
+		t.Run(name, func(t *testing.T) {
+			link = linker
+			t.Cleanup(func() { link = os.Link })
+			dir := t.TempDir()
+			temp, destination := filepath.Join(dir, "video.part"), filepath.Join(dir, "video.mp4")
+			write := func(path, content string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expect := func(path, content string) {
+				t.Helper()
+				if got, err := os.ReadFile(path); err != nil || string(got) != content {
+					t.Fatalf("%s = %q, %v; want %q", filepath.Base(path), got, err, content)
+				}
+			}
+
+			write(temp, "first")
+			if err := Publish(temp, destination); err != nil {
+				t.Fatal(err)
+			}
+			expect(destination, "first")
+			if _, err := os.Stat(temp); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the temporary file stayed: %v", err)
+			}
+
+			write(temp, "second")
+			if err := Publish(temp, destination); !errors.Is(err, fs.ErrExist) {
+				t.Fatalf("an existing file was replaced: %v", err)
+			}
+			expect(destination, "first")
+			expect(temp, "second")
+		})
 	}
 }

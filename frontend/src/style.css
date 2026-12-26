@@ -1693,7 +1693,9 @@ aside nav .active { border-color: transparent; background: color-mix(in srgb, va
   box-shadow: 0 12px 32px #00000029;
   animation: whats-new-rise 180ms cubic-bezier(.2, .7, .2, 1) both;
 }
-.whats-new-header { padding: 28px 28px 20px; }
+.whats-new-header { position: relative; padding: 28px 28px 20px; }
+.whats-new-header:has(.whats-new-mascot) { padding-right: 152px; }
+.whats-new-mascot { position: absolute; right: 24px; bottom: 8px; width: 112px; height: 112px; object-fit: contain; }
 .whats-new-eyebrow {
   display: flex;
   align-items: center;

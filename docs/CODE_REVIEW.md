@@ -19,19 +19,29 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 - **Correção:** `New` monta as contas por `newAccounts`, e o `TestMain` do pacote `app` troca o construtor por um com cofre vazio. `TestServiceAccountsUseTheEmptyVault` falha se um serviço de teste vir uma conta conectada.
 - **O mesmo caso com o AniSkip:** com o pulo de abertura, um teste que toca um episódio com ID do MyAnimeList passaria a consultar o aniskip.com, inclusive os testes do registro de episódios. O mesmo `TestMain` troca o cliente (`newAniSkip`) por um servidor local sem tempos, e `TestServiceAniSkipIsLocal` confere.
 - **Limite:** esse teste só distingue numa máquina com contas conectadas; no CI o cofre já está vazio. Um `Service` criado em testes de outro pacote não passa por esse `TestMain`; hoje nenhum outro pacote cria.
-- **Sincronização depois do fim do teste:** o `sql: database is closed` daquela execução vinha de sincronizações que ainda rodavam quando o teste fechava o banco. Desde 14/12/2026, as sincronizações começam por `goSync`, `Service.Close` espera as que estão em andamento e nenhuma começa depois dele; a que termina por causa do fechamento não mostra erro (`syncFailed`, `TestCloseWaitsForSyncsAndStartsNoneAfter`).
+- **Sincronização depois do fim do teste:** o `sql: database is closed` daquela execução vinha de sincronizações que ainda rodavam quando o teste fechava o banco. Desde 14/12/2026, as sincronizações começam por `goSync`, `Service.Close` espera as que estão em andamento e nenhuma começa depois dele; a que termina por causa do fechamento não mostra erro (`TestCloseWaitsForSyncsAndStartsNoneAfter`).
 
-### [P3] Releitura marcada no AniList volta para "lendo" na sincronização — em aberto
+### [P2] Uma fonte lenta segurava a abertura do episódio — corrigido na `dev`
 
-- **Evidência:** `keepsEntry` (`internal/integrations/accounts.go`) mantém só a entrada concluída, à frente ou no mesmo progresso com o mesmo status. Uma entrada `REPEATING` do AniList com progresso menor recebe `status: CURRENT` na gravação. Vale para episódios desde a primeira versão da sincronização e, desde 14/12/2026, para capítulos. No MyAnimeList, a releitura é o campo `is_rereading`, separado do status, e uma entrada `completed` não é alterada.
-- **Impacto:** quem marca uma releitura no AniList e lê ou assiste pelo app perde a marca; a entrada parece uma primeira leitura e, no fim, fica `COMPLETED` sem somar a releitura. Reler mangá é mais comum que rever anime.
-- **Correção possível:** manter `REPEATING` enquanto o progresso sobe, ou não tocar em entradas `REPEATING`. Não foi verificado como o AniList conta a releitura quando recebe `COMPLETED` pela API numa entrada `REPEATING`.
+- **Evidência:** `Catalog.ResolveCandidates` esperava todas as fontes alternativas terminarem, mesmo com os streams da fonte escolhida já prontos. A busca de um nome alternativo parava na primeira fonte que respondia, e as outras não eram consultadas pelos próprios títulos. Depois disso, `Service.resolveCandidates` conferia os endereços um por um, com até 12 s cada.
+- **Correção (26/12/2026):** cada fonte resolve na própria goroutine, pelos próprios títulos. Quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s (`alternateGrace`) e são canceladas em seguida. A conferência dos endereços roda em até quatro ao mesmo tempo e mantém a ordem de preferência.
+- **Cobertura:** `TestResolveCandidatesDoesNotWaitForASlowAlternate` e `TestResolveCandidatesSearchesEverySourceByItsOwnTitles`.
 
-### [P3] Importar a lista pode repetir um anime salvo de uma fonte sem ID — em aberto
+### [P3] Episódio visto até o fim reabria nos créditos — corrigido na `dev`
 
-- **Evidência:** `Service.ImportList` (`internal/app/listimport.go`) reconhece um anime que já está na Minha Lista pela chave `provider:id` ou pelo ID do AniList ou do MyAnimeList do item. Um item de fonte salvo sem nenhum dos dois IDs (`AniListID` e `MALID` zerados, o que acontece quando a busca não associou a obra a um anime do AniList) não é comparado por título, e o anime entra de novo como item `anilist:<id>`. Comportamento lido no código, desde 14/12/2026; não há medição de quantos itens salvos estão sem ID.
-- **Impacto:** o mesmo anime aparece duas vezes na Minha Lista, um cartão da fonte e um do AniList; remover um não remove o outro.
-- **Correção possível:** comparar também os títulos com a regra de `providers.SameTitle`, que a tela de detalhes já usa para abrir itens do AniList, contando o caso como "já estava".
+- **Evidência:** o histórico guardava a posição final do episódio, e "Continuar assistindo" abria no último segundo.
+- **Correção (26/12/2026):** ao chegar ao fim do arquivo, a posição salva é 0. `TestEpisodePlayedToTheEndResumesFromTheStart` cobre o caso.
+
+### [P3] Releitura marcada no AniList voltava para "lendo" na sincronização — corrigido na `dev`
+
+- **Evidência:** uma entrada `REPEATING` do AniList com progresso menor recebia `status: CURRENT` na gravação, em episódios e capítulos.
+- **Correção (26/12/2026):** `keepRepeating` mantém `REPEATING` enquanto o progresso sobe (`TestSyncMangaKeepsTheRereadingMark`). No último episódio ou capítulo a entrada passa a `COMPLETED`.
+- **Limite:** não foi verificado como o AniList conta a releitura quando recebe `COMPLETED` pela API numa entrada `REPEATING`.
+
+### [P3] Importar a lista repetia um anime salvo de uma fonte sem ID — corrigido na `dev`
+
+- **Evidência:** um item de fonte salvo sem ID do AniList nem do MyAnimeList não era comparado por título e entrava de novo como `anilist:<id>`.
+- **Correção (26/12/2026):** `tracking.Sync.ImportList` compara esses itens com `providers.SameTitle` e conta o caso como "já estava".
 
 ### [P3] Tempos errados do AniSkip pulam parte do episódio com "Pular sozinho" — em aberto
 

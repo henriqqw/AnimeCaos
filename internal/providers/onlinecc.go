@@ -232,17 +232,6 @@ func (p *OnlineCC) Resolve(ctx context.Context, ep domain.Episode) ([]domain.Str
 	return streams, nil
 }
 func (p *OnlineCC) resolvePage(ctx context.Context, u, referer string, depth int) ([]domain.Stream, error) {
-	return p.resolvePagePolicy(ctx, u, referer, depth, false)
-}
-
-// resolvePageWithBrowserOnFetchError is used by providers whose embedded player
-// can reject the scraper's HTTP client while remaining available in a browser.
-// The browser path remains bounded and rejects security challenge pages.
-func (p *OnlineCC) resolvePageWithBrowserOnFetchError(ctx context.Context, u, referer string, depth int) ([]domain.Stream, error) {
-	return p.resolvePagePolicy(ctx, u, referer, depth, true)
-}
-
-func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, depth int, browserOnFetchError bool) ([]domain.Stream, error) {
 	if depth > 3 {
 		return nil, fmt.Errorf("player externo não reconhecido")
 	}
@@ -259,7 +248,7 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 		// then fall back to the same bounded DOM/JWPlayer extraction used for
 		// other JavaScript-driven player pages.
 		attempted := map[string]bool{u: true}
-		if rendered, browserErr := p.resolveRenderedCandidates(ctx, u, depth, attempted, browserOnFetchError); browserErr == nil && len(rendered) > 0 {
+		if rendered, browserErr := p.resolveRenderedCandidates(ctx, u, depth, attempted); browserErr == nil && len(rendered) > 0 {
 			return rendered, nil
 		} else if browserErr != nil {
 			if rpcErr == nil {
@@ -274,14 +263,6 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 	}
 	r, e := p.Client.Do(ctx, "GET", u, nil, playerRequestHeaders(u, referer))
 	if e != nil {
-		if browserOnFetchError {
-			attempted := map[string]bool{u: true}
-			if streams, browserErr := p.resolveRenderedCandidates(ctx, u, depth, attempted, browserOnFetchError); browserErr == nil && len(streams) > 0 {
-				return streams, nil
-			} else if browserErr != nil {
-				return nil, fmt.Errorf("requisição do player falhou (%v); resolução pelo navegador: %w", e, browserErr)
-			}
-		}
 		return nil, e
 	}
 	defer r.Body.Close()
@@ -290,14 +271,6 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 		return nil, e
 	}
 	if securityChallenge(string(b)) {
-		if browserOnFetchError {
-			attempted := map[string]bool{u: true}
-			if streams, browserErr := p.resolveRenderedCandidates(ctx, u, depth, attempted, browserOnFetchError); browserErr == nil && len(streams) > 0 {
-				return streams, nil
-			} else if browserErr != nil {
-				return nil, fmt.Errorf("player HTTP permaneceu em verificação de segurança; resolução pelo navegador: %w", browserErr)
-			}
-		}
 		return nil, fmt.Errorf("player permaneceu em verificação de segurança")
 	}
 	headers := anidriveMediaHeaders(u, referer)
@@ -336,7 +309,7 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 		}
 		attempted[next] = true
 		nextReferer := playerReferer(u, next, candidate.ReferrerPolicy, u)
-		result, err := p.resolvePagePolicy(ctx, next, nextReferer, depth+1, browserOnFetchError)
+		result, err := p.resolvePage(ctx, next, nextReferer, depth+1)
 		if err == nil && len(result) > 0 {
 			return result, nil
 		}
@@ -345,7 +318,7 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 	// Selenium in the legacy scraper reads iframe.src after scripts execute.
 	// HTTP-only parsing cannot see iframes inserted later, so use a bounded
 	// headless browser only after the static candidates fail.
-	if streams, renderErr := p.resolveRenderedCandidates(ctx, u, depth, attempted, browserOnFetchError); renderErr == nil && len(streams) > 0 {
+	if streams, renderErr := p.resolveRenderedCandidates(ctx, u, depth, attempted); renderErr == nil && len(streams) > 0 {
 		return streams, nil
 	} else if renderErr != nil && lastErr == nil {
 		lastErr = renderErr
@@ -356,7 +329,7 @@ func (p *OnlineCC) resolvePagePolicy(ctx context.Context, u, referer string, dep
 	return nil, fmt.Errorf("fonte não oferece um stream acessível para este episódio")
 }
 
-func (p *OnlineCC) resolveRenderedCandidates(ctx context.Context, pageURL string, depth int, attempted map[string]bool, browserOnFetchError bool) ([]domain.Stream, error) {
+func (p *OnlineCC) resolveRenderedCandidates(ctx context.Context, pageURL string, depth int, attempted map[string]bool) ([]domain.Stream, error) {
 	rendered, err := renderedPlayerURLs(ctx, pageURL)
 	if err != nil {
 		return nil, err
@@ -369,7 +342,7 @@ func (p *OnlineCC) resolveRenderedCandidates(ctx context.Context, pageURL string
 		}
 		attempted[next] = true
 		nextReferer := playerReferer(pageURL, next, candidate.ReferrerPolicy, pageURL)
-		streams, resolveErr := p.resolvePagePolicy(ctx, next, nextReferer, depth+1, browserOnFetchError)
+		streams, resolveErr := p.resolvePage(ctx, next, nextReferer, depth+1)
 		if resolveErr == nil && len(streams) > 0 {
 			return streams, nil
 		}

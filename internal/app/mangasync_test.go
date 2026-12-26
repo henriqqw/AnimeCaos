@@ -16,6 +16,7 @@ import (
 	"github.com/henriqqw/animecaos/internal/domain"
 	"github.com/henriqqw/animecaos/internal/integrations"
 	"github.com/henriqqw/animecaos/internal/securestore"
+	"github.com/henriqqw/animecaos/internal/tracking"
 )
 
 func TestChapterNumberCountsTheWholePart(t *testing.T) {
@@ -23,8 +24,8 @@ func TestChapterNumberCountsTheWholePart(t *testing.T) {
 		"12": 12, "12.5": 12, "10.1": 10, " 7 ": 7, "1": 1, "1e3": 1000,
 		"": 0, "0": 0, "0.5": 0, "-3": 0, "Oneshot": 0, "NaN": 0, "Inf": 0, "1e12": 0,
 	} {
-		if got := chapterNumber(number); got != want {
-			t.Errorf("chapterNumber(%q) = %d, want %d", number, got, want)
+		if got := tracking.ChapterNumber(number); got != want {
+			t.Errorf("tracking.ChapterNumber(%q) = %d, want %d", number, got, want)
 		}
 	}
 }
@@ -123,6 +124,7 @@ func syncedService(t *testing.T, f *trackers) *Service {
 		"oauth:anilist": `{"accessToken":"ani-token"}`,
 		"oauth:mal":     `{"accessToken":"mal-token"}`,
 	})
+	s.tracker.Accounts = s.accounts
 	s.accounts.MALAPIBase = mal.URL + "/v2"
 	s.accounts.MALGate.Interval = 0
 	return s
@@ -214,10 +216,10 @@ func TestCloseWaitsForSyncsAndStartsNoneAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ended atomic.Bool
-	s.goSync(func() {
+	s.goSync(func() error {
 		<-s.ctx.Done()
-		s.syncFailed(s.ctx.Err())
 		ended.Store(true)
+		return s.ctx.Err()
 	})
 	s.Close()
 	if !ended.Load() {
@@ -227,7 +229,7 @@ func TestCloseWaitsForSyncsAndStartsNoneAfter(t *testing.T) {
 		t.Fatalf("a sync cancelled by Close showed %d errors", n)
 	}
 	var ran atomic.Bool
-	s.goSync(func() { ran.Store(true) })
+	s.goSync(func() error { ran.Store(true); return nil })
 	s.syncs.Wait()
 	if ran.Load() {
 		t.Fatal("a sync started after Close")

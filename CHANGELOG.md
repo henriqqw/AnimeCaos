@@ -1,5 +1,18 @@
 # Changelog
 
+## Release v3.4.0
+
+- Primeira release com o app Android: o APK, gerado na `android-mobile` (PR #56, de @Deathfindyou), é anexado à mesma página dos pacotes Windows e Linux.
+- O episódio abre sem esperar a fonte mais lenta: quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s, e os endereços são conferidos até quatro ao mesmo tempo.
+- Cada fonte é procurada por todos os títulos da obra; antes, a primeira que respondia encerrava a busca das outras.
+- Um episódio visto até o fim volta a abrir do começo em "Continuar assistindo".
+- A releitura (`REPEATING`) marcada no AniList continua marcada enquanto o progresso sobe.
+- Importar a lista reconhece pelo título um anime salvo de uma fonte sem ID do AniList nem do MyAnimeList.
+- A página de um anime mostra o estado em português ("Em exibição", "Completo").
+- Descobertas de mangá incompletas ficam só um minuto no cache.
+- O registro de progresso e o backup saíram de `internal/app` para `internal/tracking` e `internal/backup`, usados também pelo Android. Código e estilos sem uso foram removidos.
+- Notas da versão em `docs/release-notes/v3.4.0.md`.
+
 ## Release Go/Wails v3.3.0
 
 - Reúne o backup e a restauração (PR #47), o registro de episódios e capítulos (PR #48), o pular abertura com o AniSkip (PR #49), o progresso de mangá no AniList e no MyAnimeList (PR #50), a importação da lista dessas contas (PR #51), o WebView2 Evergreen no Windows (DES-16, PR #29) e a volta à versão anterior quando uma atualização falha (PR #52).

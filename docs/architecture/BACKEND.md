@@ -11,6 +11,8 @@
 | `internal/providers` | Fontes de anime, parser e agregação/busca canônica |
 | `internal/providers/browser.go`, `selenium.go` | Chromium ou Selenium/Firefox para ler player criado por JavaScript quando o scraping HTTP não encontra uma fonte |
 | `internal/integrations` | AniList, OAuth/contas, Discord Rich Presence e tempos de abertura do AniSkip |
+| `internal/tracking` | Registro do que foi visto e lido, progresso nas contas e importação da lista; compartilhado com o Android |
+| `internal/backup` | Formato, exportação, restauração e desfazer do backup; compartilhado com o Android |
 | `internal/manga` | Catálogo, capítulos, imagens e arquivo CBZ MangaDex |
 | `internal/downloads` | Fila concorrente, persistência de tarefas e biblioteca local |
 | `internal/media` | Proxy/gateway de mídia, HLS e arquivos locais/compactados |

@@ -266,10 +266,6 @@ func (s *Service) verifySourceWithTimeout(parent context.Context, anime domain.A
 	return bestHeight, valid
 }
 
-func firstEpisode(episodes []domain.Episode) (domain.Episode, bool) {
-	return firstEpisodeForSeason(episodes, 0)
-}
-
 func firstEpisodeForSeason(episodes []domain.Episode, requestedSeason int) (domain.Episode, bool) {
 	if requestedSeason > 1 {
 		var matches []domain.Episode

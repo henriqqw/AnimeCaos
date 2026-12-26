@@ -1,6 +1,6 @@
 # Changelog Android
 
-## Não publicado
+## 3.4.1 (26/12/2026)
 
 - O login do Discord, do AniList e do MyAnimeList termina com o navegador na frente. O Android cortava a rede do app nesse momento, e a conexão falhava com `no such host`.
 - Capítulos e episódios continuam baixando com o app fora da tela. Antes, a fila de mangá inteira virava "falhou" ao sair do app, e o episódio que ainda estava sendo preparado também.

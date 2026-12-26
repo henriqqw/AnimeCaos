@@ -1,8 +1,11 @@
 package downloads
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"github.com/henriqqw/animecaos/internal/domain"
+	"github.com/henriqqw/animecaos/internal/media"
 	"github.com/henriqqw/animecaos/internal/store"
 )
 
@@ -50,15 +54,15 @@ func waitStatus(t *testing.T, events <-chan domain.Download, id, status string) 
 // until their context ends.
 func blockingResolver(fail ...string) (Resolver, *atomic.Int32) {
 	calls := &atomic.Int32{}
-	return func(ctx context.Context, _ domain.Anime, ep domain.Episode) (domain.Stream, error) {
+	return func(ctx context.Context, _ domain.Anime, ep domain.Episode) ([]domain.Stream, error) {
 		calls.Add(1)
 		for _, id := range fail {
 			if ep.ID == id {
-				return domain.Stream{}, errors.New("o servidor de vídeo não encontrou o arquivo deste episódio (HTTP 404)")
+				return nil, errors.New("o servidor de vídeo não encontrou o arquivo deste episódio (HTTP 404)")
 			}
 		}
 		<-ctx.Done()
-		return domain.Stream{}, ctx.Err()
+		return nil, ctx.Err()
 	}, calls
 }
 
@@ -230,12 +234,12 @@ func TestRetryReturnsTheItemAlreadyInProgress(t *testing.T) {
 	}
 	defer db.Close()
 	var first atomic.Bool
-	resolve := func(ctx context.Context, _ domain.Anime, _ domain.Episode) (domain.Stream, error) {
+	resolve := func(ctx context.Context, _ domain.Anime, _ domain.Episode) ([]domain.Stream, error) {
 		if !first.Swap(true) {
-			return domain.Stream{}, errors.New("fonte indisponível")
+			return nil, errors.New("fonte indisponível")
 		}
 		<-ctx.Done()
-		return domain.Stream{}, ctx.Err()
+		return nil, ctx.Err()
 	}
 	events := make(chan domain.Download, 256)
 	q := New(db, nil, resolve, t.TempDir(), 1, emitTo(events))
@@ -319,5 +323,71 @@ func TestRestartRemovesPartialFilesOfInterruptedDownloads(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("%s was removed: %v", filepath.Base(path), err)
 		}
+	}
+}
+
+// One source that breaks in the middle must not end the download while another
+// one has the episode.
+func TestDownloadUsesTheNextSourceWhenOneFails(t *testing.T) {
+	video := bytes.Repeat([]byte("v"), 4096)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		if r.URL.Path == "/broken" && r.Header.Get("Range") == "" {
+			w.Header().Set("Content-Length", "9999")
+			_, _ = w.Write(video)
+			return
+		}
+		_, _ = w.Write(video)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name, status string
+		paths        []string
+	}{
+		{"second works", "done", []string{"/broken", "/good"}},
+		{"none works", "failed", []string{"/broken", "/broken"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := store.Open(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			gateway, err := media.NewGateway()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gateway.Close()
+			resolve := func(context.Context, domain.Anime, domain.Episode) ([]domain.Stream, error) {
+				var streams []domain.Stream
+				for _, path := range tc.paths {
+					streams = append(streams, domain.Stream{URL: server.URL + path, Kind: "file", Audio: "legendado"})
+				}
+				return streams, nil
+			}
+			finished := make(chan domain.Download, 4)
+			q := New(db, gateway, resolve, t.TempDir(), 1, func(d domain.Download) {
+				if !pending(d.Status) {
+					finished <- d
+				}
+			})
+			defer q.Close()
+			if _, err = q.Enqueue(domain.Anime{ID: "a", Provider: "p", Title: "A"}, domain.Episode{ID: "e", Provider: "p", Season: 1, Number: 1}, false); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case d := <-finished:
+				if d.Status != tc.status {
+					t.Fatalf("status = %q (%s), want %q", d.Status, d.Error, tc.status)
+				}
+				if tc.status == "done" {
+					if saved, err := os.ReadFile(d.Path); err != nil || !bytes.Equal(saved, video) {
+						t.Fatalf("saved %d bytes, err=%v", len(saved), err)
+					}
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the download did not finish")
+			}
+		})
 	}
 }

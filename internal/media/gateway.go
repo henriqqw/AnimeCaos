@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,6 +27,7 @@ type target struct {
 	Headers      map[string]string
 	Session      string
 	Alternatives []string
+	received     *atomic.Int64 // shared by the session; see Received
 }
 type Gateway struct {
 	mu       sync.Mutex
@@ -63,7 +65,7 @@ func (g *Gateway) Register(s domain.Stream) (string, func()) {
 	if s.Kind == "hls" {
 		ext = "master.m3u8"
 	}
-	u := g.add(s.URL, s.Headers, session, ext)
+	u := g.add(target{URL: s.URL, Headers: s.Headers, Session: session, received: new(atomic.Int64)}, ext)
 	return u, func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -74,16 +76,29 @@ func (g *Gateway) Register(s domain.Stream) (string, func()) {
 		}
 	}
 }
-func (g *Gateway) add(u string, h map[string]string, session, ext string) string {
+
+// Received is how many bytes of media the source of u, an address that Register
+// gave, has sent so far. Playlists do not count: a source can answer with one
+// and then have none of its segments.
+func (g *Gateway) Received(u string) int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if t, ok := g.targets[strings.TrimPrefix(u, g.base+"/media/")]; ok && t.received != nil {
+		return t.received.Load()
+	}
+	return 0
+}
+
+func (g *Gateway) add(added target, ext string) string {
 	key := ID() + "/" + ext
 	g.mu.Lock()
 	for existing, t := range g.targets {
-		if t.Session == session && t.URL == u {
+		if t.Session == added.Session && t.URL == added.URL {
 			g.mu.Unlock()
 			return g.base + "/media/" + existing
 		}
 	}
-	g.targets[key] = target{URL: u, Headers: h, Session: session}
+	g.targets[key] = added
 	g.mu.Unlock()
 	return g.base + "/media/" + key
 }
@@ -112,7 +127,7 @@ func (g *Gateway) rewrite(manifest, base string, t target) string {
 		if u.Scheme != "https" && u.Scheme != "http" {
 			return ""
 		}
-		return g.add(u.String(), t.Headers, t.Session, ext)
+		return g.add(target{URL: u.String(), Headers: t.Headers, Session: t.Session, received: t.received}, ext)
 	}
 	lines := strings.Split(manifest, "\n")
 	variant := false
@@ -182,11 +197,11 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get("Range"); v != "" {
 			req.Header.Set("Range", v)
 		}
-		resp, e = g.client.Do(req)
+		resp, e = g.fetch(req)
 		if e == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			break
 		}
-		if resp != nil && netx.IsAdvertisingURL(resp.Header.Get("Location")) {
+		if location := locationOf(resp); location != "" && netx.IsAdvertisingURL(location) {
 			resp.Body.Close()
 			resp = nil
 			e = fmt.Errorf("redirecionamento para anúncio ou rastreador bloqueado")
@@ -229,8 +244,60 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, reader)
+	io.Copy(w, countingReader{reader, t.received})
 }
+
+// locationOf is where resp redirects to, or "" when it does not.
+func locationOf(resp *http.Response) string {
+	if resp == nil {
+		return ""
+	}
+	return resp.Header.Get("Location")
+}
+
+type countingReader struct {
+	io.Reader
+	count *atomic.Int64
+}
+
+func (r countingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.count != nil {
+		r.count.Add(int64(n))
+	}
+	return n, err
+}
+
+const (
+	fetchAttempts = 3
+	// A failure that took longer than this is not a passing one: another
+	// attempt would only hold the player.
+	fastFailure = 5 * time.Second
+)
+
+// fetch asks again when the source fails for a moment. An episode has hundreds
+// of segments, and FFmpeg gives up the download at the first one that fails.
+func (g *Gateway) fetch(req *http.Request) (*http.Response, error) {
+	for attempt := 1; ; attempt++ {
+		started := time.Now()
+		resp, err := g.client.Do(req)
+		passing := err != nil || resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
+		if !passing || attempt == fetchAttempts || time.Since(started) > fastFailure {
+			return resp, err
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(time.Duration(attempt) * retryDelay):
+		}
+	}
+}
+
+var retryDelay = 300 * time.Millisecond
+
 func Validate(ctx context.Context, s domain.Stream) error {
 	if netx.IsAdvertisingURL(s.URL) {
 		return fmt.Errorf("URL de anúncio ou rastreamento ignorada")

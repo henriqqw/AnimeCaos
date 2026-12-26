@@ -122,9 +122,12 @@ const navPaths: Record<string, string> = {
 };
 const mascotAssets = {
   searchEmpty: "/mascots/reactions/animecaos-reaction-search-empty-v2.webp",
-  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v1.webp",
+  listEmpty: "/mascots/reactions/animecaos-reaction-list-empty-v2.webp",
   unexpectedError: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
   bugReport: "/mascots/reactions/animecaos-reaction-bug-report-v1.webp",
+  offline: "/mascots/reactions/animecaos-reaction-crying-v2.webp",
+  upToDate: "/mascots/reactions/animecaos-reaction-thumbs-up-v2.webp",
+  listLove: "/mascots/reactions/animecaos-reaction-heart-v2.webp",
   mangaReading: "/mascots/reactions/animecaos-reaction-reading-focused-v3.webp",
   homeWink: "/mascots/reactions/animecaos-reaction-home-wink-v2.webp",
 } as const;
@@ -797,6 +800,7 @@ export default function App() {
                 items={library}
                 open={(a) => navigate({ name: "detail", anime: a })}
               />
+              {library.length > 0 && <div className="page-mascot-anchor"><MascotArt asset="listLove" className="page-mascot-art" /></div>}
               {!library.length && (
                 <Empty mascot="listEmpty">
                   Adicione animes à Minha Lista na tela de detalhes ou importe sua lista do AniList ou do MyAnimeList.{" "}
@@ -1529,7 +1533,7 @@ function Details({
   }, [anime.id]);
   if (!d)
     return failed ? (
-      <Empty>
+      <Empty mascot="searchEmpty">
         Escolha o título correspondente no catálogo atual.{" "}
         <button onClick={search}>Pesquisar</button>
       </Empty>
@@ -1675,7 +1679,7 @@ function Details({
         ))}
       </ol>
       {!d.episodes.length && (
-        <Empty>Este título ainda não tem episódios disponíveis.</Empty>
+        <Empty mascot="searchEmpty">Este título ainda não tem episódios disponíveis.</Empty>
       )}
     </>
   );
@@ -1766,7 +1770,7 @@ function HistoryView({
   return (
     <section className="history-page" aria-label="Histórico de animes">
       <div className="history-heading"><h3>Assistidos recentemente</h3><span>{h.length} títulos</span></div>
-      {!h.length && <Empty>Os episódios assistidos aparecerão aqui.</Empty>}
+      {!h.length && <Empty mascot="listEmpty">Os episódios assistidos aparecerão aqui.</Empty>}
       {pageCount > 1 && (
         <HistoryPagination
           currentPage={currentPage}
@@ -1970,7 +1974,7 @@ function DownloadsView({
       </div>
       <Queue items={queue} report={report} openAnime={openAnime} onItem={onItem} onList={onList} />
       <h3>Disponíveis offline</h3>
-      {!files.length && <Empty>Seus downloads aparecerão nesta pasta.</Empty>}
+      {!files.length && <Empty mascot="listEmpty">Seus downloads aparecerão nesta pasta.</Empty>}
       {files.map((f) => (
         <div className="row" key={f.path}>
           {f.cover && <Image src={f.cover} alt="" style={{width:48,height:68,objectFit:"cover"}} />}
@@ -2496,7 +2500,7 @@ function ChaptersView({
         </div>
         {chapters === null && <Busy />}
         {chapterError && <div className="manga-inline-error" role="alert"><MascotArt asset="unexpectedError" className="retry-mascot" /><span>Não foi possível carregar os capítulos: {chapterError}</span><button type="button" onClick={() => setRetry((value) => value + 1)}>Tentar novamente</button></div>}
-        {chapters?.length === 0 && !chapterError && <Empty>Não há capítulos disponíveis neste idioma. Tente outra tradução.</Empty>}
+        {chapters?.length === 0 && !chapterError && <Empty mascot="searchEmpty">Não há capítulos disponíveis neste idioma. Tente outra tradução.</Empty>}
         {ordered.length > 0 && <div className="manga-chapter-list">
           {ordered.map((chapter, index) => (
             <article className="manga-chapter-row" key={chapter.id}>
@@ -2660,7 +2664,7 @@ function Reader({
         {mode === "paged" && <label className="reader-direction-select">Ordem <select aria-label="Direção de leitura" value={direction} onChange={(event) => { const value = event.target.value as "rtl" | "ltr"; setDirection(value); localStorage.setItem("animecaos-manga-reader-direction", value); }}><option value="rtl">Direita para esquerda</option><option value="ltr">Esquerda para direita</option></select></label>}
       </div>
       {loading && <div className="reader-state" role="status"><Busy /><span>Carregando páginas do capítulo…</span></div>}
-      {!loading && loadError && <div className="reader-state reader-error" role="alert"><strong>Não foi possível abrir este capítulo.</strong><span>{loadError}</span><button type="button" onClick={reloadChapter}>Tentar novamente</button></div>}
+      {!loading && loadError && <div className="reader-state reader-error" role="alert"><MascotArt asset="offline" className="empty-mascot" /><strong>Não foi possível abrir este capítulo.</strong><span>{loadError}</span><button type="button" onClick={reloadChapter}>Tentar novamente</button></div>}
       {!loading && !loadError && pages.length === 0 && <Empty>Este arquivo não contém páginas para exibir.</Empty>}
       {!!pages.length && <div className={`reader-pages reader-${mode}`} ref={container}>
         {visiblePages.map((url, visibleIndex) => {
@@ -3154,6 +3158,7 @@ function SettingsView({
           {toolStatus && <p className={`settings-tool-status${toolError ? " is-error" : ""}`} role={toolError ? "alert" : "status"}>{toolStatus}</p>}
           {update && (
             <div className="settings-update" role="status">
+              {!update.managed && !update.available && <MascotArt asset="upToDate" className="retry-mascot" />}
               <strong>{update.managed ? "Atualize pelo Flatpak." : update.available ? `Versão ${update.version} disponível.` : "Você está na versão mais recente."}</strong>
               {update.notes && <pre>{update.notes}</pre>}
               {update.available && !update.managed && <button type="button" className="settings-secondary" onClick={() => void runTool("Atualização baixada e verificada.", async () => setPackage(await api.DownloadUpdate(op(), update)))}>Baixar e verificar</button>}

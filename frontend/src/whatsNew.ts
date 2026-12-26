@@ -13,6 +13,8 @@ export type WhatsNewRelease = {
   date: string;
   /** One sentence that sums up the version. */
   headline: string;
+  /** Art beside the headline, when the version calls for one. */
+  mascot?: string;
   /** Three or four highlights, one sentence each. */
   items: WhatsNewItem[];
   /** Short fixes worth knowing about. */
@@ -20,6 +22,23 @@ export type WhatsNewRelease = {
 };
 
 export const releases: WhatsNewRelease[] = [
+  {
+    version: "3.4.0",
+    date: "2026-12-26",
+    headline: "O AnimeCaos chegou ao Android",
+    mascot: "/mascots/reactions/animecaos-reaction-show-logo-phone-v2.webp",
+    items: [
+      { icon: "external", title: "App para Android", text: "Animes, mangás, downloads e Minha Lista no celular. O APK sai na mesma página da release." },
+      { icon: "folder", title: "Leve seus dados", text: "O backup do computador abre no celular, e o do celular abre no computador." },
+      { icon: "play", title: "Episódio abre mais rápido", text: "O app não espera mais a fonte mais lenta quando outra já respondeu com o áudio pedido." },
+      { icon: "search", title: "Mais fontes encontradas", text: "Cada fonte é procurada por todos os títulos do anime." },
+    ],
+    fixes: [
+      "Um episódio visto até o fim volta a abrir do começo em Continuar assistindo.",
+      "O AniList mantém a marca de releitura enquanto o progresso sobe.",
+      "Downloads terminam também em pendrives exFAT e FAT32.",
+    ],
+  },
   {
     version: "3.3.0",
     date: "2026-12-15",

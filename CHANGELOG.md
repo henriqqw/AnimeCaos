@@ -9,8 +9,11 @@
 - A releitura (`REPEATING`) marcada no AniList continua marcada enquanto o progresso sobe.
 - Importar a lista reconhece pelo título um anime salvo de uma fonte sem ID do AniList nem do MyAnimeList.
 - A página de um anime mostra o estado em português ("Em exibição", "Completo").
+- O `User-Agent` padrão das requisições é um só, em `netx.UserAgent`; quem confere um endereço e quem o toca usam o mesmo.
 - Descobertas de mangá incompletas ficam só um minuto no cache.
+- Downloads de mangá e de episódio terminam também onde não existe hard link: no Android e em pendrives exFAT ou FAT32. O arquivo existente continua sem ser substituído.
 - O registro de progresso e o backup saíram de `internal/app` para `internal/tracking` e `internal/backup`, usados também pelo Android. Código e estilos sem uso foram removidos.
+- A Minha Lista vazia mostra a mascote entediada, à espera de um anime, no lugar da que segurava um coração. Outras telas também ganharam a mascote: fim da Minha Lista, histórico e downloads vazios, título sem episódios, capítulo que não abre, app atualizado e "O que há de novo".
 - Notas da versão em `docs/release-notes/v3.4.0.md`.
 
 ## Release Go/Wails v3.3.0

@@ -1,8 +1,11 @@
 package com.animecaos.mobile
 
 import android.annotation.SuppressLint
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -165,6 +168,14 @@ class MainActivity : ComponentActivity() {
         }
         view.loadUrl(LocalBridgePolicy.ENTRY)
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        requestNotificationPermissionIfNeeded(savedInstanceState)
+    }
+
+    private fun requestNotificationPermissionIfNeeded(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (savedInstanceState != null) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_REQUEST)
     }
 
     override fun onStart() {
@@ -311,5 +322,6 @@ class MainActivity : ComponentActivity() {
         private const val STARTUP_RETRY_TAG = "startup-loading-retry"
         private const val RENDER_CHECK_INTERVAL_MS = 50L
         private const val MAX_RENDER_CHECKS = 300
+        private const val NOTIFICATION_PERMISSION_REQUEST = 4101
     }
 }

@@ -633,6 +633,96 @@ describe("AnimeCaos shell", () => {
     expect(await within(panel).findByText("Nenhum download ainda")).toBeTruthy();
   });
 
+  it("resume a fila de downloads, mostra bytes e repete todos os falhos", async () => {
+    const downloading = {
+      key: "animefire:ep-2",
+      anime: providerAnime,
+      episode: episodeTwo,
+      audio: "legendado",
+      status: "downloading",
+      progress: 40,
+      bytesDownloaded: 40 * 1024,
+      totalBytes: 100 * 1024,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const completed = {
+      key: "animefire:ep-1",
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+      status: "completed",
+      progress: 100,
+      bytesDownloaded: 1024 * 1024,
+      totalBytes: 1024 * 1024,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const queued = {
+      key: "animefire:ep-3",
+      anime: providerAnime,
+      episode: episodeThree,
+      audio: "legendado",
+      status: "queued",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const failedOne = {
+      key: "animefire:ep-4",
+      anime: providerAnime,
+      episode: { ...episodeOne, id: "ep-4", number: 4 },
+      audio: "dublado",
+      status: "failed",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      error: "fonte recusou a conexão",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const failedTwo = {
+      key: "animefire:ep-5",
+      anime: providerAnime,
+      episode: { ...episodeOne, id: "ep-5", number: 5 },
+      audio: "legendado",
+      status: "failed",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      error: "tempo esgotado",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const enqueued: any[] = [];
+    installApi({
+      "download.list": () => [completed, downloading, queued, failedOne, failedTwo],
+      "download.enqueue": (args) => {
+        enqueued.push(args);
+        return [{ ...failedOne, audio: args.audio, episode: args.episodes[0], status: "queued", error: undefined }];
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    const overview = await within(panel).findByRole("region", { name: "Resumo dos downloads" });
+    expect(within(overview).getByText("5 episódios")).toBeTruthy();
+    expect(within(overview).getByText(/1 baixando · 1 na fila · 1 offline · 2 com falha · .* usados/)).toBeTruthy();
+    expect(within(overview).getByRole("progressbar", { name: "Progresso dos downloads ativos" }).getAttribute("aria-valuenow")).toBe("20");
+    expect(within(panel).getByText("40 KB de 100 KB")).toBeTruthy();
+    expect(within(panel).getByText("1 MB de 1 MB")).toBeTruthy();
+
+    fireEvent.click(within(overview).getByRole("button", { name: "Repetir falhos (2)" }));
+    await waitFor(() => expect(enqueued).toHaveLength(2));
+    expect(enqueued[0]).toEqual({ anime: providerAnime, episodes: [failedOne.episode], audio: "dublado" });
+    expect(enqueued[1]).toEqual({ anime: providerAnime, episodes: [failedTwo.episode], audio: "legendado" });
+    expect(await screen.findByText(/2 downloads falhos adicionados de volta à fila/)).toBeTruthy();
+  });
+
   it("busca mangás e limpa o cache de catálogo", async () => {
     installApi({ "manga.search": (args) => (args.query === "vazio" ? [] : [mangaFixture]) });
     render(<App />);

@@ -215,6 +215,17 @@ export default function App() {
   }, []);
 
   const detailsOpen = details !== undefined;
+  const downloadOverview = summarizeDownloads(downloads);
+  const downloadOverviewParts = [
+    downloadOverview.downloading > 0 ? `${downloadOverview.downloading} baixando` : "",
+    downloadOverview.queued > 0 ? `${downloadOverview.queued} na fila` : "",
+    downloadOverview.completed > 0 ? `${downloadOverview.completed} offline` : "",
+    downloadOverview.failed > 0 ? `${downloadOverview.failed} com falha` : "",
+  ].filter(Boolean);
+  const downloadOverviewMeta = [
+    ...downloadOverviewParts,
+    downloadOverview.storedBytes > 0 ? `${formatBytes(downloadOverview.storedBytes)} usados` : "",
+  ].filter(Boolean).join(" · ");
 
   useEffect(() => {
     if (!detailsOpen) return;
@@ -442,6 +453,38 @@ export default function App() {
       const message = reason instanceof Error ? reason.message : "Não foi possível remover o download.";
       setDownloadsError(message);
       notify(message);
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
+
+  async function retryFailedDownloads() {
+    const failed = downloads.filter((item) => item.status === "failed");
+    if (failed.length === 0) return;
+    setDownloadBusy(true);
+    setDownloadsError("");
+    try {
+      let latest: DownloadItem[] = downloads;
+      for (const item of failed) {
+        const items = await callNative<DownloadItem[]>("download.enqueue", {
+          anime: item.anime,
+          episodes: [item.episode],
+          audio: item.audio,
+        });
+        if (!Array.isArray(items)) throw new Error("Resposta inválida ao reenfileirar os downloads.");
+        latest = items;
+      }
+      setDownloads(latest);
+      notify(
+        failed.length === 1
+          ? "1 download falho adicionado de volta à fila."
+          : `${failed.length} downloads falhos adicionados de volta à fila.`,
+      );
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Não foi possível reenfileirar os downloads falhos.";
+      setDownloadsError(message);
+      notify(message);
+      void refreshDownloads();
     } finally {
       setDownloadBusy(false);
     }
@@ -771,6 +814,38 @@ export default function App() {
           {libraryTab === "downloads" ? (
             <div role="tabpanel" aria-label="Downloads offline">
               {downloadsError ? <ErrorBanner message={downloadsError} onRetry={() => void refreshDownloads()} /> : null}
+              {downloads.length > 0 ? (
+                <section className="download-overview" aria-label="Resumo dos downloads">
+                  <div className="download-overview-head">
+                    <div>
+                      <strong>{downloads.length} {downloads.length === 1 ? "episódio" : "episódios"}</strong>
+                      <p className="download-overview-meta">{downloadOverviewMeta}</p>
+                    </div>
+                    {downloadOverview.failed > 1 ? (
+                      <button
+                        type="button"
+                        className="ghost-button small"
+                        disabled={downloadBusy}
+                        onClick={() => void retryFailedDownloads()}
+                      >
+                        <Icon name="download" size={14} /> Repetir falhos ({downloadOverview.failed})
+                      </button>
+                    ) : null}
+                  </div>
+                  {downloadOverview.active > 0 ? (
+                    <span
+                      className="progress-track download-overview-track"
+                      role="progressbar"
+                      aria-label="Progresso dos downloads ativos"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(downloadOverview.activeProgress)}
+                    >
+                      <span style={{ width: `${downloadOverview.activeProgress}%` }} />
+                    </span>
+                  ) : null}
+                </section>
+              ) : null}
               {downloads.length === 0 && !downloadsError ? (
                 <EmptyState
                   icon="download"
@@ -802,7 +877,14 @@ export default function App() {
                             completed ? "Disponível offline" : downloadStatusLabel(item.status, progress),
                           ].filter(Boolean).join(" · ")}
                         </p>
-                        {active && item.status === "downloading" && progress > 0 ? (
+                        {item.bytesDownloaded > 0 || item.totalBytes > 0 ? (
+                          <p className="download-size">
+                            {item.totalBytes > 0
+                              ? `${formatBytes(item.bytesDownloaded)} de ${formatBytes(item.totalBytes)}`
+                              : formatBytes(item.bytesDownloaded)}
+                          </p>
+                        ) : null}
+                        {active && item.status === "downloading" ? (
                           <span className="progress-track" aria-hidden="true"><span style={{ width: `${progress}%` }} /></span>
                         ) : null}
                         {failed && item.error ? <p className="download-error" role="status">{item.error}</p> : null}
@@ -1321,6 +1403,70 @@ function downloadStatusLabel(status: DownloadItem["status"], progress: number) {
   if (status === "downloading") return `Baixando ${Math.round(progress)}%`;
   if (status === "starting") return "Preparando download…";
   return "Na fila de downloads";
+}
+
+type DownloadOverview = {
+  active: number;
+  downloading: number;
+  queued: number;
+  completed: number;
+  failed: number;
+  activeProgress: number;
+  storedBytes: number;
+};
+
+function summarizeDownloads(items: DownloadItem[]): DownloadOverview {
+  let downloading = 0;
+  let queued = 0;
+  let completed = 0;
+  let failed = 0;
+  let progressSum = 0;
+  let storedBytes = 0;
+  for (const item of items) {
+    const progress = Number.isFinite(item.progress) ? Math.max(0, Math.min(100, item.progress)) : 0;
+    const total = Number.isFinite(item.totalBytes) ? Math.max(0, item.totalBytes) : 0;
+    const bytes = Number.isFinite(item.bytesDownloaded) ? Math.max(0, item.bytesDownloaded) : 0;
+    if (item.status === "downloading") {
+      downloading += 1;
+      progressSum += progress;
+    } else if (item.status === "queued" || item.status === "starting") {
+      queued += 1;
+      progressSum += progress;
+    } else if (item.status === "completed") {
+      completed += 1;
+    } else if (item.status === "failed") {
+      failed += 1;
+    }
+    if (item.status === "completed") {
+      storedBytes += total > 0 ? Math.min(total, bytes > 0 ? bytes : total) : bytes;
+    } else {
+      storedBytes += bytes;
+    }
+  }
+  const active = downloading + queued;
+  return {
+    active,
+    downloading,
+    queued,
+    completed,
+    failed,
+    activeProgress: active > 0 ? Math.max(0, Math.min(100, progressSum / active)) : 0,
+    storedBytes,
+  };
+}
+
+function formatBytes(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = value;
+  let index = 0;
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024;
+    index += 1;
+  }
+  const digits = index === 0 ? 0 : size >= 100 ? 0 : size >= 10 ? 1 : 2;
+  const formatted = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: digits }).format(size);
+  return `${formatted} ${units[index]}`;
 }
 
 function historyProgress(item: HistoryItem) {

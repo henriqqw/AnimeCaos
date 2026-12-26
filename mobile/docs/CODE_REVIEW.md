@@ -13,7 +13,7 @@ Riscos abertos e defeitos corrigidos em `mobile/`. A revisão do desktop fica em
 - **[P3] Catálogo limitado a 5.000 títulos por consulta** pela AniList. A interface orienta a filtrar.
 - **[P3] Receita de libmpv/FFmpeg em `native/` sem uso.** O player é o Media3. Falta decidir se a receita sai.
 
-## Corrigidos depois da 3.4.0
+## Corrigidos na 3.4.1
 
 | Defeito | Causa e correção |
 |---|---|

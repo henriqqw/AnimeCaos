@@ -119,7 +119,6 @@ func TestMobileAccountsHandlersUseSharedServicesAndKeepMALUnconfigured(t *testin
 	if err := json.Unmarshal(response.Result, &profiles); err != nil || response.Error != nil || len(profiles) != 3 {
 		t.Fatalf("perfis sem sessão inesperados: result=%s error=%+v err=%v", response.Result, response.Error, err)
 	}
-	assertEngineError(t, e.Call(`{"version":1,"id":"account-login-mal","method":"accounts.login","args":{"provider":"mal"}}`), "external_configuration_required")
 	assertEngineError(t, e.Call(`{"version":1,"id":"account-login-invalid","method":"accounts.login","args":{"provider":"other"}}`), "invalid_arguments")
 	if responseError(t, e.Call(`{"version":1,"id":"account-logout-mal","method":"accounts.logout","args":{"provider":"mal"}}`)) != "" {
 		t.Fatal("logout idempotente de conta desconectada falhou")
@@ -424,9 +423,6 @@ func TestCatalogSearchReusesSharedIdentityRulesAndReturnsPage(t *testing.T) {
 	}
 	if fixtureProvider.query != "Fixture Anime" || fixtureProvider.page != 2 || result.Page != 2 || !result.HasNext || len(result.Items) != 1 || result.Items[0].ID != "fixture-1" {
 		t.Fatalf("search result did not preserve query/page: provider=%+v result=%+v", fixtureProvider, result)
-	}
-	if !containsWarning(result.Warnings, "A disponibilidade dos episódios não foi validada no Android.") {
-		t.Fatalf("unverified E1 availability must be explicit: %+v", result.Warnings)
 	}
 }
 

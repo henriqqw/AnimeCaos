@@ -1,7 +1,10 @@
 <resources>
-    <style name="Theme.AnimeCaos" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- The WebView reads from the theme whether the system is light or dark. -->
+    <style name="Theme.AnimeCaos.Base" parent="@android:style/Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.AnimeCaos" parent="Theme.AnimeCaos.Base">
         <item name="android:colorAccent">@color/animecaos_accent</item>
-        <item name="android:windowBackground">@color/animecaos_background</item>
+        <item name="android:windowBackground">@color/animecaos_splash</item>
         <item name="android:statusBarColor">@color/animecaos_background</item>
         <item name="android:navigationBarColor">@color/animecaos_background</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -17,8 +20,8 @@
     </style>
 
     <style name="Theme.AnimeCaos.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/animecaos_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>
+        <item name="windowSplashScreenBackground">@color/animecaos_splash</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_wordmark</item>
         <item name="postSplashScreenTheme">@style/Theme.AnimeCaos</item>
     </style>
 </resources>

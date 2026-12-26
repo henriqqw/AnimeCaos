@@ -33,7 +33,7 @@ type Dispatcher struct {
 	handlers map[string]Handler
 }
 
-var methodPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$`)
+var methodPattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$`)
 
 func NewDispatcher(maxBytes int) *Dispatcher {
 	if maxBytes <= 0 {
@@ -81,6 +81,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, raw []byte) []byte {
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// An operation cancelled while it waited for a thread does not start.
+	if ctx.Err() != nil {
+		response.Error = bridgeError("cancelled", "operação cancelada")
+		return encode(response)
 	}
 	result, handlerErr := handler(ctx, request.Args)
 	if handlerErr != nil {

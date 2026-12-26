@@ -60,47 +60,54 @@ func (s *Service) get(ctx context.Context, path string, out any) error {
 	}
 	return s.Client.JSON(ctx, "GET", s.Base+path, nil, requestHeaders(), out)
 }
+
+// Search looks for q first among the manga with chapters in Portuguese and,
+// when there is none, among all of them.
 func (s *Service) Search(ctx context.Context, q string) ([]domain.Manga, error) {
-	out := []domain.Manga{}
 	for _, lang := range []string{"pt-br", ""} {
-		params := url.Values{"title": {q}, "limit": {"30"}, "includes[]": {"cover_art"}, "contentRating[]": {"safe", "suggestive"}, "order[relevance]": {"desc"}}
+		params := url.Values{"title": {q}, "limit": {"30"}, "order[relevance]": {"desc"}}
 		if lang != "" {
 			params.Set("availableTranslatedLanguage[]", lang)
 		}
-		var r struct {
-			Data []struct {
-				ID         string `json:"id"`
-				Attributes struct {
-					Title       map[string]string `json:"title"`
-					Description map[string]string `json:"description"`
-					Status      string            `json:"status"`
-					Languages   []string          `json:"availableTranslatedLanguages"`
-				} `json:"attributes"`
-				Relationships []struct {
-					Type       string `json:"type"`
-					Attributes struct {
-						FileName string `json:"fileName"`
-					} `json:"attributes"`
-				} `json:"relationships"`
-			} `json:"data"`
-		}
-		if e := s.get(ctx, "/manga?"+params.Encode(), &r); e != nil {
-			return nil, e
-		}
-		for _, m := range r.Data {
-			cover := ""
-			for _, rel := range m.Relationships {
-				if rel.Type == "cover_art" && rel.Attributes.FileName != "" {
-					cover = "https://uploads.mangadex.org/covers/" + m.ID + "/" + rel.Attributes.FileName + ".256.jpg"
-				}
-			}
-			out = append(out, domain.Manga{ID: m.ID, Title: pick(m.Attributes.Title), Description: pick(m.Attributes.Description), Cover: cover, Status: m.Attributes.Status, Languages: m.Attributes.Languages})
-		}
-		if len(out) > 0 {
-			break
+		items, err := s.list(ctx, params)
+		if err != nil || len(items) > 0 {
+			return items, err
 		}
 	}
-	return out, nil
+	return []domain.Manga{}, nil
+}
+
+// Links is where a MangaDex manga is on AniList and MyAnimeList: the IDs
+// MangaDex keeps in its links, 0 where it has none.
+type Links struct {
+	AniList int `json:"anilist,omitempty"`
+	MAL     int `json:"mal,omitempty"`
+}
+
+// TrackerLinks reads the AniList and MyAnimeList IDs of the manga from its
+// MangaDex links (attributes.links.al and .mal). A link that is not a
+// positive whole number counts as none.
+func (s *Service) TrackerLinks(ctx context.Context, id string) (Links, error) {
+	var r struct {
+		Data struct {
+			Attributes struct {
+				Links map[string]string `json:"links"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if e := s.get(ctx, "/manga/"+url.PathEscape(id), &r); e != nil {
+		return Links{}, e
+	}
+	links := r.Data.Attributes.Links
+	return Links{AniList: linkID(links["al"]), MAL: linkID(links["mal"])}, nil
+}
+
+func linkID(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 type mangaListResponse struct {
@@ -146,7 +153,9 @@ func mangaFromResponse(response mangaListResponse) []domain.Manga {
 }
 
 func (s *Service) list(ctx context.Context, params url.Values) ([]domain.Manga, error) {
-	params.Set("limit", "20")
+	if !params.Has("limit") {
+		params.Set("limit", "20")
+	}
 	params.Add("includes[]", "cover_art")
 	params.Add("contentRating[]", "safe")
 	params.Add("contentRating[]", "suggestive")
@@ -277,7 +286,7 @@ func (s *Service) ChaptersLanguage(ctx context.Context, id, language string) ([]
 		out := []domain.Chapter{}
 		seen := map[string]bool{}
 		for offset := 0; ; offset += 500 {
-			params := url.Values{"translatedLanguage[]": {lang}, "order[volume]": {"asc"}, "order[chapter]": {"asc"}, "limit": {"500"}, "offset": {strconv.Itoa(offset)}, "contentRating[]": {"safe", "suggestive"}, "includeExternalUrl": {"0"}}
+			params := url.Values{"translatedLanguage[]": {lang}, "order[volume]": {"asc"}, "order[chapter]": {"asc"}, "limit": {"500"}, "offset": {strconv.Itoa(offset)}, "contentRating[]": {"safe", "suggestive"}, "includeExternalUrl": {"0"}, "includes[]": {"scanlation_group"}}
 			var r struct {
 				Total int `json:"total"`
 				Data  []struct {
@@ -378,17 +387,6 @@ func (s *Service) PageSources(ctx context.Context, id string) ([]Page, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("capítulo sem páginas hospedadas")
-	}
-	return out, nil
-}
-func (s *Service) Pages(ctx context.Context, id string) ([]string, error) {
-	pages, e := s.PageSources(ctx, id)
-	if e != nil {
-		return nil, e
-	}
-	out := []string{}
-	for _, p := range pages {
-		out = append(out, p.URL)
 	}
 	return out, nil
 }

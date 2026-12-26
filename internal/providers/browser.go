@@ -14,7 +14,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const renderedPlayerTimeout = 12 * time.Second
+// renderedPlayerTimeout bounds one rendered-player lookup in the app. It is a
+// variable only so a test can shorten it.
+var renderedPlayerTimeout = 12 * time.Second
 
 // browserSlot allows one rendered-player browser at a time across the app. The
 // search check runs up to six lookups at once, and each browser is a whole
@@ -202,20 +204,6 @@ func findBrowser() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("não há Chromium, Chrome ou Edge instalado para abrir o player dinâmico")
-}
-
-func uniqueURLs(urls []string) []string {
-	seen := make(map[string]bool, len(urls))
-	out := make([]string, 0, len(urls))
-	for _, raw := range urls {
-		key := strings.TrimSpace(raw)
-		if key == "" || seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, key)
-	}
-	return out
 }
 
 func browserLocations() []string {

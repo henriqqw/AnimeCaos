@@ -1,22 +1,17 @@
 package com.animecaos.mobile
 
-import android.annotation.SuppressLint
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -29,25 +24,37 @@ import androidx.webkit.WebViewFeature
 import androidx.webkit.WebResourceErrorCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import java.net.URI
 import org.json.JSONObject
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
-    private val io = Executors.newFixedThreadPool(2) { task -> Thread(task, "animecaos-bridge").apply { isDaemon = true } }
+    // The interface loads several screens at once, and each call can wait for the
+    // network. A cancel has its own thread, or it would wait behind the call it
+    // is meant to stop.
+    private val io = bridgeExecutor("animecaos-bridge", 6)
+    private val cancelIo = bridgeExecutor("animecaos-cancel", 1)
     private val main = Handler(Looper.getMainLooper())
     private val startupReadiness = StartupReadiness()
     private var webView: WebView? = null
-    private var startupOverlay: FrameLayout? = null
+    private var startupOverlay: StartupOverlay? = null
+    private var frame: View? = null
+    private lateinit var backups: BackupDocuments
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private var eventSubscription: AutoCloseable? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { startupReadiness.shouldKeepSplashOnScreen() }
         super.onCreate(savedInstanceState)
+        backups = BackupDocuments(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
 
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -58,7 +65,10 @@ class MainActivity : ComponentActivity() {
             tag = MAIN_WEBVIEW_TAG
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
-            settings.domStorageEnabled = false
+            // Only the interface's own choices, such as the reading mode, stay here.
+            settings.domStorageEnabled = true
+            // The mascot of the opening is a muted video.
+            settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -86,8 +96,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         webView = view
-        val loading = createStartupOverlay().also { startupOverlay = it }
+        view.setBackgroundColor(Color.BLACK)
+        val loading = StartupOverlay(this) {
+            startupOverlay?.showLoading()
+            webView?.loadUrl(LocalBridgePolicy.ENTRY)
+        }.also { startupOverlay = it }
         val content = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(loading, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
@@ -108,6 +123,7 @@ class MainActivity : ComponentActivity() {
             container.setPadding(0, 0, 0, 0)
             insets
         }
+        frame = content
         setContentView(content)
         ViewCompat.requestApplyInsets(content)
         ViewCompat.requestApplyInsets(view)
@@ -134,6 +150,18 @@ class MainActivity : ComponentActivity() {
                     .onFailure { Toast.makeText(this, "Não foi possível abrir o player.", Toast.LENGTH_SHORT).show() }
                 return@addEventListener
             }
+            when (envelope.optString("name")) {
+                "backup.save" -> {
+                    backups.offerSave(envelope.optJSONObject("data"))
+                    return@addEventListener
+                }
+                "backup.pick" -> {
+                    backups.offerOpen()
+                    return@addEventListener
+                }
+                "download.request" -> askToShowDownloads()
+                "settings.updated", "backup.restored" -> syncTheme()
+            }
             val source = runCatching { URI(current.url ?: "") }.getOrNull()
             if (source == null || !LocalBridgePolicy.acceptsFrame(source, true)) return@addEventListener
             val encoded = JSONObject.quote(event)
@@ -149,7 +177,8 @@ class MainActivity : ComponentActivity() {
                 if (source == null || !LocalBridgePolicy.acceptsFrame(source, isMainFrame) || !LocalBridgePolicy.acceptsPayload(payload)) {
                     return@addWebMessageListener
                 }
-                io.execute {
+                val executor = if (isCancel(payload)) cancelIo else io
+                executor.execute {
                     val app = application as AnimeCaosApplication
                     app.engine.whenCompleteAsync({ engine, startupError ->
                         val response = if (startupError != null || engine == null) {
@@ -160,7 +189,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         main.post { reply.postMessage(response) }
-                    }, io)
+                    }, executor)
                 }
             }
         } else {
@@ -168,19 +197,31 @@ class MainActivity : ComponentActivity() {
         }
         view.loadUrl(LocalBridgePolicy.ENTRY)
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
-        requestNotificationPermissionIfNeeded(savedInstanceState)
-    }
-
-    private fun requestNotificationPermissionIfNeeded(savedInstanceState: Bundle?) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (savedInstanceState != null) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_REQUEST)
     }
 
     override fun onStart() {
         super.onStart()
         (application as AnimeCaosApplication).onAppForeground()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncTheme()
+    }
+
+    // The web page draws below the status bar and above the navigation bar;
+    // what shows behind them follows the theme of the interface.
+    private fun syncTheme() {
+        (application as AnimeCaosApplication).callEngineAsync("settings.get", JSONObject()) { outcome ->
+            val theme = outcome.result?.optString("theme") ?: return@callEngineAsync
+            val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val light = theme == "light" || (theme == "system" && !night)
+            frame?.setBackgroundColor(getColor(if (light) R.color.animecaos_background_light else R.color.animecaos_background))
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -194,6 +235,7 @@ class MainActivity : ComponentActivity() {
         webView = null
         startupOverlay = null
         io.shutdownNow()
+        cancelIo.shutdownNow()
         super.onDestroy()
     }
 
@@ -203,86 +245,33 @@ class MainActivity : ComponentActivity() {
         return JSONObject().put("version", 1).put("id", id).put("error", error).toString()
     }
 
-    private fun createStartupOverlay(): FrameLayout {
-        val background = Color.rgb(21, 21, 21)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(24), dp(28), dp(24))
-        }
-        val logo = TextView(this).apply {
-            text = "A"
-            textSize = 26f
-            gravity = Gravity.CENTER
-            setTextColor(background)
-            setBackgroundColor(Color.rgb(229, 72, 77))
-            contentDescription = "AnimeCaos"
-            setPadding(dp(17), dp(4), dp(17), dp(4))
-        }
-        val title = TextView(this).apply {
-            text = "AnimeCaos"
-            textSize = 22f
-            setTextColor(Color.rgb(242, 242, 240))
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(6))
-        }
-        val progress = ProgressBar(this).apply {
-            tag = STARTUP_PROGRESS_TAG
-            indeterminateTintList = ColorStateList.valueOf(Color.rgb(229, 72, 77))
-            contentDescription = "Carregando interface"
-            setPadding(0, dp(10), 0, 0)
-        }
-        val status = TextView(this).apply {
-            tag = STARTUP_STATUS_TAG
-            text = "Carregando interface…"
-            textSize = 14f
-            setTextColor(Color.rgb(180, 180, 180))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        }
-        val retry = Button(this).apply {
-            tag = STARTUP_RETRY_TAG
-            text = "Tentar novamente"
-            visibility = View.GONE
-            setOnClickListener {
-                showStartupLoading()
-                webView?.loadUrl(LocalBridgePolicy.ENTRY)
-            }
-        }
-        panel.addView(logo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(progress, LinearLayout.LayoutParams(dp(32), dp(32)))
-        panel.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return FrameLayout(this).apply {
-            tag = STARTUP_OVERLAY_TAG
-            setBackgroundColor(background)
-            isClickable = true
-            isFocusable = true
-            elevation = dp(2).toFloat()
-            addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
+    private fun isCancel(payload: String): Boolean =
+        runCatching { JSONObject(payload).optString("method") == "system.cancel" }.getOrDefault(false)
+
+    // The download runs without the permission; only its progress notification
+    // needs it. Android asks once and remembers the answer.
+    private fun askToShowDownloads() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) notificationPermission.launch(permission)
     }
 
     private fun waitForInitialRender(view: WebView, attempt: Int = 0) {
-        if (view !== webView || startupOverlay?.visibility != View.VISIBLE) return
+        if (view !== webView || startupOverlay?.covering != true) return
         if (attempt >= MAX_RENDER_CHECKS) {
             showStartupError()
             return
         }
         view.evaluateJavascript("document.querySelector('.brand-mark') !== null") { rendered ->
-            if (view !== webView || startupOverlay?.visibility != View.VISIBLE) return@evaluateJavascript
+            if (view !== webView || startupOverlay?.covering != true) return@evaluateJavascript
             if (rendered == "true") {
                 startupReadiness.markInitialUiReady()
                 view.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         val overlay = startupOverlay ?: return
                         if (view !== webView) return
-                        overlay.animate().cancel()
-                        overlay.animate().alpha(0f).setDuration(120).withEndAction {
-                            if (view === webView) overlay.visibility = View.GONE
-                        }.start()
+                        overlay.fadeOut()
+                        syncTheme()
                     }
                 })
             } else {
@@ -291,37 +280,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showStartupLoading() {
-        val overlay = startupOverlay ?: return
-        overlay.animate().cancel()
-        overlay.alpha = 1f
-        overlay.visibility = View.VISIBLE
-        overlay.findViewWithTag<ProgressBar>(STARTUP_PROGRESS_TAG)?.visibility = View.VISIBLE
-        overlay.findViewWithTag<TextView>(STARTUP_STATUS_TAG)?.text = "Carregando interface…"
-        overlay.findViewWithTag<Button>(STARTUP_RETRY_TAG)?.visibility = View.GONE
-    }
-
     private fun showStartupError() {
         startupReadiness.markInitialUiReady()
-        val overlay = startupOverlay ?: return
-        overlay.animate().cancel()
-        overlay.alpha = 1f
-        overlay.visibility = View.VISIBLE
-        overlay.findViewWithTag<ProgressBar>(STARTUP_PROGRESS_TAG)?.visibility = View.GONE
-        overlay.findViewWithTag<TextView>(STARTUP_STATUS_TAG)?.text = "Não foi possível iniciar a interface."
-        overlay.findViewWithTag<Button>(STARTUP_RETRY_TAG)?.visibility = View.VISIBLE
+        startupOverlay?.showError()
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val MAIN_WEBVIEW_TAG = "main-web-view"
-        private const val STARTUP_OVERLAY_TAG = "startup-loading-overlay"
-        private const val STARTUP_PROGRESS_TAG = "startup-loading-progress"
-        private const val STARTUP_STATUS_TAG = "startup-loading-status"
-        private const val STARTUP_RETRY_TAG = "startup-loading-retry"
         private const val RENDER_CHECK_INTERVAL_MS = 50L
         private const val MAX_RENDER_CHECKS = 300
-        private const val NOTIFICATION_PERMISSION_REQUEST = 4101
+
+        private fun bridgeExecutor(name: String, threads: Int): ExecutorService =
+            Executors.newFixedThreadPool(threads) { task -> Thread(task, name).apply { isDaemon = true } }
     }
 }

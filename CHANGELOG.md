@@ -1,5 +1,139 @@
 # Changelog
 
+## Release v3.4.0
+
+- Primeira release com o app Android: o APK, gerado na `android-mobile` (PR #56, de @Deathfindyou), é anexado à mesma página dos pacotes Windows e Linux.
+- O episódio abre sem esperar a fonte mais lenta: quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s, e os endereços são conferidos até quatro ao mesmo tempo.
+- Cada fonte é procurada por todos os títulos da obra; antes, a primeira que respondia encerrava a busca das outras.
+- Um episódio visto até o fim volta a abrir do começo em "Continuar assistindo".
+- A releitura (`REPEATING`) marcada no AniList continua marcada enquanto o progresso sobe.
+- Importar a lista reconhece pelo título um anime salvo de uma fonte sem ID do AniList nem do MyAnimeList.
+- A página de um anime mostra o estado em português ("Em exibição", "Completo").
+- O `User-Agent` padrão das requisições é um só, em `netx.UserAgent`; quem confere um endereço e quem o toca usam o mesmo.
+- Descobertas de mangá incompletas ficam só um minuto no cache.
+- Downloads de mangá e de episódio terminam também onde não existe hard link: no Android e em pendrives exFAT ou FAT32. O arquivo existente continua sem ser substituído.
+- O registro de progresso e o backup saíram de `internal/app` para `internal/tracking` e `internal/backup`, usados também pelo Android. Código e estilos sem uso foram removidos.
+- A Minha Lista vazia mostra a mascote entediada, à espera de um anime, no lugar da que segurava um coração. Outras telas também ganharam a mascote: fim da Minha Lista, histórico e downloads vazios, título sem episódios, capítulo que não abre, app atualizado e "O que há de novo".
+- Notas da versão em `docs/release-notes/v3.4.0.md`.
+
+## Release Go/Wails v3.3.0
+
+- Reúne o backup e a restauração (PR #47), o registro de episódios e capítulos (PR #48), o pular abertura com o AniSkip (PR #49), o progresso de mangá no AniList e no MyAnimeList (PR #50), a importação da lista dessas contas (PR #51), o WebView2 Evergreen no Windows (DES-16, PR #29) e a volta à versão anterior quando uma atualização falha (PR #52).
+- O DES-16 muda o empacotamento e os smokes do workflow de release, então a versão passa antes por um ensaio com a tag `v3.3.0-rc1`.
+- Notas da versão em `docs/release-notes/v3.3.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 15/12/2026** pelo workflow `49475584156`, no commit `d9da531`, depois do ensaio `v3.3.0-rc1` (workflow `49473858332`). O ZIP do Windows caiu de 584,1 MB para 278,2 MB e o instalador, de 415,8 MB para 199,4 MB.
+
+## Atualização que falha não deixa mais o app fechado (15/12/2026)
+
+- Se a versão nova não abre, ou a troca da pasta falha, o helper volta a versão anterior e a reabre. Até a v3.2.0, ele não abria nada, e cada abertura repetia a mesma atualização.
+- A versão reaberta mostra que a atualização não foi concluída, com o erro e o botão "Tentar de novo". Por 6 horas, o app não baixa nem instala essa versão sozinho.
+- A desfeita da troca usa um nome único para a cópia que não abriu e confere cada renomeação. Antes, uma segunda falha seguida deixava instalada a versão que não abre. No Windows, a renomeação espera até 10 s um antivírus ou o indexador soltar um arquivo recém-extraído.
+- Quando o app não consegue abrir, o motivo vai para `startup-error.log` e aparece numa caixa de erro. Antes, uma falha ao abrir os dados não aparecia em lugar nenhum.
+- O helper é uma cópia da versão instalada, então quem está na v3.2.0 ainda atualiza pelo helper antigo uma vez. As regras valem a partir da atualização seguinte.
+- **Entra na v3.3.0.**
+
+## Importar a lista do AniList e do MyAnimeList (14/12/2026)
+
+- Em Contas, uma conta AniList ou MyAnimeList conectada ganha o botão "Importar lista", que acrescenta à Minha Lista os animes de Assistindo e Planejo assistir. A tela de detalhes abre cada um procurando o título nas fontes, como faz com os animes da Home.
+- A importação só acrescenta: um anime que já está na Minha Lista, pela mesma chave ou pelo mesmo ID do AniList ou do MyAnimeList, fica como está, e importar de novo só traz o que entrou na conta depois. Títulos adultos ficam de fora, como na busca. Uma entrada do MyAnimeList é convertida para o AniList pelo ID; a que não tem correspondência é nomeada no resumo.
+- O cartão da conta diz quantos animes entraram, quantos já estavam e o que ficou de fora. A Minha Lista vazia ganhou o botão "Abrir Contas".
+- O progresso da conta não é copiado para o app. Regras e limites em `docs/specs/list-import.md` (PR #51). A importação não foi exercitada com conta real.
+- **Entra na v3.3.0.**
+
+## Progresso de mangá no AniList e no MyAnimeList (14/12/2026)
+
+- Com conta AniList ou MyAnimeList conectada, o capítulo lido até a última página move o progresso do mangá na lista da conta, como o player já fazia com episódios. Vale a parte inteira do número do capítulo, uma vez por capítulo e dia, e a lista nunca volta nem reabre uma obra concluída. A obra fica concluída quando o tracker conhece o total de capítulos e o capítulo chega a ele; em publicação, fica como lendo.
+- Os IDs da obra no AniList e no MyAnimeList vêm dos links que o MangaDex mantém para ela, consultados uma vez e guardados no cache. Em 14/12/2026, 44 das 47 obras das prateleiras da descoberta tinham link para o AniList e 43 para o MyAnimeList.
+- Os textos de Contas e Configurações passam a citar capítulos. Ao fechar, o app espera as sincronizações em andamento.
+- Regras e limites em `docs/specs/manga-sync.md` (PR #50). A sincronização não foi exercitada com conta real.
+- **Entra na v3.3.0.**
+
+## Pular abertura e encerramento (14/12/2026)
+
+- Quando o AniSkip tem os tempos de um episódio, o MPV mostra "Pular abertura (Tab)" ao entrar na abertura, no encerramento ou na recapitulação, e a tecla Tab pula até o fim do trecho. Só valem tempos marcados num arquivo com até 3 s de diferença de duração do que está tocando, porque a abertura muda de lugar entre arquivos do mesmo episódio. Regras em `docs/specs/skip-intro.md` (PR #49).
+- Nova opção em Configurações › Reprodução, "Abertura e encerramento": "Avisar e pular com Tab" (padrão), "Pular sozinho" ou "Não pular". Ela vai no backup com as outras preferências.
+- Os tempos do AniSkip são enviados por quem assiste e podem estar errados: numa conferência de três episódios em 14/12/2026, dois trechos cobriam cenas do episódio. Com "Pular sozinho", um tempo errado pula parte do episódio; o risco está em `docs/CODE_REVIEW.md`.
+- Os testes do pacote `app` usam um servidor local no lugar do aniskip.com.
+- **Entra na v3.3.0.**
+
+## Registro de episódios e capítulos (14/12/2026)
+
+- O app passa a guardar cada episódio assistido até o fim (fim natural ou 80% da duração, a regra da sincronização com AniList e MyAnimeList) e cada capítulo lido até a última página, um item por episódio ou capítulo por dia, com a data e a duração. Ainda não há tela: o registro é a base das estatísticas. Regras em `docs/specs/activity-log.md` (PR #48).
+- O backup leva o registro, e os resumos de exportação e restauração contam os "episódios e capítulos concluídos".
+- Os testes do pacote `app` passam a usar um cofre de credenciais vazio. Na primeira execução, um teste novo disparou a sincronização com as contas conectadas no cofre do Windows; ela falhou antes de qualquer requisição (`docs/CODE_REVIEW.md`).
+- **Entra na v3.3.0.**
+
+## Backup e restauração (14/12/2026)
+
+- Configurações › Backup exporta para um arquivo JSON a Minha Lista, o histórico de animes, o progresso dos mangás e as preferências, e restaura esse arquivo em outra instalação. Contas conectadas, downloads, a pasta de downloads, o player e a janela ficam de fora.
+- Restaurar junta o backup ao que já existe: entra o que falta e, quando um item existe nos dois lados, fica o mais recente (no histórico, o progresso mais recente); nada é apagado. "Desfazer restauração" devolve o que a última restauração mudou, menos o que mudou de novo depois dela.
+- O arquivo é escolhido no diálogo nativo e gravado e lido em Go; a interface não passa caminhos ao backend. Regras e limites em `docs/specs/backup.md` (PR #47).
+- **Entra na v3.3.0.**
+
+## Release Go/Wails v3.2.0
+
+- Leva o Rich Presence para todo o app e para o leitor de mangá, com o botão do site em toda presença (PR #42), e mostra o diálogo "O que há de novo" na primeira abertura depois de cada atualização (PR #43). Corrige também a corrida que recusava "Tentar de novo" logo depois de uma falha (PR #40).
+- O workflow de release não mudou desde a v3.1.1, então a versão sai sem ensaio `-rc`. A gravação da versão vista acontece só na primeira abertura, como os marcadores de migração, e `TestSecondLaunchOfTheSameVersionWritesNothing` cobre a comparação do `state.db` que o workflow faz.
+- Notas da versão em `docs/release-notes/v3.2.0.md`; destaques do diálogo em `frontend/src/whatsNew.ts`.
+- **Publicada em 07/12/2026** pelo workflow `47867387378`, no commit `3fdaa7b`.
+
+## Interface: diálogo "O que há de novo" (07/12/2026)
+
+- Na primeira abertura depois de uma atualização, o app mostra o que mudou: título da versão, três ou quatro destaques, correções e o link para as notas completas. Ele aparece uma vez por versão e nunca numa instalação nova; quem pulou versões vê as anteriores recolhidas.
+- A versão na barra lateral e Configurações › Manutenção reabrem o diálogo. O conteúdo de cada versão fica em `frontend/src/whatsNew.ts`, e a preparação de release passa a exigir a entrada da nova versão (PR #43).
+
+## Discord: presença no app e no leitor de mangá (07/12/2026)
+
+- Fora de um anime, o Rich Presence mostra a seção aberta ("Explorando mangás", "Nos downloads", "Escolhendo um anime"), com o logo do AnimeCaos como imagem e o tempo desde que você começou a navegar. Nenhuma frase cita o título de uma obra.
+- Lendo mangá, mostra o título, o capítulo e a página ("Cap. 12 · Página 5 de 20"), com a capa e o logo no círculo menor, como no anime; vale também para CBZ baixados.
+- Toda presença tem o botão "Conhecer o AnimeCaos", para o site. As atualizações saem no máximo a cada 4 s, e uma presença que o Discord recusar aparece no Diagnóstico (PR #42).
+
+## Downloads: "Tentar de novo" logo depois da falha (07/12/2026)
+
+- A fila liberava o slot do download depois de avisar a interface do estado final. Um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado com "o download anterior ainda está terminando", e "Limpar finalizados" deixava o item na lista. Agora o slot é liberado e o estado final gravado no mesmo passo, depois da limpeza do download.
+- O CI do merge da v3.1.1 na `main` falhou no Windows por essa corrida, em `TestRetryRequeuesTheSameItem`. Dois testes novos agem dentro do próprio evento do estado final e reproduzem a falha em toda execução (PR #40).
+
+## Release Go/Wails v3.1.1
+
+- Corrige os downloads HLS que paravam em 99% no Windows (PR #34) e revisa a fila e a interface de downloads (PR #35), guiada por `docs/specs/downloads.md`. Reúne também a capa do anime no Rich Presence (PR #36) e o prazo do teste de fumaça do Firefox empacotado (PR #33).
+- O workflow de release passou a rodar o download HLS de ponta a ponta com o FFmpeg empacotado, e o teste de fumaça do Firefox mudou de prazo; por isso a versão passa antes por um ensaio `-rc`.
+- Notas da versão em `docs/release-notes/v3.1.1.md`.
+- **Publicada em 07/12/2026** pelo workflow `47811827547`, no commit da `v3.1.1-rc1` (`f8ec6ba`).
+
+## Discord: capa do anime no Rich Presence (06/12/2026)
+
+- A presença mostra a capa do anime como imagem grande, com o título no hover, e o logo do AnimeCaos no círculo menor, como os apps de música.
+- Sem uma capa https utilizável (arquivo local, por exemplo), o logo continua como imagem grande (PR #36).
+- O logo é o ícone `public/icon.png` do repositório, por URL. O app do Discord não tem arte de Rich Presence enviada, e a chave `logo` usada antes deixava a imagem vazia.
+
+## Downloads: revisão da fila e da interface (06/12/2026)
+
+- Fechar o app com downloads em andamento os deixa "Interrompido", sem mensagem de erro; antes viravam "Cancelado" com `context canceled`. Ao reabrir, os temporários desses downloads são apagados.
+- Novas ações nos cards: "Tentar de novo" para itens que falharam, foram cancelados ou interrompidos, com o mesmo registro; "Remover da lista" e "Limpar finalizados", que não apagam o arquivo.
+- A lista mostra primeiro o que está ativo e depois o histórico, do mais recente para o mais antigo; o episódio recém-pedido aparece no topo. O percentual não arredonda para 100% antes de terminar, a velocidade sai em MB/s também no HLS, sem `+Inf`, e o tempo restante sai como "2 min 10 s". Erros do FFmpeg e de rede viram frase curta, com o texto original em "Detalhes".
+- Cada tela abre do topo. Requisitos, diagnóstico e plano de testes em `docs/specs/downloads.md` (PR #35).
+
+## Downloads: episódios HLS falhavam no fim no Windows (06/12/2026)
+
+- Downloads de episódios em HLS paravam em 99% e falhavam com `FFmpeg: … Error during demuxing: I/O error`. O FFmpeg já tinha gravado o episódio inteiro, mas terminava com erro, e a fila apagava o arquivo.
+- O gateway entregava a playlist ao FFmpeg sem `Content-Length`, em blocos. O FFmpeg 9.0.2 empacotado no Windows trata o fechamento da conexão depois do último bloco como erro de E/S e só o informa no fim do download. O gateway agora declara o tamanho da playlist. O AppImage usa o FFmpeg 6.1.1, que não tem esse comportamento.
+- Um teste de ponta a ponta baixa um episódio HLS gerado pela fila e pelo gateway; o workflow de release passa a rodá-lo com o FFmpeg empacotado no Windows e no Linux (PR #34). Comandos e resultados em `docs/TESTING.md`.
+
+## CI: prazo do teste de fumaça do Firefox empacotado (06/12/2026)
+
+- Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows do release falhou em `TestBundledFirefoxDynamicPlayerFixture`. A sessão Selenium aplicava 12 s por conta própria e cortava a partida a frio do Firefox no runner, embora o teste desse 18 s.
+- A sessão agora herda o prazo de quem chama. O app continua com 12 s por consulta, aplicados em `renderedPlayerURLs` e cobertos por um teste novo; o teste de fumaça dá um minuto ao Firefox e registra o tempo ao lado do prazo do app.
+- Confirmado no runner na `v3.1.1-rc1` e na `v3.1.1`: o Firefox levou 10,4 s e 6,4 s no Windows, sem repetição de job (PR #33). Comandos e resultados em `docs/TESTING.md`.
+
+## WebView2 Evergreen no Windows (06/12/2026)
+
+- **Entra na v3.3.0**, depois do ensaio com a tag `v3.3.0-rc1`. É o DES-16 de `docs/specs/performance.md`.
+- **Sintoma:** o pacote Windows levava o WebView2 Fixed Version 155.0.4283.62 em `bin\webview2`: 672,5 MB dos 1.441 MB instalados e cerca de 308 MB do ZIP, baixados de novo a cada atualização. A cópia fixa só recebia correções de segurança quando saía uma versão nova do AnimeCaos.
+- **Mudança:** o pacote não leva mais o runtime, e o app usa o WebView2 Evergreen do sistema, que vem no Windows 11 e está na grande maioria das máquinas com Windows 10. Quando ele falta, o instalador roda o bootstrapper da Microsoft em modo silencioso, para o usuário atual. O ZIP portátil pergunta antes de abrir a janela e baixa o mesmo bootstrapper, com o diálogo em português. Máquinas sem o runtime precisam de internet uma vez.
+- **Instalações antigas:** o setup apaga o `bin\webview2` de instalações até a v3.1.x, e a manutenção de dois minutos apaga o que sobrar, como depois de extrair o ZIP portátil sobre uma pasta antiga. O perfil do WebView2 continua em `%APPDATA%\AnimeCaos.exe`. Se ele foi aberto por um runtime mais novo que o instalado, o app o descarta e o WebView2 cria outro; perdem-se só preferências da interface (barra lateral e modo do leitor de mangá).
+- **Smoke Windows:** a detecção do runtime usa as chaves que a Microsoft documenta (a consulta antiga não olhava `WOW6432Node`). O instalador roda antes do portátil, sobre uma pasta com um `bin\webview2` antigo que ele precisa apagar; cada abertura exige o processo WebView2 do sistema; e o helper troca a pasta com esse processo ainda fechando.
+- Comandos e resultados em `docs/TESTING.md`. O que falta validar, o ensaio `-rc` e uma VM sem WebView2, está em `docs/CODE_REVIEW.md`.
+
 ## Release Go/Wails v3.1.0
 
 - Release de desempenho, consumo de recursos e espaço em disco, a partir de relatos de travamento no Linux e de peso no Windows. Reúne as entradas abaixo marcadas como "Desempenho" (PRs #18 a #23), a checagem de atualização ao reabrir o app (PR #16) e a correção do catálogo de mangás (PR #27). O plano, as medições e os requisitos DES-1 a DES-20 estão em `docs/specs/performance.md`; o texto publicado fica em `docs/release-notes/v3.1.0.md`.

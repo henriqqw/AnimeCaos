@@ -43,16 +43,3 @@ func TestParseProbeInfoAllowsVideoWithoutAudioForCallerToReject(t *testing.T) {
 		t.Fatalf("unexpected silent clip metadata: %+v", info)
 	}
 }
-
-func TestParseProbeOutputReadsHeightAndBitrate(t *testing.T) {
-	height, bitrate, err := parseProbe("height=1080\nbit_rate=4200000\n")
-	if err != nil || height != 1080 || bitrate != 4200000 {
-		t.Fatalf("unexpected ffprobe metadata: height=%d bitrate=%d err=%v", height, bitrate, err)
-	}
-}
-
-func TestParseProbeOutputRejectsMissingMetadata(t *testing.T) {
-	if _, _, err := parseProbe("codec_name=h264\nbit_rate=N/A\n"); err == nil {
-		t.Fatal("expected missing height and bitrate to be rejected")
-	}
-}

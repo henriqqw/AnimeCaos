@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"fmt"
 	"github.com/henriqqw/animecaos/internal/domain"
 	"io"
 	"net/http"
@@ -76,6 +77,48 @@ func TestGatewayHLSDisguisedAsJPEG(t *testing.T) {
 		t.Fatal("released session still accessible")
 	}
 }
+
+// FFmpeg closes a chunked response at its last chunk, and its next read of the
+// download input returns an I/O error. At the end of the download FFmpeg reports
+// that error instead of the end of the file, and -xerror fails a complete
+// episode. net/http starts chunking once a handler writes more than 2 KB without
+// a declared length, and every real episode playlist passes that.
+func TestGatewayDeclaresTheLengthOfRewrittenPlaylists(t *testing.T) {
+	var manifest strings.Builder
+	manifest.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.jpg\"\n")
+	for i := range 240 {
+		fmt.Fprintf(&manifest, "#EXTINF:6.006,\nsegment-%03d.jpg\n", i)
+	}
+	manifest.WriteString("#EXT-X-ENDLIST\n")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, manifest.String())
+	}))
+	defer upstream.Close()
+	g, err := NewGateway()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	u, release := g.Register(domain.Stream{URL: upstream.URL + "/playlist.jpg", Kind: "hls"})
+	defer release()
+
+	response, err := http.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(body), "#EXT-X-ENDLIST\n") || strings.Count(string(body), "/segment.ts") != 240 {
+		t.Fatalf("rewritten playlist is incomplete:\n%s", body)
+	}
+	if response.ContentLength != int64(len(body)) || len(response.TransferEncoding) > 0 {
+		t.Fatalf("playlist of %d bytes sent with Content-Length %d and Transfer-Encoding %v", len(body), response.ContentLength, response.TransferEncoding)
+	}
+}
+
 func TestSelectHighestAndFallback(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

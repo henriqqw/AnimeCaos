@@ -217,16 +217,8 @@ func (e *Engine) catalogBrowse(ctx context.Context, raw json.RawMessage) (any, *
 	if genre != "" && !catalogBrowseGenres[genre] {
 		return nil, bridgeFailure("invalid_arguments", "gênero do catálogo inválido")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, bridgeFailure("cancelled", "consulta do catálogo cancelada")
-	}
 
-	e.mu.Lock()
 	metadata, db := e.metadata, e.store
-	e.mu.Unlock()
-	if metadata == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo ainda não foi inicializado")
-	}
 
 	cacheKey := fmt.Sprintf("catalog:browse:v1:%s:%d:%s:%s:%d:%s:%s", sortKey, args.Page, format, status, args.Year, genre, strings.ToLower(query))
 	var cached catalogBrowseResult
@@ -279,9 +271,9 @@ func (e *Engine) catalogBrowse(ctx context.Context, raw json.RawMessage) (any, *
 			return nil, bridgeFailure("cancelled", "consulta do catálogo cancelada")
 		}
 		if errors.Is(queryCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, &bridge.BridgeError{Code: "catalog_timeout", Message: "a consulta ao catálogo excedeu o limite de tempo", Retryable: true}
+			return nil, retryable("catalog_timeout", "a consulta ao catálogo excedeu o limite de tempo")
 		}
-		return nil, &bridge.BridgeError{Code: "catalog_unavailable", Message: err.Error(), Retryable: true}
+		return nil, retryable("catalog_unavailable", readableError(err))
 	}
 
 	items := make([]domain.Anime, 0, len(data.Page.Media))

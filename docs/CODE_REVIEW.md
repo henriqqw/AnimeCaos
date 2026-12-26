@@ -2,6 +2,100 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
+### [P1] Atualização que falhava deixava o app fechado e se repetia a cada abertura — corrigido na v3.3.0; vale para as atualizações que partem dela
+
+- **Evidência:** em 14/12/2026, um usuário relatou que o app "atualiza, mas não abre mais". O relatório de diagnóstico dessa máquina ainda não chegou, então a causa lá não está identificada. A leitura do código da v3.2.0 mostrou quatro defeitos no caminho de falha:
+  1. Depois de qualquer erro, o helper só gravava `updater-error.log` e terminava. Nada era reaberto, e a abertura seguinte baixava e instalava a mesma versão de novo.
+  2. A desfeita da troca usava o nome fixo `<pasta>.failed` e ignorava os erros das renomeações. Numa segunda falha antes da limpeza de dois minutos, a versão nova não podia ir para um nome que já existia, e a versão que não abre ficava instalada. `TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures` falhou no código da v3.2.0: a segunda tentativa deixou `new-app` na pasta.
+  3. Uma falha de `app.New` (banco ou pasta de dados) ia só para o stderr, que um app de janela não tem.
+  4. Com conexão lenta, a splash fica até 30 min baixando, sem opção de seguir sem atualizar.
+- **Correção:** para o item 1, o helper grava o erro em `updates/updater-error.log` e em `updates/update-status.json` e reabre a versão que ficou na pasta. Sem versão para reabrir, mostra uma caixa de erro. O app pausa por 6 h a instalação automática da versão que falhou e mostra o erro no aviso, com "Tentar de novo". Para o item 2, a versão que não abre vai para `.failed-<data>` (com `-2`, `-3`) e cada renomeação é conferida. No Windows, a renomeação é repetida por até 10 s com acesso negado ou arquivo em uso, e os processos na pasta são conferidos logo antes da troca. Para o item 3, a falha de abertura vai para `startup-error.log` e para uma caixa de erro, e o processo sai com código 1.
+- **Limites:** o helper que roda é a cópia da versão instalada, então quem está na v3.2.0 passa pelo helper antigo na próxima atualização: sem reabertura, sem pausa e com o nome fixo. Nesse caso, uma versão nova que falha ao abrir mostra a caixa de erro e fica instalada. Os erros fatais que o Wails e o WebView2 escrevem pelo `log` padrão durante a criação da janela não chegam ao `startup-error.log`. O item 4 continua em aberto. Os testes simulam a troca em pastas temporárias; nada disso foi exercitado com um pacote real, nem num Windows com antivírus segurando a pasta.
+
+### [P2] Testes do pacote `app` usavam o cofre de credenciais do computador — corrigido na `dev`
+
+- **Evidência:** em 14/12/2026, a primeira execução de `TestWatchedEpisodeEntersTheLogOncePerDay` terminou episódios com os IDs reais de Frieren (AniList 154587, MAL 52991). `New` montava as contas com `securestore.System{}`, o cofre do sistema, que é do computador e não da pasta de dados do teste; na máquina de desenvolvimento ele tem contas AniList e MyAnimeList conectadas. Cada episódio assistido disparou `syncWatched`, e a sincronização tentou as duas contas seis vezes.
+- **Impacto:** as seis tentativas falharam ao pedir o token, porque o banco do teste já estava fechado (`sql: database is closed`). Em `Accounts.Sync`, o token é pedido antes de qualquer requisição, então nada chegou ao AniList nem ao MyAnimeList. Com o banco ainda aberto, a sincronização usaria o token real e poderia acrescentar Frieren à lista de quem roda os testes.
+- **Correção:** `New` monta as contas por `newAccounts`, e o `TestMain` do pacote `app` troca o construtor por um com cofre vazio. `TestServiceAccountsUseTheEmptyVault` falha se um serviço de teste vir uma conta conectada.
+- **O mesmo caso com o AniSkip:** com o pulo de abertura, um teste que toca um episódio com ID do MyAnimeList passaria a consultar o aniskip.com, inclusive os testes do registro de episódios. O mesmo `TestMain` troca o cliente (`newAniSkip`) por um servidor local sem tempos, e `TestServiceAniSkipIsLocal` confere.
+- **Limite:** esse teste só distingue numa máquina com contas conectadas; no CI o cofre já está vazio. Um `Service` criado em testes de outro pacote não passa por esse `TestMain`; hoje nenhum outro pacote cria.
+- **Sincronização depois do fim do teste:** o `sql: database is closed` daquela execução vinha de sincronizações que ainda rodavam quando o teste fechava o banco. Desde 14/12/2026, as sincronizações começam por `goSync`, `Service.Close` espera as que estão em andamento e nenhuma começa depois dele; a que termina por causa do fechamento não mostra erro (`TestCloseWaitsForSyncsAndStartsNoneAfter`).
+
+### [P2] Uma fonte lenta segurava a abertura do episódio — corrigido na `dev`
+
+- **Evidência:** `Catalog.ResolveCandidates` esperava todas as fontes alternativas terminarem, mesmo com os streams da fonte escolhida já prontos. A busca de um nome alternativo parava na primeira fonte que respondia, e as outras não eram consultadas pelos próprios títulos. Depois disso, `Service.resolveCandidates` conferia os endereços um por um, com até 12 s cada.
+- **Correção (26/12/2026):** cada fonte resolve na própria goroutine, pelos próprios títulos. Quando a fonte escolhida responde com o áudio pedido, as outras têm mais 6 s (`alternateGrace`) e são canceladas em seguida. A conferência dos endereços roda em até quatro ao mesmo tempo e mantém a ordem de preferência.
+- **Cobertura:** `TestResolveCandidatesDoesNotWaitForASlowAlternate` e `TestResolveCandidatesSearchesEverySourceByItsOwnTitles`.
+
+### [P3] Episódio visto até o fim reabria nos créditos — corrigido na `dev`
+
+- **Evidência:** o histórico guardava a posição final do episódio, e "Continuar assistindo" abria no último segundo.
+- **Correção (26/12/2026):** ao chegar ao fim do arquivo, a posição salva é 0. `TestEpisodePlayedToTheEndResumesFromTheStart` cobre o caso.
+
+### [P3] Releitura marcada no AniList voltava para "lendo" na sincronização — corrigido na `dev`
+
+- **Evidência:** uma entrada `REPEATING` do AniList com progresso menor recebia `status: CURRENT` na gravação, em episódios e capítulos.
+- **Correção (26/12/2026):** `keepRepeating` mantém `REPEATING` enquanto o progresso sobe (`TestSyncMangaKeepsTheRereadingMark`). No último episódio ou capítulo a entrada passa a `COMPLETED`.
+- **Limite:** não foi verificado como o AniList conta a releitura quando recebe `COMPLETED` pela API numa entrada `REPEATING`.
+
+### [P3] Importar a lista repetia um anime salvo de uma fonte sem ID — corrigido na `dev`
+
+- **Evidência:** um item de fonte salvo sem ID do AniList nem do MyAnimeList não era comparado por título e entrava de novo como `anilist:<id>`.
+- **Correção (26/12/2026):** `tracking.Sync.ImportList` compara esses itens com `providers.SameTitle` e conta o caso como "já estava".
+
+### [P3] Tempos errados do AniSkip pulam parte do episódio com "Pular sozinho" — em aberto
+
+- **Evidência:** em 14/12/2026, três trechos que passaram pelo filtro de duração foram conferidos quadro a quadro nos arquivos da AnimeFire ([specs/skip-intro.md](specs/skip-intro.md#os-tempos-no-lugar-certo)). A abertura de Chainsaw Man ep. 1 (363,9 s a 453,9 s) cobre cenas do episódio com diálogo; o "encerramento" de Kaiju No. 8 ep. 1 (2,5 s a 92,5 s) é a cena inicial do episódio; a abertura de Frieren ep. 1 está cerca de 3 s atrasada.
+- **Risco:** com "Pular sozinho", o app pula 90 s do episódio sem perguntar e mostra "Abertura pulada" ou "Encerramento pulado". Com "Avisar e pular com Tab", o padrão, o aviso aparece fora de lugar e nada muda sem a tecla. O AniSkip não informa quantos votos cada tempo tem, então o app não tem como descartar um tempo ruim.
+- **Mitigação atual:** "Pular sozinho" não é o padrão, a dica da opção diz que alguns tempos estão errados, e voltar a um trecho já pulado mostra o aviso em vez de pular de novo.
+- **Limite:** a amostra tem três trechos e não foi sorteada; não há taxa de erro medida.
+
+### [P3] Verificação do `state.db` na release não enxerga gravações no WAL — coberto por teste
+
+- **Evidência:** `deploy/go/verify-windows-install.ps1` e `deploy/go/verify-appimage.sh` calculam o hash só do `state.db`, com o app morto à força; o banco roda em WAL, então uma gravação da segunda abertura pode ficar no `state.db-wal` e passar sem mudar o hash.
+- **Risco:** a checagem que protege os dados do usuário durante a atualização deixaria passar uma gravação nova na inicialização.
+- **Cobertura:** `TestSecondLaunchOfTheSameVersionWritesNothing` abre o serviço duas vezes na mesma pasta e falha se a segunda abertura gravar qualquer registro (PR #43). Os scripts da release continuam sem olhar o WAL.
+
+### [P3] Presença de seção e de mangá no Discord real — conferida pelo usuário; botão do site pendente
+
+- **Evidência:** a presença da seção aberta, do mangá lido e o botão do site têm testes com um Discord simulado pelo IPC (PR #42). Em 07/12/2026 o usuário abriu o app de teste (dados isolados, Rich Presence ligado), conferiu a presença no Discord dele e a confirmou como correta; não ficou registrado quais estados ele percorreu.
+- **Risco:** o `uploads.mangadex.org` manda User-Agents de navegador para um desafio anti-bot (`NETWORK_AND_PROVIDERS.md`); não se sabe se o proxy de imagens do Discord consegue baixar a capa do mangá. O Discord também pode recusar a atividade com botões; nesse caso ele derruba a presença sem aviso, e a mensagem passa a aparecer no Diagnóstico (`discordError`).
+- **Conferência pendente:** app de teste com Rich Presence ligado — seção, leitura com capa e página, volta ao anime — e uma segunda conta olhando o perfil, porque o Discord não mostra a quem publica os próprios botões.
+
+### [P3] Fila liberava o slot do download depois de publicar o estado final — corrigido na v3.2.0
+
+- **Evidência:** o CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no Windows em `TestRetryRequeuesTheSameItem`: ao ver "failed", o teste chamou `Retry` e recebeu "o download anterior ainda está terminando". O mesmo teste passou 300 vezes seguidas nesta máquina; dois testes que agem dentro do próprio evento falharam em todas as execuções.
+- **Causa:** o worker gravava e publicava "falhou" ou "concluído" e só depois tirava o item de `active`. `Retry` e `Remove` recusam um item que ainda está em `active`, e `ClearFinished` o mantém na lista. O "concluído" ainda saía de dentro de `run`, antes da limpeza adiada do download.
+- **Impacto:** um "Tentar de novo" ou "Remover da lista" nesse intervalo era recusado, e "Limpar finalizados" deixava o item na lista. O intervalo é curto demais para um clique; o efeito visto foi o CI vermelho na `main`. A v3.1.1 publicada tem a mesma corrida.
+- **Correção:** `run` devolve o caminho do arquivo, e `finish` libera o slot e grava o estado final sob a mesma trava, depois da limpeza e antes de avisar a interface. Um item cancelado continua com o slot até o worker parar.
+- **Validação:** `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` falham antes e passam depois; `go test ./...` no Windows e `go test -race ./...` no WSL passaram (PR #40).
+- **Limite:** o aviso à interface sai depois da trava, como nos demais eventos da fila. Um "Limpar finalizados" entre a gravação e o aviso faria o item reaparecer na tela até a próxima limpeza, sem voltar ao banco. Isso não foi observado.
+
+### [P2] Pacote Windows levava 672 MB de WebView2 fixo — trocado pelo Evergreen na v3.3.0; VM sem o runtime pendente
+
+- **Evidência:** em 06/12/2026, `bin\webview2` ocupava 672,5 MB da instalação de 1.441 MB e cerca de 308 MB do ZIP, e cada atualização baixava o runtime de novo. A cópia fixa (155.0.4283.62) não recebe correções de segurança sozinha: dependia de a pipeline trocar a versão a cada release. Processos desse runtime empacotado também eram a causa provável da troca de pasta que falhou até a v3.0.4.
+- **Decisão revertida:** a entrada "Pacotes não incluíam todos os runtimes que o app usa" registrou a escolha de não depender do WebView2 Evergreen, para o app abrir offline em máquinas sem o runtime. O DES-16 da [especificação de desempenho](specs/performance.md) troca isso por pacotes menores e por um runtime que a Microsoft atualiza; máquinas sem o runtime passam a precisar de internet uma vez.
+- **Correção:** `cmd/package` não copia o runtime e recusa `msedgewebview2.exe` no stage. O app não define `WebviewBrowserPath`, traduz os diálogos que o Wails mostra quando o runtime falta e descarta o perfil WebView2 quando `EBWebView/Last Version` é mais novo que o runtime instalado. O setup roda o bootstrapper da Microsoft com `/silent /install` quando o valor `pv` falta e apaga `bin/webview2` de instalações antigas; a manutenção de dois minutos apaga o que sobrar.
+- **Riscos que continuam:** sem runtime e sem internet, o app não abre. O runtime pode ser removido ou ter as atualizações bloqueadas por política. Se o download do bootstrapper falhar dentro do app, o Wails mostra o texto do erro do Go, em inglês. O descarte do perfil depende do arquivo `Last Version`, que o Chromium grava mas a Microsoft não documenta; sem ele, o perfil fica como está.
+- **Limite:** o ensaio `v3.3.0-rc1` (workflow `49473858332`, 15/12/2026) compilou o `windows.iss`, baixou o bootstrapper e passou no smoke do instalador, da atualização e da desinstalação com o WebView2 do sistema; a `v3.3.0` repetiu tudo no workflow `49475584156`. O runner já tem o runtime, então o bootstrapper do setup e o diálogo do Wails continuam sem rodar de fato. Isso só acontece numa VM Windows sem o runtime, ainda não testada.
+
+### [P2] Fila de downloads marcava cancelado ao fechar o app e escondia o que estava baixando — corrigido na v3.1.1
+
+- **Evidência:** a revisão de 06/12/2026 (`docs/specs/downloads.md`) baixou episódios reais e abriu a interface em todos os estados. Fechar o app durante um download deixava o item "Cancelado" com `context canceled`, embora a interface avisasse que seria interrompido. A gaveta listava do mais antigo para o mais novo, então o episódio recém-pedido ficava fora da vista. Um item que falhou em 99,9% mostrava 100%, e o erro aparecia como log cru do FFmpeg. Não havia como tentar de novo nem limpar a lista. O primeiro progresso do MP4 mostrava `+Inf MB/s`, e o HLS mostrava a velocidade como `23x`.
+- **Impacto:** quem fechava o app com downloads ativos via itens cancelados sem ter cancelado. Downloads que falhavam só podiam ser refeitos pela página do anime, deixando o registro antigo na lista para sempre.
+- **Correção:** `Close` distingue o fechamento do cancelamento; `Retry`, `Remove` e `ClearFinished` na fila, com ações nos cards; ordem por grupo; percentual truncado; mensagens traduzidas com "Detalhes"; velocidade em MB/s e tempo restante legível; temporários de downloads interrompidos apagados ao abrir; cada tela abre do topo.
+- **Validação:** 9 testes Go e 7 de interface falharam antes e passam depois (PR #35); seis episódios reais e um fechamento no meio do download pela fila do app.
+- **Limite:** "Tentar de novo" recomeça do zero. Escolha de formato e de qualidade, fonte alternativa no download, extensão pelo contêiner e o áudio baixado no card são propostas (P-1 a P-5) que dependem de decisão. A rolagem horizontal do mascote da Início na janela mínima, fora de downloads, segue aberta.
+
+### [P1] Downloads HLS falhavam no fim com "I/O error" no Windows — corrigido na v3.1.1
+
+- **Evidência:** em 06/12/2026, usuários relataram downloads parados em 99% com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Com o episódio 1 de "Tempal: Item no Chikara" (HLS fMP4 da CDN do AnimeFire, 237 segmentos), o FFmpeg 9.0.2 da instalação gravou pelo gateway os 1420 s do episódio e saiu com código −5 logo depois do último segmento. O arquivo decodificava até o fim.
+- **Causa:** o gateway mandava a playlist reescrita sem `Content-Length`, e o `net/http` envia em blocos toda resposta acima de 2 KB. O FFmpeg 9.0.2 fecha a conexão no último bloco, a leitura seguinte devolve erro de E/S, e o demuxer devolve esse erro guardado no lugar do fim do arquivo. O `-xerror` da fila transforma o erro em falha, e a fila apaga o temporário completo.
+- **Impacto:** no Windows, todo download HLS cuja playlist reescrita passa de 2 KB, o que inclui qualquer episódio, falhava no fim. O FFmpeg 9.0.2 vai no pacote Windows desde a v3.0.0; não foi apurado desde quando isso atinge os usuários. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04, que devolve fim de arquivo nessa leitura.
+- **Correção:** o gateway declara `Content-Length` na playlist reescrita. O `-xerror` continua: sem ele, um erro no meio do download terminaria o arquivo antes da hora e a fila o publicaria como concluído.
+- **Validação:** `TestGatewayDeclaresTheLengthOfRewrittenPlaylists` e `TestHLSDownloadThroughGatewayFinishes`, este com o FFmpeg 9.0.2, falham antes da correção e passam depois. Um episódio real da mesma fonte falhou pela fila do app com o gateway antigo e concluiu com a correção (PR #34). O workflow de release passa a rodar o teste de ponta a ponta com o FFmpeg empacotado, que passou na `v3.1.1-rc1` e na `v3.1.1` no Windows (FFmpeg 9.0.2) e no Linux (FFmpeg 6.1.1).
+- **Limite:** o MPV também recebe as playlists pelo gateway, e o efeito da mudança no player não foi testado.
+
 ### [P1] MangaDex bloqueava o User-Agent com cara de navegador — corrigido na v3.1.0
 
 - **Evidência:** em 06/12/2026, a tela de Mangás da v3.0.6 mostrava "Não foi possível carregar o catálogo de descoberta". Com `Mozilla/5.0 AnimeCaos/3.0`, o padrão do `netx`, a API do MangaDex e o host das capas respondiam 302 para `https://mangadex.org/edge/challenge`; o Go seguia o redirecionamento e recebia HTML no lugar do JSON (`invalid character '<'`). Sem User-Agent, a API responde 400.
@@ -53,11 +147,13 @@ Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0
 
 Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na branch `android-mobile`.
 
-### [P2] Smoke do Firefox empacotado estoura o prazo de 12 s no runner Windows — risco conhecido
+### [P2] Teste de fumaça do Firefox empacotado era cortado por um prazo escondido de 12 s — corrigido na v3.1.1
 
-- **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s. O código do navegador, os scripts de empacotamento e o workflow não mudaram entre esses ensaios.
-- **Impacto:** a release falha sem defeito no código e só sai com `gh run rerun <id> --failed`. No app, o mesmo prazo (`renderedPlayerTimeout`, 12 s) vale para a primeira consulta com o Firefox, e numa máquina lenta essa consulta pode estourar o prazo. Isso não foi medido em máquina de usuário.
-- **Tratamento atual:** só a repetição do job. Aumentar o prazo alonga a espera quando a fonte está mesmo fora do ar, e aquecer o Firefox antes do teste esconderia a partida a frio que ele mede. Qualquer mudança no workflow exige um novo ensaio `-rcN`.
+- **Evidência:** em 06/12/2026, `TestBundledFirefoxDynamicPlayerFixture` falhou na primeira tentativa do [workflow `47619420820`](https://github.com/henriqqw/AnimeCaos/actions/runs/47619420820) (tag `v3.1.0-rc2`), ao abrir a sessão Selenium, e na primeira tentativa do [workflow `47621661271`](https://github.com/henriqqw/AnimeCaos/actions/runs/47621661271) (tag `v3.1.0`), na navegação depois de a sessão abrir; as duas com `context deadline exceeded` perto de 14 s. Nas repetições, o teste levou 6,7 s e 6,2 s; nas três execuções de release anteriores, 6,1 s, 7,8 s e 8,3 s.
+- **Causa:** `startSeleniumSession` aplicava 12 s por conta própria, além dos 12 s que `renderedPlayerURLs` dá ao navegador do app. No app, o prazo de fora começa antes e sempre vencia primeiro, então o de dentro não mudava nada. No teste de fumaça, que chama a sessão direto e dava 18 s, era ele que cortava a partida a frio do Firefox no runner Windows.
+- **Correção:** a sessão herda o prazo de quem chama. O app continua com 12 s em `renderedPlayerURLs`; o teste de fumaça dá um minuto ao Firefox e registra no log o tempo ao lado do prazo do app.
+- **Validação:** `TestSeleniumSessionKeepsTheCallerDeadline` falhava antes (prazo da sessão de 12 s, contra 1 h dado por quem chamou) e passa depois. `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget` confere que o app para o navegador no prazo e falha quando o prazo é retirado de `renderedPlayerURLs`. O teste de fumaça passou nesta máquina com o Firefox 157.0.1 e o GeckoDriver 0.37.1 da instalação, em 3,9 s e 3,5 s (PR #33). No runner, a `v3.1.1-rc1` e a `v3.1.1` passaram na primeira tentativa, com o Firefox em 10,4 s e 6,4 s no Windows.
+- **Limite:** no app, o prazo continua 12 s, e a primeira consulta com o Firefox numa máquina lenta pode estourá-lo. Isso não foi medido em máquina de usuário.
 
 ### [P2] Windows sem Authenticode quando não há certificado configurado — risco conhecido
 
@@ -70,7 +166,8 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 - **Evidência:** a configuração anterior podia depender de MPV/FFmpeg no `PATH`, Firefox/GeckoDriver do computador e do WebView2 Evergreen instalado. Isso fazia um app abrir em desenvolvimento e falhar em máquinas sem ferramentas externas.
 - **Correção:** o empacotador agora exige MPV, FFmpeg/FFprobe, Firefox e GeckoDriver em `bin/`; Windows também carrega WebView2 Fixed Version junto ao app, selecionado por `WebviewBrowserPath`. O AppImage inclui Firefox, mídia e suas bibliotecas GTK/WebKitGTK selecionadas. O helper Windows configura ACL de leitura AppContainer uma vez no primeiro início para cobrir Windows 10 e ZIP portátil.
 - **Validação:** o stage Windows passou no Firefox/GeckoDriver com iframe dinâmico e MPV com seek; Wails reconheceu WebView2 155.0.4283.62 dentro do stage. O AppImage final passou no Ubuntu 24.04/WSL: Firefox/GeckoDriver extraídos da imagem executaram a fixture Selenium, MPV fez decode/seek e o smoke abriu, atualizou e preservou o banco.
-- **Limite:** a instalação offline do Windows ainda precisa ser verificada em VM limpa, e a validação do AppImage precisa ser repetida numa VM/instalação Linux limpa. Os runtimes fixos exigem atualização e revalidação a cada release; workflows remotos e assinatura dos artefatos ainda dependem de credenciais e configuração.
+- **Limite:** a validação do AppImage precisa ser repetida numa VM/instalação Linux limpa. Os runtimes fixos exigem atualização e revalidação a cada release; workflows remotos e assinatura dos artefatos ainda dependem de credenciais e configuração.
+- **Revisão em 06/12/2026:** a parte do WebView2 foi revertida pelo DES-16 na `dev`. O pacote Windows usa o runtime Evergreen do sistema, e o ACL do AppContainer saiu junto com o runtime empacotado; MPV, FFmpeg/FFprobe e Firefox/GeckoDriver continuam no pacote. Detalhes na entrada "Pacote Windows levava 672 MB de WebView2 fixo".
 
 ### [P1] linuxdeploy alterava os binários de Firefox e GeckoDriver — corrigido no empacotamento AppImage
 
@@ -171,6 +268,7 @@ Os riscos e achados do app Android ficam em `mobile/docs/CODE_REVIEW.md`, na bra
 - **Causa provável:** o helper esperava apenas o processo principal do AnimeCaos. O smoke Windows encerrava também `msedgewebview2.exe` antes de tentar a troca, então não exercitava processos residuais do runtime no fluxo automático. A [documentação da Microsoft sobre processos WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events) confirma o grupo de processos e a liberação de recursos após a saída do browser principal; ainda assim, não foi possível identificar retrospectivamente o PID desta tentativa.
 - **Correção:** o helper espera processos executando a partir da instalação e, após uma tolerância de três segundos, encerra somente `msedgewebview2.exe` da pasta `bin/webview2` empacotada. Se a espera atingir o limite, o log lista nome e PID dos processos detectados dentro da instalação.
 - **Cobertura/limite:** testes Windows simulam um processo executável dentro da instalação e verificam que o helper espera ou encerra o WebView2 empacotado. A migração desta instalação de `3.0.3` para `3.0.5` ainda exige executar o setup manualmente uma vez, pois o helper `3.0.3` não contém essa correção.
+- **Depois do DES-16:** os pacotes da `dev` não levam `bin/webview2`, e o WebView2 do sistema roda de fora da instalação. A atualização a partir da 3.1.x usa o helper da 3.1.x, que tem esta correção. O código continua no helper atual e, sem a pasta, não espera nada (`TestPrepareInstallDirectoryWithoutBundledWebView`). O smoke Windows passou a trocar a pasta com o WebView2 do sistema ainda fechando.
 
 ### [P2] Encerramento curto podia marcar episódio como assistido na sincronização — corrigido
 
@@ -333,8 +431,9 @@ Os itens visuais acima descrevem a implementação e a validação registrada. A
 - **Evidência em 20/10/2026:** fixtures locais validam o callback OAuth com PKCE, leitura do perfil, cofre de credenciais e payload de Rich Presence; nenhuma autorização real nem inspeção em cliente Discord Desktop foi feita nesta rodada. O guia de cliente público do Discord demonstra a troca via SDK `Client::GetToken`; a chamada HTTP equivalente do adaptador Go ainda precisa de confirmação live.
 - **Evidência em 05/12/2026:** a issue #4 mostrou “redirect_uri de OAuth2 inválido”. O app envia `http://127.0.0.1:9744/`, e o Discord exige correspondência exata com um Redirect cadastrado, inclusive a barra final. A documentação atual aceita a troca do código sem segredo com PKCE S256 para qualquer app, mas a renovação sem segredo exige Public Client. Desde 14/10/2026, o Discord envia `iss=https://discord.com`, que o retorno valida.
 - **Troca de app em 05/12/2026:** o código passou a usar o app `1578955469748183052` no login e no Rich Presence. O encaminhamento abaixo vale para esse app. As versões publicadas enviam o ID anterior, então manter o app anterior evita quebrar a presença delas.
-- **Impacto:** se o Developer Portal não tiver o callback local `http://127.0.0.1:9744/`, o cliente público habilitado e a arte `logo`, o vínculo ou a imagem da presença não funcionarão corretamente.
-- **Encaminhamento:** configurar nome/ícone, habilitar cliente público e cadastrar o callback exato; enviar a arte `logo`; testar autorização, reprodução, pausa, seek e parada em um Discord Desktop com compartilhamento de atividade habilitado. Se a troca HTTP for recusada, substituir por `Client::GetToken` via SDK oficial ou por um backend confidencial sem distribuir segredo no app. A conta Discord apenas identifica o perfil; progresso de episódios continua nas integrações AniList/MAL.
+- **Capa no Rich Presence em 06 e 07/12/2026:** a presença passou a usar a capa do anime como imagem grande e o ícone do app no círculo pequeno (PR #36). No primeiro teste com o app compilado, o perfil do usuário no Discord mostrou a capa, mas não o logo: a lista pública de assets do app continuava vazia, então a chave `logo` não existia. O logo passou a ser a URL de `public/icon.png` no repositório, e o usuário confirmou capa e logo no perfil.
+- **Impacto:** se o Developer Portal não tiver o callback local `http://127.0.0.1:9744/`, e o cliente público habilitado, o vínculo não funcionará. As imagens da presença não dependem mais de arte no portal.
+- **Encaminhamento:** configurar nome/ícone, habilitar cliente público e cadastrar o callback exato; testar autorização, reprodução, pausa, seek e parada em um Discord Desktop com compartilhamento de atividade habilitado. Se a troca HTTP for recusada, substituir por `Client::GetToken` via SDK oficial ou por um backend confidencial sem distribuir segredo no app. A conta Discord apenas identifica o perfil; progresso de episódios continua nas integrações AniList/MAL.
 
 ### [P2] Login MyAnimeList exigia Client Secret — corrigido com cliente público; login real pendente
 

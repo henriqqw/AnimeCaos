@@ -1,6 +1,6 @@
-export type Health = { ready: boolean; goVersion: string; contractVersion: number };
+export type Health = { ready: boolean; goVersion: string; contractVersion: number; appVersion: string };
 
-export type Account = { provider: string; connected: boolean; name?: string; error?: string };
+export type Account = { provider: string; connected: boolean; name?: string; avatar?: string; error?: string };
 
 export type Anime = {
   id: string;
@@ -96,6 +96,7 @@ export type MobileSettings = {
   autoClose: boolean;
   autoCloseMs: number;
   autoplay: boolean;
+  skipMode: "ask" | "auto" | "off";
   audio: string;
   discord: boolean;
   width: number;
@@ -139,4 +140,46 @@ export type MangaProgress = { manga: Manga; chapter: Chapter; page: number; upda
 
 export type MangaPageRef = { index: number; url: string };
 
-export type Tab = "home" | "catalog" | "search" | "manga" | "library" | "settings";
+export type MangaDownload = {
+  key: string;
+  manga: Manga;
+  chapter: Chapter;
+  status: DownloadStatus;
+  page: number;
+  pages: number;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type StorageUsage = { cache: number; anime: number; manga: number; animes: number; mangas: number };
+
+export type AppUpdate = { current: string; version: string; available: boolean; notes: string; url: string };
+
+export type ImportResult = { provider: string; added: number; existing: number; adult: number; unmatched: string[] | null };
+
+export type RestoreCount = { added: number; updated: number; kept: number };
+
+export type RestoreSummary = {
+  createdAt: string;
+  library: RestoreCount;
+  history: RestoreCount;
+  manga: RestoreCount;
+  activity: RestoreCount;
+  ignored: number;
+};
+
+export type UndoSummary = { restored: number; kept: number };
+
+export type LastRestore = { undoable: boolean; restoredAt: string };
+
+export type Tab = "home" | "catalog" | "manga" | "library" | "settings";
+
+export type LibrarySection = "list" | "history" | "downloads" | "manga";
+
+/** What can be open over a tab. The Back button of Android closes the last one. */
+export type Screen =
+  | { kind: "search" }
+  | { kind: "anime"; anime: Anime }
+  | { kind: "manga"; manga: Manga }
+  | { kind: "reader"; manga: Manga; chapter: Chapter; chapters: Chapter[]; page: number };

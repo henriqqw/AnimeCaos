@@ -1,4 +1,10 @@
 <resources>
+    <!-- The tokens of frontend/src/style.css, dark theme. -->
     <color name="animecaos_background">#151515</color>
-    <color name="animecaos_accent">#E5484D</color>
+    <color name="animecaos_background_light">#F7F7F5</color>
+    <color name="animecaos_accent">#E04A4A</color>
+    <color name="animecaos_muted">#A7A7A2</color>
+    <color name="animecaos_splash">#000000</color>
+    <!-- Background of assets/icons/icon.png. -->
+    <color name="animecaos_icon">#E80205</color>
 </resources>

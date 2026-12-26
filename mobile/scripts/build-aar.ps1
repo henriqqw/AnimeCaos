@@ -7,7 +7,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $coreDir = Join-Path $repoRoot "mobile\core"
 $sdkRoot = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 $ndkRoot = Join-Path $sdkRoot "ndk\29.0.14206865"
-$jdk21 = "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot"
+$jdk21 = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot"
 
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw "Go não encontrado no PATH." }
 if (-not (Test-Path (Join-Path $sdkRoot "platforms\android-36\android.jar"))) { throw "Android SDK API 36 ausente em $sdkRoot." }

@@ -140,14 +140,15 @@ func TestDirectProgressPublishesOncePerPercent(t *testing.T) {
 	}
 }
 
-// ffmpeg -progress writes out_time_us and speed on separate lines, about
-// twice a second; the queue used to publish each of them.
+// ffmpeg -progress writes total_size, out_time_us and speed on separate
+// lines, about twice a second; the queue used to publish each of them.
 func TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed(t *testing.T) {
 	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	progress := newHLSProgress(1440, start)
 	var updates []domain.Download
 	for block := 0; block <= 2880; block++ { // a block every half second of a 24-minute episode
 		for _, line := range []string{
+			fmt.Sprintf("total_size=%d", int64(block)*100_000),
 			fmt.Sprintf("out_time_us=%d", int64(block)*500_000),
 			fmt.Sprintf("speed=%.1fx", 8+float64(block%3)),
 		} {
@@ -167,10 +168,75 @@ func TestHLSProgressPublishesOncePerPercentWithTheLatestSpeed(t *testing.T) {
 	}
 
 	unknown := newHLSProgress(0, start)
-	if _, ok := unknown.line("speed=9.0x", start); !ok {
+	unknown.line("total_size=31457280", start.Add(3*time.Second))
+	if _, ok := unknown.line("speed=9.0x", start.Add(3*time.Second)); !ok {
 		t.Fatal("first speed of a stream with unknown duration was not published")
 	}
-	if _, ok := unknown.line("speed=9.1x", start.Add(time.Second)); ok {
+	if _, ok := unknown.line("speed=9.1x", start.Add(4*time.Second)); ok {
 		t.Fatal("speed of a stream with unknown duration published again within 2 s")
+	}
+}
+
+// DL-13 and DL-14: ffmpeg's speed= is a multiple of real time ("23x"); the
+// card shows megabytes per second, as for direct files, and a readable ETA.
+func TestHLSProgressReportsMegabytesPerSecond(t *testing.T) {
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	progress := newHLSProgress(1440, start)
+	if _, ok := progress.line("total_size=N/A", start); ok {
+		t.Fatal("published an update without progress")
+	}
+	at := start.Add(2 * time.Second)
+	progress.line("total_size=20971520", at)
+	update, ok := progress.line("out_time_us=60000000", at)
+	if !ok {
+		t.Fatal("no update for 60 s of a 24-minute episode")
+	}
+	var item domain.Download
+	update(&item)
+	if item.Speed != "10.0 MB/s" || item.ETA != "46 s" {
+		t.Fatalf("speed %q and ETA %q; want 10.0 MB/s and 46 s", item.Speed, item.ETA)
+	}
+	if _, ok := progress.line("speed=30.0x", at); ok {
+		t.Fatal("ffmpeg's speed multiple produced an update")
+	}
+
+	unknown := newHLSProgress(0, start)
+	unknown.line("total_size=31457280", start.Add(3*time.Second))
+	update, ok = unknown.line("speed=9.0x", start.Add(3*time.Second))
+	if !ok {
+		t.Fatal("stream with unknown duration published no speed")
+	}
+	item = domain.Download{}
+	update(&item)
+	if item.Speed != "10.0 MB/s" {
+		t.Fatalf("speed %q for 30 MiB in 3 s; want 10.0 MB/s", item.Speed)
+	}
+}
+
+// DL-13: the first chunk of a direct download arrives a few milliseconds
+// after the request; dividing by that showed "+Inf MB/s" and "Restam 0s".
+func TestTransferRateWaitsForTheFirstSecond(t *testing.T) {
+	for _, c := range []struct {
+		total   int64
+		elapsed time.Duration
+	}{{4096, 0}, {4096, 999 * time.Millisecond}, {0, 2 * time.Second}} {
+		if rate, ok := transferRate(c.total, c.elapsed); ok {
+			t.Errorf("transferRate(%d, %s) = %v; want no rate yet", c.total, c.elapsed, rate)
+		}
+	}
+	rate, ok := transferRate(10<<20, 2*time.Second)
+	if !ok || formatRate(rate) != "5.0 MB/s" {
+		t.Fatalf("10 MiB in 2 s = %v (%v); want 5.0 MB/s", formatRate(rate), ok)
+	}
+}
+
+func TestFormatETA(t *testing.T) {
+	for seconds, want := range map[float64]string{
+		0: "0 s", 0.4: "0 s", 45: "45 s", 59.6: "1 min", 60: "1 min", 130: "2 min 10 s",
+		3599: "59 min 59 s", 3600: "1 h", 3900: "1 h 05 min", 7322: "2 h 02 min",
+	} {
+		if got := formatETA(seconds); got != want {
+			t.Errorf("formatETA(%v) = %q; want %q", seconds, got, want)
+		}
 	}
 }

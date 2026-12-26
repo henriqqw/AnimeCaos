@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var ErrHostUnavailable = errors.New("Android host cannot open the OAuth browser")
+var ErrHostUnavailable = errors.New("Android host cannot open the browser")
 
 type ExternalOpenRequest struct {
 	ID  string `json:"id"`
@@ -21,8 +21,9 @@ type ExternalOpenRequest struct {
 
 type result struct{ code string }
 
-// ExternalOpener accepts only HTTPS authorization URLs for providers whose
-// redirect and OAuth semantics are implemented by the shared account service.
+// ExternalOpener accepts only HTTPS addresses: the authorization pages of the
+// account providers and the pages of the project. Kotlin repeats the check in
+// ExternalUrlPolicy.
 type ExternalOpener struct {
 	emit    func(ExternalOpenRequest) error
 	timeout time.Duration
@@ -42,8 +43,8 @@ func NewExternalOpener(emit func(ExternalOpenRequest) error, timeout time.Durati
 
 func (o *ExternalOpener) Open(raw string) error {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Fragment != "" || (parsed.Port() != "" && parsed.Port() != "443") || !allowedOAuthURL(parsed) {
-		return errors.New("URL OAuth externa não permitida")
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Fragment != "" || (parsed.Port() != "" && parsed.Port() != "443") || !allowedURL(parsed) {
+		return errors.New("endereço externo não permitido")
 	}
 	if o.emit == nil {
 		return ErrHostUnavailable
@@ -109,6 +110,30 @@ func (o *ExternalOpener) remove(id string) {
 	o.mu.Lock()
 	delete(o.pending, id)
 	o.mu.Unlock()
+}
+
+func allowedURL(parsed *url.URL) bool {
+	return allowedOAuthURL(parsed) || allowedProjectURL(parsed)
+}
+
+// allowedProjectURL covers the links of the Sobre section, the published APKs
+// and the MangaDex credit.
+func allowedProjectURL(parsed *url.URL) bool {
+	path := strings.ToLower(parsed.Path)
+	switch strings.ToLower(parsed.Hostname()) {
+	case "github.com":
+		return path == "/henriqqw/animecaos" || strings.HasPrefix(path, "/henriqqw/animecaos/")
+	case "www.animecaos.xyz", "animecaos.xyz":
+		return true
+	case "www.instagram.com":
+		return path == "/getanimecaos/"
+	case "x.com":
+		return path == "/getanimecaos"
+	case "mangadex.org":
+		return true
+	default:
+		return false
+	}
 }
 
 func allowedOAuthURL(parsed *url.URL) bool {

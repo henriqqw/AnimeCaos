@@ -32,6 +32,11 @@ class AnimeCaosApplication : Application() {
     private val engineIo = Executors.newSingleThreadExecutor { task ->
         Thread(task, "animecaos-engine-io").apply { isDaemon = true }
     }
+    // Calls that wait for the network (player.plan takes up to 50 s) run apart, so
+    // that they do not hold the writes of engineIo.
+    private val networkIo = Executors.newFixedThreadPool(3) { task ->
+        Thread(task, "animecaos-engine-network").apply { isDaemon = true }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val credentialVault by lazy { AndroidCredentialVault(this) }
     private val eventListeners = CopyOnWriteArrayList<(String) -> Unit>()
@@ -55,6 +60,7 @@ class AnimeCaosApplication : Application() {
         engineExecutor.execute {
             try {
                 val instance = Mobile.newEngine()
+                instance.setAppVersion(BuildConfig.VERSION_NAME)
                 instance.start(File(filesDir, "mobile").absolutePath)
                 engine.complete(instance)
                 main.post { downloads.onEngineReady() }
@@ -113,9 +119,17 @@ class AnimeCaosApplication : Application() {
     fun callEngineBlocking(method: String, args: JSONObject): EngineResult = callEngineRaw(method, args)
 
     fun callEngineAsync(method: String, args: JSONObject, callback: (EngineResult) -> Unit) {
-        engineIo.execute {
+        val executor = if (method in NETWORK_METHODS) networkIo else engineIo
+        executor.execute {
             val result = callEngineRaw(method, args)
             main.post { runCatching { callback(result) } }
+        }
+    }
+
+    fun <T> runInBackground(work: () -> T, done: (Result<T>) -> Unit) {
+        networkIo.execute {
+            val result = runCatching(work)
+            main.post { done(result) }
         }
     }
 
@@ -134,6 +148,7 @@ class AnimeCaosApplication : Application() {
         eventExecutor.shutdownNow()
         engineExecutor.shutdown()
         engineIo.shutdown()
+        networkIo.shutdownNow()
         super.onTerminate()
     }
 
@@ -173,7 +188,7 @@ class AnimeCaosApplication : Application() {
         val rawUrl = data.optString("url")
         if (id.isBlank()) return true
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
-        val valid = uri != null && OAuthUrlPolicy.accepts(rawUrl)
+        val valid = uri != null && ExternalUrlPolicy.accepts(rawUrl)
         val resultCode = if (!valid) {
             "open_failed"
         } else {
@@ -190,4 +205,8 @@ class AnimeCaosApplication : Application() {
     }
 
     private data class CredentialResult(val value: String, val code: String)
+
+    private companion object {
+        val NETWORK_METHODS = setOf("player.plan", "player.skips", "download.plan")
+    }
 }

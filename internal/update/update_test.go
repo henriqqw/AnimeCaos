@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/henriqqw/animecaos/internal/netx"
 	"net/http"
@@ -144,8 +145,12 @@ func TestUpdateHelperCleansIncompleteStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	packagePath := writeUpdateZip(t, root, map[string][]byte{"README.txt": []byte("incomplete package")})
-	if err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err == nil {
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error { return nil })
+	if err == nil {
 		t.Fatal("incomplete package was accepted")
+	}
+	if want := filepath.Join(target, "AnimeCaos.exe"); reopen != want {
+		t.Fatalf("reopen = %q, want the untouched previous version %q", reopen, want)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -182,7 +187,7 @@ func TestUpdateHelperReplacesApplicationAndPreservesUserData(t *testing.T) {
 		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
 		"bin/mpv.exe":           []byte("new-mpv"),
 	})
-	if err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err != nil {
+	if _, err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "new-app" {
@@ -210,11 +215,221 @@ func TestUpdateHelperRollsBackWhenUpdatedAppCannotStart(t *testing.T) {
 		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
 	})
 	launchErr := errors.New("startup failed")
-	if err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr }); !errors.Is(err, launchErr) {
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+	if !errors.Is(err, launchErr) {
 		t.Fatalf("update error = %v, want startup failure", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
 		t.Fatalf("previous app was not restored: %q, err=%v", got, err)
+	}
+	if want := filepath.Join(target, "AnimeCaos.exe"); reopen != want {
+		t.Fatalf("reopen = %q, want the restored version %q", reopen, want)
+	}
+}
+
+// The first failed start left <target>.failed behind. The next failure could
+// not move the new version onto that name, the error was ignored, and the
+// version that does not open stayed installed.
+func TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "installed")
+	if err := os.MkdirAll(target, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "AnimeCaos.exe"), []byte("old-app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	launchErr := errors.New("o aplicativo atualizado encerrou durante a inicialização")
+	for attempt := 1; attempt <= 3; attempt++ {
+		_, err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+		if !errors.Is(err, launchErr) {
+			t.Fatalf("tentativa %d: erro = %v, want a falha de inicialização", attempt, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
+			t.Fatalf("tentativa %d deixou instalada a versão que não abre: %q, err=%v", attempt, got, err)
+		}
+	}
+	// The three attempts ran within the same second, so the names differ only
+	// by the -2 and -3 that freePath adds.
+	if failed, _ := filepath.Glob(target + ".failed-*"); len(failed) != 3 {
+		t.Fatalf("copies that did not open = %v, want one per attempt", failed)
+	}
+}
+
+// installOldApp creates root/installed with the version being replaced.
+func installOldApp(t *testing.T, root string) string {
+	t.Helper()
+	target := filepath.Join(root, "installed")
+	if err := os.MkdirAll(target, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "AnimeCaos.exe"), []byte("old-app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return target
+}
+
+// failRename makes the renames for which fail returns true fail with err.
+func failRename(t *testing.T, err error, fail func(from, to string) bool) {
+	t.Helper()
+	original := rename
+	t.Cleanup(func() { rename = original })
+	rename = func(from, to string) error {
+		if fail(from, to) {
+			return err
+		}
+		return original(from, to)
+	}
+}
+
+// When the new version cannot be put in place, the previous one goes back and
+// is the version to reopen.
+func TestUpdateHelperReopensThePreviousVersionWhenTheNewOneCannotBePutInPlace(t *testing.T) {
+	root := t.TempDir()
+	target := installOldApp(t, root)
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	lockErr := errors.New("pasta bloqueada")
+	failRename(t, lockErr, func(from, _ string) bool { return strings.HasPrefix(filepath.Base(from), ".animecaos-update-") })
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error {
+		t.Fatal("opened a version that was not put in place")
+		return nil
+	})
+	if !errors.Is(err, lockErr) {
+		t.Fatalf("update error = %v, want the failed rename", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(target, "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
+		t.Fatalf("previous app was not put back: %q, err=%v", got, err)
+	}
+	if want := filepath.Join(target, "AnimeCaos.exe"); reopen != want {
+		t.Fatalf("reopen = %q, want %q", reopen, want)
+	}
+}
+
+// When the previous version cannot be moved back, the folder holds no version
+// to open: nothing is reopened, and the error says where the previous one is.
+func TestUpdateHelperReportsWhereThePreviousVersionIsWhenItCannotBeRestored(t *testing.T) {
+	root := t.TempDir()
+	target := installOldApp(t, root)
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	lockErr := errors.New("pasta bloqueada")
+	failRename(t, lockErr, func(from, _ string) bool { return strings.Contains(filepath.Base(from), ".previous-") })
+	launchErr := errors.New("startup failed")
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+	if !errors.Is(err, launchErr) || !errors.Is(err, lockErr) {
+		t.Fatalf("update error = %v, want the startup failure and the failed rename", err)
+	}
+	if reopen != "" {
+		t.Fatalf("reopen = %q, but the folder holds no version", reopen)
+	}
+	backups, _ := filepath.Glob(target + ".previous-*")
+	if len(backups) != 1 || !strings.Contains(err.Error(), backups[0]) {
+		t.Fatalf("error %q does not name the previous version among %v", err, backups)
+	}
+	if got, err := os.ReadFile(filepath.Join(backups[0], "AnimeCaos.exe")); err != nil || string(got) != "old-app" {
+		t.Fatalf("previous version = %q, err=%v", got, err)
+	}
+}
+
+// When the new version cannot be moved aside, it stays in the folder: nothing
+// is reopened, and the error says where the previous version is.
+func TestUpdateHelperReportsWhereThePreviousVersionIsWhenTheNewOneCannotBeMoved(t *testing.T) {
+	root := t.TempDir()
+	target := installOldApp(t, root)
+	packagePath := writeUpdateZip(t, root, map[string][]byte{
+		"AnimeCaos.exe":         []byte("new-app"),
+		"release-manifest.json": []byte(`{"version":"3.1.0"}`),
+	})
+	lockErr := errors.New("pasta bloqueada")
+	failRename(t, lockErr, func(_, to string) bool { return strings.Contains(filepath.Base(to), ".failed-") })
+	launchErr := errors.New("startup failed")
+	reopen, err := runHelper(packagePath, target, 2147483647, func(string) error { return launchErr })
+	if !errors.Is(err, launchErr) || !errors.Is(err, lockErr) {
+		t.Fatalf("update error = %v, want the startup failure and the failed rename", err)
+	}
+	if reopen != "" {
+		t.Fatalf("reopen = %q, but the folder holds the version that does not open", reopen)
+	}
+	backups, _ := filepath.Glob(target + ".previous-*")
+	if len(backups) != 1 || !strings.Contains(err.Error(), backups[0]) {
+		t.Fatalf("error %q does not name the previous version among %v", err, backups)
+	}
+}
+
+// The reopened app reads the record when it starts, so the error has to be in
+// it before the helper opens the app.
+func TestHelperFailureIsRecordedBeforeThePreviousVersionReopens(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, AttemptFile)
+	if err := WriteAttempt(record, Attempt{Version: "3.3.0", From: "3.2.1", Started: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("pasta em uso")
+	var opened string
+	err := reportFailure(dir, filepath.Join(dir, "AnimeCaos.exe"), failure, func(path string) error {
+		opened = path
+		if a, err := ReadAttempt(record); err != nil || a.Error != "pasta em uso" || a.Version != "3.3.0" {
+			t.Fatalf("record when the app reopened = %+v, err=%v", a, err)
+		}
+		return nil
+	}, func(string, string) { t.Fatal("showed the error although the previous version reopened") })
+	if !errors.Is(err, failure) || opened == "" {
+		t.Fatalf("err=%v opened=%q", err, opened)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "updater-error.log")); err != nil || string(got) != "pasta em uso" {
+		t.Fatalf("updater-error.log = %q, err=%v", got, err)
+	}
+}
+
+// Without a version to reopen, or when it does not start, the error box is the
+// only thing the person sees.
+func TestHelperFailureIsShownWhenNoVersionCanBeReopened(t *testing.T) {
+	dir := t.TempDir()
+	failure := errors.New("a versão anterior ficou em X")
+	var message string
+	show := func(_, m string) { message = m }
+	_ = reportFailure(dir, "", failure, func(string) error {
+		t.Fatal("started an app without a version to reopen")
+		return nil
+	}, show)
+	if !strings.Contains(message, "a versão anterior ficou em X") {
+		t.Fatalf("message = %q", message)
+	}
+	// The release smoke test runs the helper by hand, without a record.
+	if _, err := os.Stat(filepath.Join(dir, AttemptFile)); !os.IsNotExist(err) {
+		t.Fatalf("the helper created a record: %v", err)
+	}
+	message = ""
+	err := reportFailure(dir, filepath.Join(dir, "AnimeCaos.exe"), failure, func(string) error { return errors.New("arquivo não encontrado") }, show)
+	if !errors.Is(err, failure) || !strings.Contains(message, "arquivo não encontrado") {
+		t.Fatalf("err=%v message=%q", err, message)
+	}
+}
+
+func TestStartupErrorSinceOnlyReadsTheNewVersionsLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "startup-error.log")
+	if err := os.WriteFile(path, []byte("WebView2 ausente\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	launched := time.Now()
+	if got := startupErrorSince(path, launched); got != "WebView2 ausente" {
+		t.Fatalf("log written after the launch = %q", got)
+	}
+	old := launched.Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := startupErrorSince(path, launched); got != "" {
+		t.Fatalf("log from an earlier run = %q", got)
 	}
 }
 
@@ -295,7 +510,7 @@ func TestUpdateHelperReplacesAppImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var launched string
-	if err := runHelper(packagePath, target, 2147483647, func(path string) error { launched = path; return nil }); err != nil {
+	if _, err := runHelper(packagePath, target, 2147483647, func(path string) error { launched = path; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "\x7fELF-new-build" {
@@ -328,7 +543,7 @@ func TestUpdateHelperRejectsPackageThatIsNotAnAppImage(t *testing.T) {
 	if err := os.WriteFile(packagePath, []byte("<html>not a build</html>"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err == nil {
+	if _, err := runHelper(packagePath, target, 2147483647, func(string) error { return nil }); err == nil {
 		t.Fatal("helper accepted a package without an ELF header")
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "\x7fELF-old-build" {

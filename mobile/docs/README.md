@@ -1,13 +1,13 @@
 # Documentação mobile
 
-Esta documentação acompanha o projeto Android em `mobile/`, que só existe na branch `android-mobile`. Ela separa fatos observados no app desktop, decisões fixadas e validações que só poderão ser confirmadas durante a implementação.
+Esta documentação acompanha o projeto Android em `mobile/`, que só existe na branch `android-mobile`. As especificações 001 a 012 registram as primeiras etapas; o comportamento atual está em Arquitetura e Paridade.
 
 | Assunto | Documento |
 |---|---|
 | Branch, commits, PRs e sincronização do core | [Como contribuir](../../CONTRIBUTING.md) e [instruções da área](../AGENTS.md) |
 | Riscos confirmados e achados corrigidos | [Revisão técnica Android](CODE_REVIEW.md) |
 | Prompt de execução aprovado | [OneShotPrompt](../ONESHOT_PROMPT.md) |
-| Estado, baseline, decisões e próxima ação | [Execução persistente](EXECUTION_STATE.md) |
+| Histórico da execução até a 3.1.0 | [Execução](EXECUTION_STATE.md) |
 | Paridade por fluxo e método desktop | [Matriz de paridade](FEATURE_PARITY.md) |
 | Contrato inicial testável | [SPEC-001 host e bridge](../specs/001-android-host-and-bridge.md) |
 | Banco privado e ciclo de vida do Engine | [SPEC-002 store mobile](../specs/002-private-store-and-engine-lifecycle.md) |
@@ -26,4 +26,3 @@ Esta documentação acompanha o projeto Android em `mobile/`, que só existe na 
 | Arquitetura, fronteiras e decisões | [Arquitetura](ARCHITECTURE.md) |
 | Etapas e critérios de saída | [Roadmap](ROADMAP.md) |
 | Resultados atuais de validação | [Testes e evidências](TESTING.md) |
-| APK release entregue | [`artifacts/AnimeCaos-3.1.0.apk`](../artifacts/AnimeCaos-3.1.0.apk) — SHA-256 e validação em [Testes](TESTING.md); os APKs 3.0.2 e `AnimeCaosEditionMobile-3.1.0.apk` (nome temporário revertido em 26/12/2026) foram removidos |

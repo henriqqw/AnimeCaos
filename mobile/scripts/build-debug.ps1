@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$jdk = if ($env:ANIMECAOS_JDK21) { $env:ANIMECAOS_JDK21 } else { "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot" }
+$jdk = if ($env:ANIMECAOS_JDK21) { $env:ANIMECAOS_JDK21 } else { "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot" }
 & (Join-Path $PSScriptRoot "check-environment.ps1")
 if (-not $?) { exit 1 }
 $env:JAVA_HOME = $jdk

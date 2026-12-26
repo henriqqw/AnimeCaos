@@ -4,6 +4,370 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## Revisão do core e da interface desktop — 26/12/2026
+
+Revisão do código compartilhado antes da v3.4.0: resolução de episódios em paralelo, pacotes `internal/tracking` e `internal/backup` extraídos de `internal/app`, código sem uso removido e as correções registradas em [CODE_REVIEW.md](CODE_REVIEW.md).
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `staticcheck ./...` (Windows) | Só avisos de estilo (ST1005, S1021) e `securestore.unavailable`, usado na compilação Android. |
+| `npm exec -- tsc --noEmit --noUnusedLocals` e `npm test -- --run` | Sem diagnósticos; 74 de 74 testes. |
+
+## Preparação da v3.3.0 — 15/12/2026
+
+A versão reúne as PRs #29, #47, #48, #49, #50, #51 e #52. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.3.0; as notas estão em `docs/release-notes/v3.3.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run 'TestVersionDefaultsMatchWailsJSON\|TestWhatsNewCoversTheCurrentVersion' -count=1 -v` (Windows, Go 1.27.4) | Os dois passaram. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+| `gofmt -l`, `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Na primeira rodada, `whatsNew.test.ts` recusou um destaque de 119 caracteres (o limite é 110). Depois de encurtá-lo: sem diagnósticos; 74 de 74 testes. |
+
+O workflow de release mudou desde a v3.2.0 com o DES-16 (`git diff v3.2.0 -- .github deploy cmd/package`: `release.yml`, `cmd/package`, o bootstrapper do WebView2, `windows.iss` e os dois scripts de verificação), então a publicação passa antes por um ensaio com a tag `v3.3.0-rc1`.
+
+### Publicação
+
+A tag `v3.3.0-rc1`, no commit `d9da531` da `main` (merge da PR #54), rodou o [workflow `49473858332`](https://github.com/henriqqw/AnimeCaos/actions/runs/49473858332); os cinco jobs passaram, inclusive o smoke do instalador com o WebView2 do sistema, a atualização, a desinstalação e o AppImage. A tag `v3.3.0`, no mesmo commit, rodou o [workflow `49475584156`](https://github.com/henriqqw/AnimeCaos/actions/runs/49475584156), também com os cinco jobs aprovados.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.3.0-rc1` | Pré-release, não é rascunho; seis arquivos. |
+| `gh release view v3.3.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.3.0`. |
+| `git ls-remote` da tag e da `main` | As duas em `d9da531`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.2.0". |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes:
+
+| Pacote | v3.2.0 | v3.3.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 278,2 MB | −305,9 MB |
+| Instalador | 415,8 MB | 199,4 MB | −216,4 MB |
+| AppImage | 273,0 MB | 273,1 MB | +0,1 MB |
+
+Não verificado: a instalação numa máquina sem WebView2 e a atualização real de uma instalação v3.2.0 para a v3.3.0 fora do runner.
+
+## Falhas do atualizador — 15/12/2026
+
+Mudança na branch `fix/atualizador-falhas`; regras na seção Atualizador de [architecture/INTEGRATIONS.md](architecture/INTEGRATIONS.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. A validação Linux rodou no WSL Ubuntu sobre um `git archive` do commit `95dc5d8b`, com quebras de linha LF.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/update -run 'TestUpdateHelperRestoresThePreviousVersionAfterRepeatedFailures\|TestUpdateHelperRollsBackWhenUpdatedAppCannotStart' -count=1 -v` com o helper da `dev`, igual ao da v3.2.0 (Windows, Go 1.27.4) | O teste novo falhou: "tentativa 2 deixou instalada a versão que não abre: \"new-app\"". O teste antigo, com uma falha só, passou. |
+| Os mesmos testes depois da correção | Passaram; as três tentativas deixaram `installed.failed-<data>`, `-2` e `-3`. |
+| Mutação: `updateFailure` devolvendo "sem pausa", com `go test ./internal/app -run 'Attempt\|FailedUpdate\|ClearUpdateFailure\|AnotherVersion\|InstalledVersion' -count=1` | Falharam `TestFailedUpdateIsAnnouncedWithItsErrorInsteadOfInstalled` e `TestUnfinishedAttemptPausesTheVersionWithoutAnErrorAtFirst`. |
+| `gofmt -l` nos `.go` da cópia LF (WSL) | A primeira rodada apontou `internal/update/update.go` e `internal/app/service.go`; depois do `gofmt -w`, sem diagnósticos. |
+| `go vet ./...` e `go test ./... -count=1` (Windows, Go 1.27.4), no código do commit `f2911238` | Sem diagnósticos; todos os pacotes passaram. |
+| `go test ./internal/update -count=1` (Windows) no commit `95dc5d8b`, que acrescentou o caso da versão nova que não pode ser afastada | Passou. |
+| `go vet ./...` e `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Sem diagnósticos; todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 74 de 74 testes. |
+
+Não verificado: a atualização com um pacote real que falha (os testes simulam a troca em pastas temporárias), a caixa de erro do Windows na tela (os testes trocam `ShowError` por um registro), a nova tentativa de renomeação com um antivírus real segurando arquivos, os dois smokes da release com as alterações (o do Windows só passou pelo parser do PowerShell) e o caminho do AppImage numa máquina Linux. O app não foi compilado.
+
+## Importar a lista do AniList e do MyAnimeList — 14/12/2026
+
+Mudança na PR #51; regras em [specs/list-import.md](specs/list-import.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas públicas ao AniList rodaram com Python no Windows, sem token de conta; a referência do MyAnimeList foi baixada com `curl` no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| `probe_anilist.py` (Python `urllib`, User-Agent `dev-probe/1.0`, sem token): introspecção de `Query.MediaListCollection`, `Page.media`, `MediaListCollection`, `MediaListGroup`, `MediaList` e `MediaListStatus`; `Page(perPage: 50){media(idMal_in: [1, 20, 21, 5114, 16498, 999999999], type: ANIME)}` | `MediaListCollection` aceita `userId`, `status_in`, `chunk` e `perChunk` e devolve `hasNextChunk` e `lists{entries}`; `Page.media` aceita `idMal_in`. A busca por MAL ID devolveu 5 obras, sem o ID inexistente, e One Piece com `episodes: null`. Com `X-RateLimit-Limit` 30, a consulta `Page` gastou 1 ponto e uma introspecção com 4 campos de raiz gastou 4. |
+| `probe_anilist_args.py`: descrições dos argumentos no esquema | `perChunk` "max 500", `status_in` "max 10,000 items", `perPage` "max 50". |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | `GET /users/{user_name}/animelist` aceita `status`, `limit` até 1000 e `offset` e responde `data[].node` com `paging.next`; o parâmetro `nsfw` vale para as rotas que omitem conteúdo nsfw. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sem a comparação pelo MAL ID em `ImportList` e sem o controle de repetidos em `AnimeList.add` | As duas falharam: 2 animes novos no lugar de 1; Frieren duas vezes. |
+| `gofmt -l` nos 5 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 73 de 73 testes. |
+
+Não verificado: a importação com uma conta real do AniList ou do MyAnimeList (a rota de lista do MyAnimeList não foi chamada com token), a tela de detalhes abrindo os itens importados numa sessão real do app e o caminho no Android. O app não foi compilado.
+
+## Progresso de mangá no AniList e no MyAnimeList — 14/12/2026
+
+Mudança na PR #50; regras em [specs/manga-sync.md](specs/manga-sync.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas às APIs públicas rodaram no WSL Ubuntu, sem token de conta.
+
+| Comando | Resultado |
+|---|---|
+| `manga_probe.py` (Python `urllib`, User-Agent `dev-probe/1.0`): as três prateleiras da descoberta no MangaDex (`/manga` com `order[followedCount]`, `order[latestUploadedChapter]` e `status[]=ongoing`, 20 obras cada), `GET /manga/{id}` e `/manga/{id}/aggregate?translatedLanguage[]=pt-br` de três obras | 47 obras diferentes: 44 com `links.al`, 43 com `links.mal`, 42 com os dois e 2 sem nenhum; todos os IDs eram números. `GET /manga/{id}` traz `links`; uma obra sem link para AniList ou MyAnimeList veio com `{}` ou só com outros sites. Kage no Jitsuryokusha ni Naritakute! tinha 15 números de capítulo com fração entre 72. |
+| `anilist_batches.py`: os 44 IDs do AniList em duas consultas GraphQL (`Media(id){type format status chapters}`), com 65 s entre elas | 44 de 44 com `type` e `format` `MANGA`; `chapters` conhecido em 12, todas `FINISHED`; as `RELEASING` vieram com `chapters: null`. A primeira tentativa, com os 44 IDs numa consulta só, recebeu 400: "Query costs 44; the rate limit allows at most 30 per 1 minute(s)". |
+| AniList sem token: `Media(id: 21, type: MANGA)` e `Media(id: 30013, type: MANGA)` | 404 "Not Found." para o ID do anime de One Piece; 200 com `RELEASING` e `chapters: null` para o mangá. |
+| Referência da API v2 do MyAnimeList, baixada com `curl` no WSL e lida no HTML | O PATCH de `/manga/{id}/my_list_status` aceita `status` (`reading`, `completed`, `on_hold`, `dropped`, `plan_to_read`) e `num_chapters_read`; `num_chapters` é 0 quando o total não é conhecido. |
+| Duas mutações, cada uma com o teste que deveria pegá-la: sincronizar a cada gravação da última página e gravar o capítulo no lugar do total | As duas falharam: três consultas ao MangaDex e três leituras e gravações em cada lista; `progress=141` no lugar de 139. |
+| `gofmt -l` nos 10 arquivos Go alterados ou novos, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes. |
+
+Não verificado: a sincronização com uma conta real do AniList ou do MyAnimeList, o leitor numa sessão real do app e o caminho do leitor no Android. O app não foi compilado.
+
+## Pular abertura e encerramento — 14/12/2026
+
+Mudança na PR #49; regras em [specs/skip-intro.md](specs/skip-intro.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz. As consultas ao AniSkip e os scripts do MPV rodaram no WSL Ubuntu.
+
+| Comando | Resultado |
+|---|---|
+| Consultas a `https://api.aniskip.com/v2/skip-times/{MAL}/{episódio}` com Python (`urllib`), User-Agent `dev-probe/1.0`: Frieren (MAL 52991) ep. 1 com `episodeLength` 0, 1420, 1440, 1469,9, 1470, 1500, 1510, 1559,9 e 1600; eps. 2, 5 e 10; ep. 0, ep. 1.5 e sem `episodeLength`; Kusuriya no Hitorigoto 3ª temporada (MAL 61987) ep. 1 | 200 com um tempo por tipo e o `episodeLength` de cada um; 404 para 1600 s e para os eps. 0 e 1.5; 400 sem `episodeLength`. Com 1440 s, o encerramento veio de um arquivo de 1426,06 s. |
+| `mpv_probe.py` (mpv 0.41.0, `--no-config --vo=null --ao=null`): `keybind TAB "script-message animecaos-skip"`, `keypress TAB`, `osd-overlay` e `seek` | Tab sem função padrão; `keybind` respondeu `success`, e `keypress TAB` gerou `{"event":"client-message","args":["animecaos-skip"]}`. |
+| `mpv_end_probe.py` (mpv 0.41.0): `seek` para 60,0 s e para 59,5 s num arquivo de 60 s | `end-file` com `reason` `eof` nos dois casos. |
+| Quatro mutações, cada uma com o teste que deveria pegá-la: sem a checagem de sessão em `sendTo`, sem a margem de 3 s em `fitting`, sem `!skipped[i]` em `followSkips` e sem a checagem de sessão em `lookupSkips` | As quatro falharam: "a command for another episode reached the player"; o encerramento marcado num arquivo de 1426,06 s ficou para um de 1420 s; dois saltos para a mesma abertura; "bound for s1; want s2". |
+| `ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run '^TestMPVIntegration$' -count=1 -v`, no WSL (mpv 0.41.0, Go 1.26.8) e no Windows com `D:\AnimeCaos\bin` no `PATH` (mpv 0.41.0, Go 1.27.4) | Passou nos dois, em 15,54 s e 15,88 s. |
+| Teste temporário, fora da PR (Windows, Go 1.27.4): pesquisa, detalhes e resolução pelo `Service`, duração com o FFprobe de `D:\AnimeCaos\bin` pelo gateway e consulta real ao AniSkip, para os eps. 1 e 2 de oito títulos | 27 arquivos de 7 animes em 407,8 s; resultado em [specs/skip-intro.md](specs/skip-intro.md#cobertura-medida). |
+| O mesmo teste, com o FFmpeg de `D:\AnimeCaos\bin` tirando quadros dos arquivos da AnimeFire em volta de três trechos (Frieren, Chainsaw Man e Kaiju No. 8, ep. 1) | Frieren com a abertura cerca de 3 s atrasada; Chainsaw Man e Kaiju No. 8 com trechos sobre cenas do episódio ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| `gofmt -l` nos 13 arquivos Go alterados, sem o CR do checkout Windows, e `go vet ./...` (Windows, Go 1.27.4) | Sem diagnósticos. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 71 de 71 testes, antes e depois da mudança na dica da opção. |
+
+Não verificado: o aviso numa sessão real do MPV com janela, o MPV 0.37 do AppImage (o workflow de release roda `TestMPVIntegration` com ele) e o caminho do player no Android. O app não foi compilado.
+
+## Registro de episódios e capítulos — 14/12/2026
+
+Mudança na PR #48; regras em [specs/activity-log.md](specs/activity-log.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| Primeira execução dos testes novos: `go test ./internal/app/ ./internal/store/ -run 'Activity\|PutIfAbsent\|LastPage\|OfflineEpisode\|WatchedEpisode\|Backup\|Restore\|Undo' -count=1 -v` (Windows, Go 1.27.4) | Falhou `TestWatchedEpisodeEntersTheLogOncePerDay`: o teste recebeu seis "Sincronização: credencial da conta indisponível: … sql: database is closed". O serviço do teste lia as contas do cofre do Windows, e os episódios tinham os IDs reais de Frieren. Nenhuma requisição saiu ([CODE_REVIEW.md](CODE_REVIEW.md)). |
+| Os mesmos testes com o cofre vazio e, depois, com o `TestMain` | Passaram. |
+| `TestActivityLogKeepsOneEntryPerEpisodePerDay` com `Put` no lugar de `PutIfAbsent` em `tracking.RecordActivity` | Falhou: o item de 14/12 ficou com o horário da segunda gravação. |
+| `TestOfflineEpisodeEntersTheLogUnderItsAnime` sem a exclusão de `provider` `local` em `watchedEntry` | Falhou: o arquivo local entrou no registro, com o caminho na chave. |
+| `go vet ./...` e `gofmt -l` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos, depois de dois ajustes de formatação. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, antes e depois do `TestMain`. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes. Uma execução, em paralelo com `go vet` e `go test` no Windows, falhou 1 de 70; a saída estava filtrada para o resumo, e o teste não foi identificado. As seis execuções seguintes passaram 70 de 70: três seguidas, duas com o cache do Vitest apagado e uma de novo em paralelo com `go test`. |
+
+Não verificado: o registro numa sessão real do MPV e do leitor e o caminho do player no Android. O app não foi compilado.
+
+## Backup e restauração — 14/12/2026
+
+Mudança na PR #47; regras em [specs/backup.md](specs/backup.md). Go no Windows com `TEMP`, `TMP` e `GOTMPDIR` numa pasta do disco D: e um `frontend/dist/index.html` provisório para o `embed` da raiz.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/app/ -run TestRestoreComparesHistoryByProgress -count=1` com `Merge(records, nil, …)` no lugar de `newerRecord` (Windows, Go 1.27.4) | Falhou: `history count = {Added:0 Updated:0 Kept:2}`. Sem a regra do progresso, a linha regravada por uma capa recuperada segura o episódio mais antigo. |
+| O mesmo teste com `newerRecord` | Passou. |
+| Vitest "restaura, aplica as preferências sem salvar as antigas por cima e permite desfazer" sem as linhas que descartam o salvamento pendente em `applyRestoredData` (cópia Linux, Node 26.13.1) | Falhou: `SaveSettings` foi chamado uma vez, com as preferências de antes da restauração. |
+| `go vet . ./internal/app/ ./internal/store/ ./internal/domain/` e `gofmt -d` nos arquivos Go alterados, sem o CR do checkout Windows | Sem diagnósticos depois de uma linha em branco acrescentada em `main.go`. |
+| `go test ./... -count=1` (Windows, Go 1.27.4) | Todos os pacotes passaram; os 10 testes novos de `internal/app` e os 5 de `internal/store` estão entre eles. |
+| `CGO_ENABLED=1 go test -race -count=1 ./...` (WSL Ubuntu, Go 1.26.8) | Todos os pacotes passaram, inclusive o teste do registro para desfazer que não pode ser salvo, que no Linux depende do erro de `rename` sobre uma pasta. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26.13.1) | Sem diagnósticos; 70 de 70 testes (2 arquivos), 3 deles novos. |
+| Interface real com backend simulado no navegador (Vite 6.4.4 no WSL, `mock.html`) | Configurações › Backup entre Integrações e Manutenção. Exportar mostra o caminho e as contagens; restaurar troca o tema para escuro e o áudio para dublado, recarrega a Minha Lista sem chamar `SaveSettings` e mostra "Desfazer restauração" com a data; desfazer volta tema e áudio e esconde o botão; o erro do backend aparece com `role="alert"`; em 375 px os botões empilham. |
+
+Não verificado: os diálogos nativos de salvar e abrir no Windows e no Linux e um backup real levado entre duas instalações com dados de uso. O app não foi compilado nem empacotado.
+
+## Preparação da v3.2.0 — 07/12/2026
+
+A versão reúne as PRs #40, #42 e #43. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.2.0; as notas estão em `docs/release-notes/v3.2.0.md`, e a entrada do diálogo de novidades, em `frontend/src/whatsNew.ts`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run 'TestVersionDefaultsMatchWailsJSON\|TestWhatsNewCoversTheCurrentVersion' -count=1 -v` (Windows) | Os dois passaram. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux, Node 26) | Sem diagnósticos; 67 de 67 testes. |
+
+O workflow de release não mudou desde a v3.1.1 (`git diff v3.1.1 -- .github deploy scripts cmd/package` vazio), então a publicação saiu sem ensaio `-rc`, como prevê o `CONTRIBUTING.md`.
+
+### Publicação
+
+A tag `v3.2.0`, no commit `3fdaa7b` da `main` (merge da PR #45), rodou o [workflow `47867387378`](https://github.com/henriqqw/AnimeCaos/actions/runs/47867387378); os cinco jobs passaram, inclusive as verificações do `state.db` no instalador do Windows e no AppImage.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.2.0` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.2.0` é a Latest. |
+| `git ls-remote` da tag | `v3.2.0` aponta para `3fdaa7b`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.1.1". A lista gerada cobre `v3.1.1...v3.2.0`, com 7 PRs (#39, #40, #41, #42, #43, #44, #45). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.1.1 | v3.2.0 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 584,1 MB | +0,0 MB |
+| Instalador | 415,7 MB | 415,8 MB | +0,0 MB |
+| AppImage | 273,0 MB | 273,0 MB | +0,0 MB |
+
+## Diálogo "O que há de novo" — 07/12/2026
+
+Mudança na PR #43.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/store ./internal/app -run 'TestHasUserData\|TestWhatsNew\|TestMarkWhatsNewSeen\|TestSecondLaunch'` com stubs (Windows, Go 1.27.4) | Falharam os 2 testes de `HasUserData` e 5 dos 6 de novidades (instalação nova sem gravar, nada a mostrar depois de atualizar, ensaio que não grava a versão final, `MarkWhatsNewSeen` sem gravar). `TestSecondLaunchOfTheSameVersionWritesNothing` passou: a segunda abertura já não gravava nada, e ele precisa continuar assim. |
+| `go test . -run TestWhatsNewCoversTheCurrentVersion` antes do conteúdo | Falhou: `frontend/src/whatsNew.ts` não existia. |
+| Os mesmos testes com a mudança | Passaram. |
+| Vitest do bloco "novidades da versão" com `App.tsx` e `api.ts` da `dev` (cópia Linux, Node 26) | 5 de 8 falharam (diálogo não abre, sem botão da versão, Esc, atalhos e notas). Passaram os 2 que verificam ausência do diálogo e o que monta o componente direto. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` com a mudança | Sem diagnósticos; 67 de 67 testes (2 arquivos). O CSS não entra nos testes. |
+| `go vet ./...`, `gofmt` e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes de novidades com `-race -count=20` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+| Interface real com backend simulado no navegador (Vite no WSL) | Tema escuro em 1280 × 800 cabe sem rolagem; tema claro e escala 1,5 em 800 × 560 rolam só o corpo, com cabeçalho e "Continuar" visíveis. |
+
+## Rich Presence no app e no leitor de mangá — 07/12/2026
+
+Mudança na PR #42. O Discord foi simulado pelo IPC (`net.Pipe`), como nos testes que já existiam.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/integrations -run 'TestDiscord…'` com stubs no comportamento anterior (Windows, Go 1.27.4) | Os 8 testes novos falharam: seção e mangá sem atividade, frases das rotas ausentes, `discordReadingState` vazio, leitura fora do leitor sem a seção, presença de anime sem o botão do site, segunda atualização nunca enviada e erro do Discord não guardado. |
+| O mesmo pacote com a mudança | Os 16 testes do Discord passaram; os três que já existiam e trocam estados em sequência rápida passaram a usar intervalo de 1 ms. |
+| `go test ./internal/app -run TestReadingPresenceFollowsTheReader` | Passou. |
+| Vitest do bloco "presença no Discord" com `App.tsx`, `api.ts` e `types.ts` da `dev` (cópia Linux, Node 26) | Os 2 testes falharam: `SetSection` e `SetReading` nunca foram chamados. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` com a mudança | Sem diagnósticos; 56 de 56 testes. |
+| `go vet ./...`, `gofmt` dos arquivos alterados e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes do Discord com `-race -count=20` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+
+Ainda não conferido no Discord real: a seção, a leitura com a capa do MangaDex e o botão do site, que só outra conta enxerga.
+
+## Corrida entre o fim do download e "Tentar de novo" — 07/12/2026
+
+O CI do merge da v3.1.1 na `main` ([run 47809157988](https://github.com/henriqqw/AnimeCaos/actions/runs/47809157988)) falhou no job `Test (windows-latest)`: `TestRetryRequeuesTheSameItem` recebeu "o download anterior ainda está terminando; tente de novo em instantes". O job Linux do mesmo run e os dois workflows de release do mesmo commit passaram. O worker publicava o estado final antes de liberar o slot, e o teste, ao ver "failed", chamou `Retry` nesse intervalo. Correção na PR #40.
+
+| Comando | Resultado |
+|---|---|
+| `go test ./internal/downloads -run '^TestRetryRequeuesTheSameItem$' -count=300` (Windows, Go 1.27.4, antes da correção) | 300 de 300 passaram: a corrida não aparece nesta máquina. |
+| `TestRetryWorksAsSoonAsTheFailureIsPublished` e `TestRemoveWorksAsSoonAsTheDownloadIsDone` com `-count=30` (Windows, antes da correção) | Falharam nas 60 execuções, com "o download anterior ainda está terminando" e "o download ainda está em andamento". Os dois testes agem dentro do próprio evento do estado final, o caso mais apertado da corrida. |
+| Os mesmos testes com `-count=50`, depois da correção | Passaram. |
+| `go vet ./internal/downloads`, `gofmt` dos arquivos alterados e `go test ./... -count=1` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e os testes de estado da fila com `-race -count=30` (WSL Ubuntu, Go 1.26.8) | Todos passaram. |
+
+## Preparação da v3.1.1 — 07/12/2026
+
+A versão reúne as PRs #33 a #36. `wails.json`, `internal/update.Version`, `frontend/package.json`, `frontend/package-lock.json` e `AppVersion` em `deploy/go/windows.iss` passaram para 3.1.1; as notas estão em `docs/release-notes/v3.1.1.md`.
+
+| Comando | Resultado |
+|---|---|
+| `go test . -run TestVersionDefaultsMatchWailsJSON -count=1 -v` (Windows) | Passou. |
+| `go test ./... -count=1` (Windows) | Todos os pacotes passaram. |
+
+O workflow de release mudou nesta versão (teste de download com o FFmpeg empacotado, PR #34, e prazo do teste de fumaça do Firefox, PR #33), então a publicação passou antes por um ensaio `v3.1.1-rc1`.
+
+### Ensaio `v3.1.1-rc1` e publicação
+
+A tag `v3.1.1-rc1`, no commit `f8ec6ba` da `main` (merge da PR #38), rodou o [workflow `47809194801`](https://github.com/henriqqw/AnimeCaos/actions/runs/47809194801); a `v3.1.1`, no mesmo commit, o [workflow `47811827547`](https://github.com/henriqqw/AnimeCaos/actions/runs/47811827547). No ensaio, o teste de download passou no Windows (FFmpeg 9.0.2) em 0,89 s e no Linux (FFmpeg 6.1.1) em 0,70 s; na publicação, em 0,94 s e 0,59 s. O teste de fumaça do Firefox levou 10,4 s e 6,4 s no Windows e 2,7 s e 2,4 s no Linux, com um minuto de prazo, e os cinco jobs passaram na primeira tentativa nas duas execuções.
+
+| Conferência da release publicada | Resultado |
+|---|---|
+| `gh release view v3.1.1` | Não é rascunho nem pré-release. Seis arquivos: ZIP, instalador, AppImage, `SHA256SUMS`, `SHA256SUMS.sigstore.json` e `WINDOWS-AUTHENTICODE-STATUS.txt`. |
+| `gh release list` e `GET /repos/henriqqw/AnimeCaos/releases/latest` | `v3.1.1` é a Latest. |
+| `git ls-remote` das tags | `v3.1.1` e `v3.1.1-rc1` apontam para `f8ec6ba`, a ponta da `main`. |
+| `SHA256SUMS` baixado da release, comparado aos digests da API | Os três pacotes conferem. |
+| Notas | Começam por "O que mudou desde a v3.1.0". A lista gerada cobre `v3.1.0...v3.1.1`, com 8 PRs (#30, #31, #33, #34, #35, #36, #37, #38). |
+
+Tamanho dos pacotes, em MB de 1.048.576 bytes, como a página da release mostra:
+
+| Pacote | v3.1.0 | v3.1.1 | Diferença |
+|---|---:|---:|---:|
+| ZIP do Windows | 584,1 MB | 584,1 MB | +0,0 MB |
+| Instalador | 415,8 MB | 415,7 MB | −0,0 MB |
+| AppImage | 273,0 MB | 273,0 MB | +0,0 MB |
+
+## App compilado com as PRs #35 e #36 — 07/12/2026
+
+Executável gerado com as tags da release (`go build -trimpath -tags desktop,production`, frontend compilado numa cópia Linux), com as duas branches aplicadas, os binários de mídia da instalação (`D:\AnimeCaos\bin`, FFmpeg 9.0.2) e dados isolados por `ANIMECAOS_DATA_DIR`. A pasta de downloads foi trocada para o D: nas Configurações. A janela foi controlada com permissão do usuário.
+
+| Verificação | Resultado |
+|---|---|
+| Busca "Tempal", página do anime e download em lote dos episódios 1 a 3 | A gaveta abriu com os três itens no topo e capas reais: dois "Preparando" (limite de 2 simultâneos) e um "Na fila". |
+| Progresso | "Baixando · 5.0 MB/s · Restam 1 min 3 s" e "7.4 MB/s · Restam 9 s" no HLS, sem o múltiplo `23x` nem segundos crus. |
+| Cancelar o episódio 1 a 35% | "Cancelado", sem mensagem de erro, com "Tentar de novo", "Abrir anime" e "Remover da lista"; o episódio 3 assumiu a vaga. |
+| "Tentar de novo" no episódio 1 | O mesmo registro voltou ao topo em "Preparando" e concluiu. |
+| Fim dos três downloads | "Concluído 100%" nos três; arquivos de 288,9, 271,1 e 234,4 MB com 1420 s cada (FFprobe) e nenhum temporário na pasta. |
+| Tela Downloads | Abre do topo; a lista offline mostra os três episódios com capa, tamanho e ações. |
+| Reprodução de um episódio baixado | O MPV tocou até o fim. Reprodução local não sincroniza com AniList nem MyAnimeList (`syncWatched` só roda fora de `p.Local`), e as contas reais do usuário, que o cofre do sistema expõe também a uma pasta de dados isolada, não receberam progresso. |
+
+## Rich Presence com a capa do anime — 06/12/2026
+
+Pedido: a presença no Discord como a dos apps de música, com a capa como imagem principal e o logo do app no círculo menor. Mudança na PR #36.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/integrations/ -run Discord` com um stub no comportamento anterior (sempre o `logo`) | Falharam `TestDiscordAssetsShowTheCoverWithTheAppLogo` e `TestDiscordPresenceSendsTheAnimeCover`: `large_image` era `logo` mesmo com capa https. |
+| O mesmo comando com a mudança | Todos passaram, inclusive os testes de pausa, relógio e reconexão que já existiam. |
+| `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| App compilado tocando um episódio baixado, com o Rich Presence ligado; print do perfil enviado pelo usuário (Discord no celular) | "Jogando AnimeCaos", "Overgeared", "T1 · Ep. 2 · O Primeiro Passo de Um Ferreiro" e o relógio, com a capa como imagem grande; sem o logo no círculo pequeno. |
+| `GET https://discord.com/api/v10/oauth2/applications/1578955469748183052/assets` | `[]`: o app não tem nenhuma arte enviada, então a chave `logo` não existe. |
+| `TestDiscordLogoPointsToTheRepositoryIcon` com `discordLogo` ainda igual a `logo` | Falhou: o valor não é um arquivo do repositório. |
+| O mesmo teste com a URL de `public/icon.png` (PNG 640 × 640; a URL respondeu 200 com `image/png`) | Passou, junto com os demais testes do Discord. |
+| App recompilado tocando outro episódio baixado | O usuário confirmou no perfil a capa como imagem grande e o logo do AnimeCaos no círculo pequeno. |
+
+## Revisão dos downloads — 06/12/2026
+
+Plano, requisitos e evidência em [specs/downloads.md](specs/downloads.md). Correções na PR #35.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| Seis episódios reais pela fila do app (`Service.Enqueue`, dados e downloads isolados, 3 simultâneos, FFmpeg 9.0.2 de `D:\AnimeCaos\bin`, teste local descartável com a tag `repro`) | 5 concluídos em 4 min 25 s: Tempal ep. 3 a 5 (HLS AV1 1080p, 222 a 253 MB, 1420 s), Frieren ep. 1 (MP4 H.264 1080p, 340 MB, 1560 s) e ep. 3 (HLS H.264 720p, 290 MB, 1470 s). O ep. 2, cancelado aos 15,4%, ficou sem erro e sem arquivo parcial. No máximo 3 ativos; pedido repetido devolveu o mesmo item. O MP4 mostrou `+Inf MB/s` no primeiro progresso, e o HLS, a velocidade como `23x`. |
+| Serviço fechado aos 21,6% de um episódio real e aberto de novo, com a correção | Os dois episódios pedidos ficaram `interrupted`, sem erro, e nenhum arquivo parcial ficou na pasta. |
+| `go test ./internal/downloads/` com stubs no comportamento anterior | Falharam `TestCloseMarksRunningDownloadsInterrupted` (item `cancelled` com `context canceled`, item da fila ainda `queued`), `TestRestartRemovesPartialFilesOfInterruptedDownloads`, `TestRetryRequeuesTheSameItem`, `TestRetryReturnsTheItemAlreadyInProgress`, `TestRemoveDeletesOnlyFinishedItems`, `TestTransferRateWaitsForTheFirstSecond` (`+Inf`), `TestFormatETA` (`130s`) e `TestHLSProgressReportsMegabytesPerSecond`. `TestEnqueueReturnsTheItemAlreadyInProgress` passou: cobre um comportamento que já existia. |
+| O mesmo pacote com a correção | Todos passaram. |
+| Vitest do bloco "fila de downloads" antes da implementação | Os 7 testes falharam: ordem do mais antigo, `100%` arredondado, texto cru do FFmpeg, sem "Tentar de novo", sem "Remover da lista", sem tooltip e sem volta ao topo. |
+| O mesmo bloco depois | Os 7 passaram. |
+| Frontend real no navegador com backend simulado, na área útil da janela mínima (784 × 521) | Antes: "100%" ao lado de "Falhou", log cru do FFmpeg, item recém-pedido fora da vista e tela Downloads aberta no meio da lista. Depois: ativos no topo, "99%", frase curta com "Detalhes", "Tentar de novo" levando o item ao topo e "Limpar finalizados" deixando só os ativos; a tela Downloads abre do topo e sem rolagem horizontal. |
+| `go vet ./...` e `go test ./...` (Windows); `ANIMECAOS_DOWNLOAD_TEST=1` com o FFmpeg 9.0.2 | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, FFmpeg 8.0.1) | Todos passaram. |
+| `npm exec -- tsc --noEmit` e `npm test -- --run` (cópia Linux do frontend, Node 26) | Sem diagnósticos; 54 de 54 testes. |
+
+A interface no app compilado, com capas e downloads reais, foi conferida em 07/12/2026 (seção "App compilado com as PRs #35 e #36").
+
+## Downloads HLS que falhavam no fim com "I/O error" — 06/12/2026
+
+Relato: na versão instalada no Windows, os downloads dos episódios 1 a 3 de "Tempal: Item no Chikara" paravam em 99% e falhavam com `FFmpeg: [in#0/hls @ …] Error during demuxing: I/O error … (exit status 0xfffffffb)`. Pela AnimesFHD e pela Otakulogia, o episódio 1 resolveu para a mesma fonte: HLS fMP4 da CDN do AnimeFire, com segmentos de extensão `.jpg`, vídeo AV1 1080p, áudio AAC e playlist VOD de 237 segmentos com `#EXT-X-ENDLIST`. Correção na PR #34.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| FFmpeg 9.0.2 de `D:\AnimeCaos\bin` com os argumentos da fila e `-loglevel verbose`, lendo o episódio 1 pelo gateway (teste local descartável) | Saiu com `exit status 0xfffffffb` logo depois do último segmento, sem aviso antes. O arquivo ficou com 1420,1 s, a duração da playlist, e 288.944.393 bytes; os últimos 15 s decodificaram sem erro. |
+| A mesma leitura com `-loglevel debug` | A requisição da playlist terminou em `Last chunk received, closing conn`; o erro só apareceu no fim. |
+| Init e três últimos segmentos salvos em disco, lidos do arquivo, por HTTP com `Content-Length` e pelo gateway com a playlist curta (menos de 2 KB) | O FFmpeg terminou sem erro nos três casos. |
+| A mesma playlist servida em blocos (`Transfer-Encoding: chunked`) | Falhou com o mesmo `I/O error`. |
+| Uma versão da playlist com 10,5 KB, servida direto com `Content-Length` e pelo gateway | Direto, passou. Pelo gateway, que a enviou em blocos, falhou com o mesmo `I/O error`. |
+| `go test ./internal/media/ -run TestGatewayDeclaresTheLengthOfRewrittenPlaylists` antes da correção | Falhou: playlist de 21.280 bytes enviada com `Content-Length -1` e `Transfer-Encoding [chunked]`. |
+| O mesmo teste depois da correção | Passou. |
+| `ANIMECAOS_DOWNLOAD_TEST=1 go test ./internal/downloads/ -run TestHLSDownloadThroughGatewayFinishes -count=1 -v`, com `D:\AnimeCaos\bin` no PATH (FFmpeg 9.0.2), antes da correção | Falhou com a mensagem dos usuários. |
+| O mesmo teste depois da correção | Passou em 0,9 s; o arquivo baixado tem os 40 s da fixture. |
+| O mesmo teste no WSL Ubuntu 26.04, com o FFmpeg 8.0.1 do sistema | Passou antes e depois da correção. |
+| Episódio 2 real pela fila do app (`Service.Enqueue`, com dados e downloads isolados), com o gateway antigo | `failed` aos 44 s, com a mensagem dos usuários; a pasta de downloads ficou vazia. |
+| O mesmo episódio com a correção | `done` aos 44 s: `Tempal_ Item no Chikara - S01E2-legendado.mkv`, com 271.066.774 bytes. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` e o teste de download com `-race` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`, FFmpeg 8.0.1) | Todos passaram. |
+
+A diferença entre versões está em `libavformat/http.c`: no 9.0.2, `http_read_stream` devolve `AVERROR(EIO)` quando a conexão já fechou e o tamanho é desconhecido, como numa resposta em blocos; no 6.1.1 e no 8.0.1, devolve `AVERROR_EOF`. O AppImage usa o FFmpeg 6.1.1 do Ubuntu 24.04; esse caso foi conferido pela leitura do código, sem teste com o pacote.
+
+O passo novo do workflow de release passou na `v3.1.1-rc1` e na `v3.1.1` (seção "Preparação da v3.1.1"). Não verificado: o efeito da mudança no MPV, que também lê as playlists pelo gateway.
+
+## Prazo do teste de fumaça do Firefox empacotado — 06/12/2026
+
+Na primeira tentativa da `v3.1.0-rc2` e da `v3.1.0`, o job Windows parou em `TestBundledFirefoxDynamicPlayerFixture` com `context deadline exceeded` (seção "Ensaios `v3.1.0-rc1` e `v3.1.0-rc2` e publicação"). A sessão Selenium aplicava 12 s por conta própria, e os 18 s que o teste dava nunca chegavam a valer. Correção na PR #33.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test ./internal/providers/ -run TestSeleniumSessionKeepsTheCallerDeadline` antes da correção | Falhou: prazo da sessão em 12 s, contra 1 h dado por quem chamou. |
+| O mesmo teste depois da correção | Passou. |
+| `TestRenderedPlayerURLsStopsTheBrowserAtTheAppBudget`, com o prazo do app reduzido a 500 ms | Passou em 0,7 s. Com o prazo retirado de `renderedPlayerURLs` de propósito, falhou: o navegador ficou 10,2 s, até o prazo de quem chamou. |
+| `ANIMECAOS_BROWSER_TEST=1`, com o Firefox 157.0.1 e o GeckoDriver 0.37.1 de `D:\AnimeCaos\bin`: `go test ./internal/providers -run '^TestBundledFirefoxDynamicPlayerFixture$' -count=1 -v` (Windows) | Passou duas vezes, em 3,9 s e 3,5 s; o log mostra o tempo ao lado dos 12 s do app. |
+| `go vet ./...` e `go test ./...` (Windows) | Sem diagnósticos; todos os pacotes passaram. |
+| `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Todos os pacotes passaram. |
+
+No runner Windows, o teste de fumaça passou na `v3.1.1-rc1` (10,4 s) e na `v3.1.1` (6,4 s), sem repetição de job (seção "Preparação da v3.1.1").
+
+## WebView2 Evergreen no Windows (DES-16) — 06/12/2026
+
+Sobre a branch `build/webview2-evergreen`, feita a partir da `dev` `70ad9986` e rebaseada sobre a `cb889cd5`. `go vet`, `go test ./...` e `go test -race ./...` foram repetidos depois do rebase; no WSL, os pacotes sem mudança vieram do cache de testes. Os comandos Go do Windows rodaram com `GOCACHE`, `GOTMPDIR`, `TEMP` e `TMP` no D:, porque o C: estava sem espaço, e com um `frontend/dist` provisório (só `index.html`), já que o Node não está instalado no Windows.
+
+| Comando ou verificação | Resultado |
+|---|---|
+| `go test -run 'WebView\|OlderRuntime\|ProfileRemoval' ./internal/platform/` (Windows) | Passou. `TestWebViewOptionsIgnoreAFixedRuntimeNextToTheExecutable` falhou contra o `WebViewOptions` anterior, que devolvia `WebviewBrowserPath` para o `bin/webview2` criado ao lado do binário de teste. `TestKeepsWebViewProfileWhileAFileInItIsOpen` mostrou que o Windows recusa renomear o perfil com um arquivo aberto, e o perfil fica intacto. Os testes de descarte do perfil, comparação de versões e mensagens exercitam funções novas. |
+| `go test -run TestRemoveUpdateLeftovers ./internal/app/` | Passou. Contra o `maintenance.go` anterior, `TestRemoveUpdateLeftoversDeletesTheWebView2RuntimeOfOlderPackages` falhou com o runtime da versão antiga mantido. |
+| `go test ./cmd/package/` e `go test -run 'TestPrepareInstallDirectory\|TestWaitForInstall\|TestStopBundled' ./internal/update/` | Passaram. Os testes do `cmd/package` exercitam funções novas (`wailsBuildArgs`, `forbiddenInDistribution`); o helper numa instalação sem `bin/webview2` voltou em 0,07 s. |
+| `go vet ./...` e `go test ./...` (Windows, Go 1.27.4) | Sem diagnósticos; todos os pacotes passaram. |
+| `go vet ./...` e `go test -race ./...` (WSL Ubuntu, Go 1.26.8, `CGO_ENABLED=1`) | Sem diagnósticos; todos os pacotes passaram. |
+| `gofmt -l` sobre os arquivos Go alterados, sem CR | Nenhum arquivo fora do padrão. |
+| Parser do Windows PowerShell 5.1 em `download-webview2-bootstrapper.ps1` e `verify-windows-install.ps1`; `release.yml` lido pelo PyYAML no WSL | Sem erros. |
+| Checagens do script do bootstrapper aplicadas, sem download, ao `MicrosoftEdgeWebview2Setup.exe` que o Wails 2.16 embute | Assinatura `Valid` de `CN=Microsoft Corporation` e produto "Microsoft Edge Update" aceitos; um arquivo sem assinatura foi recusado. |
+| Consultas do smoke Windows nesta máquina, só leitura | As chaves documentadas pela Microsoft acharam o runtime 158.0.4370.61 em `HKLM\SOFTWARE\WOW6432Node\...`. A chave sem `WOW6432Node`, que o script antigo consultava, não tem o valor, por isso o "WebView2 Runtime já presente antes do teste: False" dos runners não dizia se eles têm o runtime. O filtro por `ParentProcessId` achou o processo WebView2 filho do AnimeCaos instalado nesta máquina, que ainda usa o runtime empacotado, e o filtro por `--webview-exe-name=AnimeCaos.exe` achou os cinco processos dele. |
+
+Não verificado: a compilação do `windows.iss` (não há Inno Setup nesta máquina), o download do bootstrapper no workflow, o smoke do instalador com o WebView2 do sistema, o bootstrapper do setup e o diálogo do Wails numa máquina sem o runtime, o caso sem internet, um perfil da 155 aberto por um Evergreen mais antigo numa instalação real (só os testes com arquivos) e o tamanho dos pacotes. O app não foi compilado nem aberto: o `AGENTS.md` não permite build sem pedido explícito. Tudo isso depende do ensaio com tag `-rc` e de uma VM Windows sem WebView2.
+
 ## Catálogo de mangás e o desafio anti-bot do MangaDex — 06/12/2026
 
 Relato: na v3.0.6 instalada, a tela de Mangás mostrava "Não foi possível carregar o catálogo de descoberta". Correção na PR #27.
@@ -938,6 +1302,7 @@ Os testes live são opt-in, porque dependem de sites, conta, mídia e ferramenta
 - `ANIMECAOS_LIVE=1 go test ./internal/app -run TestLivePlaybackUsesAvailableVariant -count=1 -v`: valida manifesto/stream e tentativa de episódio equivalente em outra fonte. Aceita `ANIMECAOS_LIVE_TITLE` para escolher um título; sem variável, usa Demon Slayer.
 - `ANIMECAOS_LIVE=1 go test ./internal/manga -run TestLiveMangaDex -count=1 -v`: consulta MangaDex.
 - `ANIMECAOS_PLAYER_TEST=1 go test ./internal/player -run TestMPVIntegration -count=1 -v`: exige MPV, FFmpeg e ambiente com saída audiovisual.
+- `ANIMECAOS_DOWNLOAD_TEST=1 go test ./internal/downloads -run TestHLSDownloadThroughGatewayFinishes -count=1 -v`: exige FFmpeg e FFprobe; gera um episódio HLS fMP4 e o baixa pela fila e pelo gateway. O workflow de release roda o teste com o FFmpeg empacotado.
 - `ANIMECAOS_MEDIA_TEST_FILE=<arquivo>` habilita o teste de mídia local quando suportado pelo teste.
 
 Encontrar/baixar um manifesto HLS não comprova reprodução contínua, áudio ou EOF. Reprodução e dependências precisam ser validadas no sistema que será distribuído.

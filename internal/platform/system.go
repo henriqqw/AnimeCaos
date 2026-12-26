@@ -9,6 +9,17 @@ import (
 	"strings"
 )
 
+// LaunchedByUpdaterEnv is set to "1" for the process that the update helper
+// opens to check a new version. main.go reads it to decide whether a startup
+// failure may wait on a message box.
+const LaunchedByUpdaterEnv = "ANIMECAOS_LAUNCHED_BY_UPDATER"
+
+// StartupErrorPath is where the desktop app records why it could not open.
+// The update helper reads it to explain a new version that closed at once.
+func StartupErrorPath() string {
+	return filepath.Join(DataDir(), "startup-error.log")
+}
+
 func DataDir() string {
 	if p := os.Getenv("ANIMECAOS_DATA_DIR"); p != "" {
 		return p

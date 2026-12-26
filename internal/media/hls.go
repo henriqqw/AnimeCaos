@@ -90,7 +90,7 @@ func Best(ctx context.Context, s domain.Stream) (domain.Stream, error) {
 		req.Header.Set(k, v)
 	}
 	if req.Header.Get("User-Agent") == "" {
-		req.Header.Set("User-Agent", "Mozilla/5.0 AnimeCaos/3.0")
+		req.Header.Set("User-Agent", netx.UserAgent)
 	}
 	client := *http.DefaultClient
 	configuredRedirectCheck := client.CheckRedirect

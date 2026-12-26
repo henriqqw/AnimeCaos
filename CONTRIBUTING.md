@@ -131,7 +131,7 @@ Se houver conflito, resolva localmente num worktree da `android-mobile`: `git me
 
 ## Releases do desktop
 
-1. Na `dev`, atualize `info.productVersion` em `wails.json` e os padrões que o acompanham: `internal/update.Version`, `frontend/package.json` e `package-lock.json` e `AppVersion` em `deploy/go/windows.iss`. O teste `TestVersionDefaultsMatchWailsJSON` falha se algum ficar para trás, e o workflow de release recusa tag que não corresponda ao `wails.json` (foi isso que derrubou a `v3.0.6-rc2`). Escreva as notas da versão em `docs/release-notes/vX.Y.Z.md`; o workflow as coloca no topo da release.
+1. Na `dev`, atualize `info.productVersion` em `wails.json` e os padrões que o acompanham: `internal/update.Version`, `frontend/package.json` e `package-lock.json` e `AppVersion` em `deploy/go/windows.iss`. O teste `TestVersionDefaultsMatchWailsJSON` falha se algum ficar para trás, e o workflow de release recusa tag que não corresponda ao `wails.json` (foi isso que derrubou a `v3.0.6-rc2`). Escreva as notas da versão em `docs/release-notes/vX.Y.Z.md`; o workflow as coloca no topo da release. Escreva também a entrada da versão em `frontend/src/whatsNew.ts`, que o app mostra uma vez depois da atualização: uma frase de título, três ou quatro destaques de uma frase e as correções que valem citar, para quem usa o app; `TestWhatsNewCoversTheCurrentVersion` falha sem ela.
 2. Abra a PR `dev → main` e faça merge commit depois do CI verde. Liste `Closes #N` na descrição para as issues resolvidas.
 3. Crie a tag no commit da `main` e envie:
 
@@ -145,7 +145,7 @@ Se houver conflito, resolva localmente num worktree da `android-mobile`: `git me
 5. Não mova nem reutilize uma tag já enviada. Se um job falhar por causa externa (rede, cota de API), repita na mesma execução só o que falhou, com `gh run rerun <id> --failed`: o commit continua o da tag, os jobs que passaram não rodam de novo e a publicação vem em seguida. Se a falha estiver no código, corrija na `dev` e crie a próxima tag (`-rc6`, `v3.0.7`).
 6. Se a mudança mexer no próprio workflow de release, envie antes uma tag `-rcN` no mesmo commit para ensaiar o pipeline. Ela usa as notas da versão base e não vira Latest.
 
-Agentes só criam tag ou release quando o pedido for explícito. O app Android ainda não tem pipeline de release; quando tiver, as tags serão `mobile-vX.Y.Z` na `android-mobile`, que não disparam o workflow do desktop (ele só reage a tags `v*`).
+Agentes só criam tag ou release quando o pedido for explícito. O app Android ainda não tem pipeline de release: o APK é gerado localmente na `android-mobile` e anexado à release do desktop de mesma versão ([distribuição](docs/DISTRIBUTION.md#ci-assinatura-e-publicação)). Quando houver pipeline próprio, as tags serão `mobile-vX.Y.Z` na `android-mobile`, que não disparam o workflow do desktop (ele só reage a tags `v*`).
 
 ## Issues
 

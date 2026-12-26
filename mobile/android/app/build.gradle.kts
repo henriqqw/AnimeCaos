@@ -26,8 +26,8 @@ android {
         applicationId = "com.animecaos.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "3.1.0"
+        versionCode = 4
+        versionName = "3.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -84,8 +84,10 @@ dependencies {
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.media3:media3-ui:1.11.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
@@ -95,7 +97,7 @@ val npmCommand = if (System.getProperty("os.name").startsWith("Windows")) "npm.c
 val bundleReact by tasks.registering(Exec::class) {
     workingDir = rootProject.projectDir.resolve("../frontend")
     commandLine(npmCommand, "run", "build")
-    inputs.files(fileTree(rootProject.file("../frontend/src")), rootProject.file("../frontend/index.html"), rootProject.file("../frontend/vite.config.ts"), rootProject.file("../frontend/tsconfig.json"), rootProject.file("../frontend/package-lock.json"))
+    inputs.files(fileTree(rootProject.file("../frontend/src")), fileTree(rootProject.file("../../frontend/public")), rootProject.file("../frontend/index.html"), rootProject.file("../frontend/vite.config.ts"), rootProject.file("../frontend/tsconfig.json"), rootProject.file("../frontend/package.json"), rootProject.file("../frontend/package-lock.json"))
     outputs.dir(layout.buildDirectory.dir("generated/webAssets"))
 }
 

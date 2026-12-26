@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/henriqqw/animecaos/internal/update"
@@ -54,6 +55,26 @@ func TestVersionDefaultsMatchWailsJSON(t *testing.T) {
 		if got != want {
 			t.Errorf("%s = %q, want %q from wails.json", source, got, want)
 		}
+	}
+}
+
+// The "O que há de novo" dialog opens after an update with the entry of the
+// installed version; a release without one would open nothing. Write the entry
+// when bumping the version (CONTRIBUTING.md, release step 1).
+func TestWhatsNewCoversTheCurrentVersion(t *testing.T) {
+	var wails struct {
+		Info struct {
+			ProductVersion string `json:"productVersion"`
+		} `json:"info"`
+	}
+	readJSONFile(t, "wails.json", &wails)
+	base := strings.SplitN(wails.Info.ProductVersion, "-", 2)[0]
+	content, err := os.ReadFile("frontend/src/whatsNew.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `version: "`+base+`"`) {
+		t.Fatalf("frontend/src/whatsNew.ts has no entry for %s", base)
 	}
 }
 

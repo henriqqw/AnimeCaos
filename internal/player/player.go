@@ -50,22 +50,57 @@ type Controller struct {
 	cancel  context.CancelFunc
 	state   State
 	emit    func(State)
+	message func(session string, args []string)
 }
 
 func New(emit func(State)) *Controller { return &Controller{emit: emit} }
 func (c *Controller) State() State     { c.mu.Lock(); defer c.mu.Unlock(); return c.state }
 func (c *Controller) Close()           { c.startMu.Lock(); defer c.startMu.Unlock(); c.Stop(); c.wg.Wait() }
-func (c *Controller) send(args ...any) error {
+
+// OnMessage sets the function that receives the messages of the keys bound
+// with BindKey, with the session of the MPV that sent them. Call it before
+// Start.
+func (c *Controller) OnMessage(f func(session string, args []string)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.message = f
+}
+
+func (c *Controller) send(args ...any) error { return c.sendTo("", args...) }
+
+// sendTo sends an MPV command when session is the one playing. An empty
+// session sends to whatever MPV is open.
+func (c *Controller) sendTo(session string, args ...any) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	c.mu.Lock()
-	conn := c.conn
+	conn, current := c.conn, c.state.Session
 	c.mu.Unlock()
 	if conn == nil {
 		return fmt.Errorf("player ainda não conectado")
 	}
+	if session != "" && session != current {
+		return fmt.Errorf("outro episódio está no player")
+	}
 	conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	return json.NewEncoder(conn).Encode(map[string]any{"command": args})
+}
+
+// BindKey makes key, in the MPV of session, send message to the function set
+// with OnMessage. The binding replaces what MPV does with the key and lasts
+// until that MPV closes.
+func (c *Controller) BindKey(session, key, message string) error {
+	return c.sendTo(session, "keybind", key, "script-message "+message)
+}
+
+// ShowText shows text over the video of session for d.
+func (c *Controller) ShowText(session, text string, d time.Duration) error {
+	return c.sendTo(session, "show-text", text, d.Milliseconds())
+}
+
+// SeekTo moves the playback of session to position, in seconds.
+func (c *Controller) SeekTo(session string, position float64) error {
+	return c.sendTo(session, "seek", position, "absolute")
 }
 func (c *Controller) Command(name string, value float64) error {
 	switch name {
@@ -253,6 +288,7 @@ func (c *Controller) read(conn net.Conn, session string, started time.Time) {
 			Name   string          `json:"name"`
 			Data   json.RawMessage `json:"data"`
 			Reason string          `json:"reason"`
+			Args   []string        `json:"args"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &ev) != nil {
 			continue
@@ -261,6 +297,15 @@ func (c *Controller) read(conn net.Conn, session string, started time.Time) {
 		if c.state.Session != session {
 			c.mu.Unlock()
 			return
+		}
+		if ev.Event == "client-message" {
+			// A key bound with BindKey; the state does not change.
+			message := c.message
+			c.mu.Unlock()
+			if message != nil {
+				message(session, ev.Args)
+			}
+			continue
 		}
 		if ev.Event == "property-change" {
 			switch ev.Name {

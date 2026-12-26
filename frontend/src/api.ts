@@ -12,7 +12,13 @@ import type {
   Chapter,
   MangaProgress,
   MangaDiscovery,
+  ReadingActivity,
   Update,
+  BackupSummary,
+  RestoreSummary,
+  UndoSummary,
+  LastRestore,
+  ListImport,
 } from "./types";
 export interface API {
   Image(source: string): Promise<string>;
@@ -27,6 +33,8 @@ export interface API {
     restartable?: boolean;
     /** runtime.GOOS of the backend; "linux" turns off effects WebKitGTK paints on the CPU. */
     platform?: string;
+    /** Set when the "O que há de novo" dialog should open once, after an update. */
+    whatsNew?: WhatsNewState;
   }>;
   Cancel(id: string): Promise<void>;
   Search(id: string, q: string, page: number, preferred?: Anime | null): Promise<SearchResult>;
@@ -53,6 +61,12 @@ export interface API {
   Enqueue(a: Anime, episodes: Episode[]): Promise<Download[]>;
   Downloads(): Promise<Download[]>;
   CancelDownload(id: string): Promise<void>;
+  /** Puts a failed, cancelled or interrupted download back in the queue; returns the item that will run. */
+  RetryDownload(id: string): Promise<Download>;
+  /** Removes a finished download from the list (the file stays) and returns the list left. */
+  RemoveDownload(id: string): Promise<Download[]>;
+  /** Removes every finished download from the list and returns the downloads still queued or running. */
+  ClearDownloads(): Promise<Download[]>;
   LocalFiles(): Promise<LocalFile[]>;
   DeleteFile(path: string): Promise<void>;
   PlayLocal(path: string): Promise<void>;
@@ -66,16 +80,33 @@ export interface API {
   Pages(id: string, chapterId: string): Promise<string[]>;
   MangaHistory(): Promise<MangaProgress[]>;
   SaveMangaProgress(p: MangaProgress): Promise<void>;
+  /** Discord presence: the open screen, by route name. Leaving "reader" ends the reading. */
+  SetSection(route: string): Promise<void>;
+  /** Discord presence: the manga page on screen; null ends the reading. */
+  SetReading(activity: ReadingActivity | null): Promise<void>;
+  /** Records the installed version as seen; Initial stops returning whatsNew. */
+  MarkWhatsNewSeen(): Promise<void>;
   DownloadManga(id: string, m: Manga, ch: Chapter[]): Promise<void>;
   Accounts(): Promise<Account[]>;
   Login(id: string, provider: string): Promise<void>;
   Logout(provider: string): Promise<void>;
   RefreshAccount(id: string, provider: string): Promise<Account>;
+  /** Adds to Minha Lista the anime the AniList or MyAnimeList account has as watching or planning; removes nothing. */
+  ImportList(id: string, provider: string): Promise<ListImport>;
   SaveSettings(v: Settings): Promise<void>;
   ClearCache(): Promise<void>;
+  /** Whether the last restore can still be undone. Export and restore are Desktop methods: they open the file dialog. */
+  LastRestore(): Promise<LastRestore>;
+  /** Puts back what the last restore changed, except what changed again after it. */
+  UndoRestore(): Promise<UndoSummary>;
   CheckUpdate(id: string): Promise<Update>;
   DownloadUpdate(id: string, info: Update): Promise<string>;
   StartupUpdateStatus(): Promise<StartupUpdateStatus>;
+}
+/** Version whose "O que há de novo" dialog opens, and the last version whose dialog was closed ("" when the install came from a version without it). */
+export interface WhatsNewState {
+  version: string;
+  since: string;
 }
 export interface StartupUpdateStatus {
   /** "pending": a newer version exists but was not installed, because the window was reopened from the tray or a restart would interrupt a download or the player. */
@@ -83,6 +114,8 @@ export interface StartupUpdateStatus {
   percent: number;
   version: string;
   done: boolean;
+  /** With state "pending": installing this version failed a short while ago, so it is not installed again by itself for a few hours. */
+  error?: string;
 }
 declare global {
   interface Window {
@@ -92,6 +125,10 @@ declare global {
         Desktop: {
           ChooseDirectory(): Promise<string>;
           ChoosePlayer(): Promise<string>;
+          /** Opens the save dialog and writes the backup there; null when the dialog is cancelled. */
+          ExportBackup(): Promise<BackupSummary | null>;
+          /** Opens the open dialog and merges the chosen backup; null when the dialog is cancelled. */
+          RestoreBackup(): Promise<RestoreSummary | null>;
           OpenLink(url: string): Promise<void>;
           StartupSplashToken(): Promise<number>;
           StartupSplashFinished(token: number): Promise<void>;

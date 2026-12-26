@@ -64,12 +64,17 @@ setTimeout(() => { const frame = document.createElement('iframe'); frame.src = '
 	}))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	// The release workflow runs this test to check that the bundled Firefox and
+	// GeckoDriver work. On a cold CI runner the first Firefox start has taken
+	// longer than the app's budget, so the test allows a minute and logs the time.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	started := time.Now()
 	urls, err := seleniumPlayerURLs(ctx, server.URL, driverPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("bundled Firefox returned the iframe in %s; the app allows %s", time.Since(started).Round(100*time.Millisecond), renderedPlayerTimeout)
 	if len(urls) != 1 || urls[0].URL != server.URL+"/embed/episode-1" {
 		t.Fatalf("bundled Firefox did not return dynamically created player iframe: %#v", urls)
 	}

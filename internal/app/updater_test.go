@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/henriqqw/animecaos/internal/media"
 	"github.com/henriqqw/animecaos/internal/player"
 	"github.com/henriqqw/animecaos/internal/update"
 )
@@ -20,11 +21,13 @@ import (
 // openPlayer reports an MPV session that is still open (paused or playing).
 type openPlayer struct{}
 
-func (openPlayer) Start(context.Context, string, string, string, float64, string) error { return nil }
-func (openPlayer) Stop()                                                                {}
-func (openPlayer) Close()                                                               {}
-func (openPlayer) State() player.State                                                  { return player.State{Playing: true, Session: "s"} }
-func (openPlayer) Command(string, float64) error                                        { return nil }
+func (openPlayer) Start(context.Context, media.Source, string, string, float64, string) error {
+	return nil
+}
+func (openPlayer) Stop()                         {}
+func (openPlayer) Close()                        {}
+func (openPlayer) State() player.State           { return player.State{Playing: true, Session: "s"} }
+func (openPlayer) Command(string, float64) error { return nil }
 
 // newerReleaseServer publishes v99.0.0 with packages for Windows and Linux and
 // records every path requested after the release check.

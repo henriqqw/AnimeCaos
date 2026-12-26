@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/henriqqw/animecaos/internal/domain"
+	"github.com/henriqqw/animecaos/internal/media"
 	"github.com/henriqqw/animecaos/internal/player"
 	"github.com/henriqqw/animecaos/internal/providers"
 )
@@ -32,7 +33,8 @@ type scriptedPlayer struct {
 	onState func(player.State)
 }
 
-func (p *scriptedPlayer) Start(_ context.Context, streamURL, _, _ string, _ float64, session string) error {
+func (p *scriptedPlayer) Start(_ context.Context, source media.Source, _, _ string, _ float64, session string) error {
+	streamURL := source.URL
 	p.mu.Lock()
 	p.starts = append(p.starts, streamURL)
 	attempt := len(p.starts)
@@ -104,7 +106,8 @@ type loadingPlayer struct {
 	send func(address string)
 }
 
-func (p *loadingPlayer) Start(_ context.Context, address, _, _ string, _ float64, session string) error {
+func (p *loadingPlayer) Start(_ context.Context, source media.Source, _, _ string, _ float64, session string) error {
+	address := source.URL
 	p.mu.Lock()
 	p.starts = append(p.starts, address)
 	p.state = player.State{Session: session, Playing: true}
@@ -831,7 +834,7 @@ type startedPlayer struct {
 	onState func(player.State)
 }
 
-func (p *startedPlayer) Start(_ context.Context, _, _, _ string, _ float64, session string) error {
+func (p *startedPlayer) Start(_ context.Context, _ media.Source, _, _ string, _ float64, session string) error {
 	state := player.State{Session: session, Playing: true, Position: 1, VideoCodec: "h264"}
 	p.mu.Lock()
 	p.state = state

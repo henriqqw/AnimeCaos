@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,10 +28,6 @@ func TestHLSDownloadThroughGatewayFinishes(t *testing.T) {
 		t.Skip("set ANIMECAOS_DOWNLOAD_TEST=1 to download a generated HLS episode with FFmpeg")
 	}
 	ffmpeg, err := platform.Binary("ffmpeg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ffprobe, err := platform.Binary("ffprobe")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +66,31 @@ func TestHLSDownloadThroughGatewayFinishes(t *testing.T) {
 		t.Fatalf("the rewritten fixture playlist has %d bytes; it must pass 2 KB to cover chunked delivery", len(playlist))
 	}
 
+	t.Run("gateway", func(t *testing.T) { downloadFixture(t, gateway, stream) })
+
+	// With the gateway blocked, FFmpeg reads the source itself, and nothing
+	// gives a length to a playlist the source sends in chunks.
+	files := http.FileServer(http.Dir(fixture))
+	chunked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, ".m3u8") {
+			files.ServeHTTP(w, r)
+			return
+		}
+		b, _ := os.ReadFile(filepath.Join(fixture, "episode.m3u8"))
+		w.(http.Flusher).Flush()
+		_, _ = w.Write(b)
+	}))
+	defer chunked.Close()
+	gateway.Close()
+	stream.URL = chunked.URL + "/episode.m3u8"
+	t.Run("blocked gateway", func(t *testing.T) { downloadFixture(t, gateway, stream) })
+}
+
+func downloadFixture(t *testing.T, gateway *media.Gateway, stream domain.Stream) {
+	ffprobe, err := platform.Binary("ffprobe")
+	if err != nil {
+		t.Fatal(err)
+	}
 	db, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

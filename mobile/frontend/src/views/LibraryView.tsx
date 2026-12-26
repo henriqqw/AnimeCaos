@@ -96,15 +96,15 @@ function Downloads({ ask }: { ask: (removal: Removal) => void }) {
     return <EmptyState mascot="phone" title="Nenhum download ainda" text="Baixe episódios e capítulos para assistir e ler sem internet." />;
   }
   const failed = app.downloads.filter((item) => item.status === "failed");
-  const size = app.downloads.reduce((total, item) => total + (item.status === "completed" ? item.bytesDownloaded : 0), 0);
   return (
     <>
       {app.downloads.length > 0 ? (
         <section aria-label="Episódios baixados">
           <div className="shelf-head">
-            <h2>Episódios{size > 0 ? <small> {formatBytes(size)}</small> : null}</h2>
+            <h2>Episódios</h2>
             <button type="button" className="text-button" onClick={() => ask({ title: "Remover todos os episódios?", text: "Os arquivos saem do aparelho. O histórico continua.", run: () => void app.removeDownloads(app.downloads.map((item) => item.key)) })}>Remover tudo</button>
           </div>
+          <DownloadSummary downloads={app.downloads} />
           {failed.length > 1 ? <button type="button" className="ghost-button wide" onClick={() => void app.retryDownloads(failed)}><Icon name="refresh" size={16} /> Repetir os {failed.length} que falharam</button> : null}
           <div className="list">
             {app.downloads.map((item) => {
@@ -155,6 +155,27 @@ function Downloads({ ask }: { ask: (removal: Removal) => void }) {
         </section>
       ) : null}
     </>
+  );
+}
+
+function DownloadSummary({ downloads }: { downloads: DownloadItem[] }) {
+  const count = (status: DownloadItem["status"]) => downloads.filter((item) => item.status === status).length;
+  const active = downloads.filter((item) => isDownloading(item.status));
+  const downloading = count("downloading");
+  const size = downloads.reduce((total, item) => total + (item.status === "failed" ? 0 : item.bytesDownloaded), 0);
+  const parts = ([
+    [downloading, "baixando"],
+    [active.length - downloading, "na fila"],
+    [count("completed"), "offline"],
+    [count("failed"), "com falha"],
+  ] as const).filter(([total]) => total > 0).map(([total, label]) => `${total} ${label}`);
+  if (size > 0) parts.push(formatBytes(size));
+  const progress = Math.round(active.reduce((total, item) => total + downloadProgress(item), 0) / Math.max(1, active.length));
+  return (
+    <div className="download-summary" role="region" aria-label="Resumo dos downloads">
+      <p>{parts.join(" · ")}</p>
+      {active.length > 0 ? <div className="progress" role="progressbar" aria-label="Progresso dos downloads ativos" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div> : null}
+    </div>
   );
 }
 

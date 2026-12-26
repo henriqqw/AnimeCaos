@@ -393,10 +393,22 @@ describe("biblioteca", () => {
     const failed = [download(episodeOne, { status: "failed" }), download(episodeTwo, { status: "failed", audio: "dublado" })];
     installApi({ "download.list": () => failed });
     await start();
-    click(screen, "Ver downloads");
+    click(screen, "Ver downloads: 2 em andamento");
     fireEvent.click(await screen.findByRole("button", { name: "Repetir os 2 que falharam" }));
     await waitFor(() => expect(called("download.enqueue").map(([, args]) => args.audio)).toEqual(["legendado", "dublado"]));
     expect(await screen.findByText("2 downloads voltaram para a fila.")).toBeTruthy();
+  });
+
+  it("resume os downloads por estado, com o progresso dos ativos", async () => {
+    installApi({ "download.list": () => [
+      download(episodeOne, { status: "downloading", progress: 40 }),
+      download(episodeTwo, { status: "queued", progress: 0 }),
+    ] });
+    await start();
+    click(screen, "Ver downloads");
+    const summary = within(await screen.findByRole("region", { name: "Resumo dos downloads" }));
+    expect(summary.getByText(/^1 baixando · 1 na fila/)).toBeTruthy();
+    expect(summary.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("20");
   });
 
   it("acompanha o download pelos eventos do Android", async () => {

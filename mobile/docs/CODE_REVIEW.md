@@ -22,4 +22,4 @@ Riscos abertos e defeitos corrigidos em `mobile/`. A revisão do desktop fica em
 | Interface lenta durante um download | Tudo passava por uma thread só. |
 | Erro mostrava `read tcp 10.0…` | `readableError` traduz falha de rede. |
 | Resposta atrasada trocava o resultado da tela | `useRequest` só aceita a do último pedido. |
-| Fila parava depois de uma falha ao pedir o próximo item | Nova tentativa em 5 s (ideia da PR #57). |
+| Fila parava depois de uma falha ao pedir o próximo item | Nova tentativa em 5 s (PR #57). |

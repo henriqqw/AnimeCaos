@@ -66,7 +66,9 @@ img { max-width: 100%; }
 .eyebrow { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .hint { margin: 12px 0; color: var(--muted); font-size: 12.5px; }
 .notice { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 12.5px; }
-.shelf-head + .wide { margin: 0 0 8px; }
+.download-summary { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.download-summary p { margin: 0 0 6px; }
+.download-summary + .wide { margin: 0 0 8px; }
 .page-end { display: flex; justify-content: flex-end; margin: 26px -8px -28px 0; }
 .page-end .mascot { width: 150px; }
 

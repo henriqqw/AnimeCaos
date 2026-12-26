@@ -148,5 +148,5 @@ Cada teste novo da tabela falhou antes da correção: os de Go, contra stubs com
 | DL-17 | Ordem dos cards (`App.test.tsx`) | Implementado (PR #35) |
 | DL-18 | Rolagem ao trocar de tela (`App.test.tsx`) | Implementado (PR #35) |
 | DL-19 | Interface simulada na janela mínima; tooltip da linha do episódio (`App.test.tsx`) | Implementado (PR #35) |
-| DL-20 | `TestDownloadUsesTheNextSourceWhenOneFails`, `TestDownloadSourcesKeepTheAudioOfTheBestStream` | Implementado, não publicado |
-| DL-21 | `TestGatewayCountsTheMediaOfASessionAndRetriesPassingFailures` | Implementado, não publicado |
+| DL-20 | `TestDownloadUsesTheNextSourceWhenOneFails`, `TestDownloadSourcesKeepTheAudioOfTheBestStream` | Implementado (PR #63) |
+| DL-21 | `TestGatewayCountsTheMediaOfASessionAndRetriesPassingFailures` | Implementado (PR #63) |

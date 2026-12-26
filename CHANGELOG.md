@@ -1,10 +1,12 @@
 # Changelog
 
-## Não publicado
+## Release v3.4.1
 
+- O APK corrige o login e os downloads com o app fora da tela (PR #64, na `android-mobile`).
 - O episódio abre em conexão lenta. O player trocava de fonte a cada 10 s sem imagem, mesmo com o vídeo chegando, e podia percorrer todas sem tocar nenhuma. Agora ele espera até 45 s enquanto a fonte envia vídeo, e continua trocando após 10 s quando ela para.
 - O download de um episódio usa a próxima fonte com o mesmo áudio quando a primeira falha. Antes, uma falha encerrava o download.
 - Uma falha passageira do servidor de vídeo é repetida até duas vezes antes de derrubar o player ou o download.
+- Notas da versão em `docs/release-notes/v3.4.1.md`.
 
 ## Release v3.4.0
 

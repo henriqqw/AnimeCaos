@@ -23,6 +23,20 @@ export type WhatsNewRelease = {
 
 export const releases: WhatsNewRelease[] = [
   {
+    version: "3.4.1",
+    date: "2026-12-26",
+    headline: "Episódios abrem também com internet lenta",
+    items: [
+      { icon: "play", title: "Player mais paciente", text: "O player espera a fonte que está enviando vídeo, em vez de trocar a cada 10 segundos." },
+      { icon: "downloads", title: "Download tenta outra fonte", text: "Quando uma fonte falha, o download recomeça na próxima com o mesmo áudio." },
+      { icon: "external", title: "Login no Android", text: "Entrar no Discord, no AniList e no MyAnimeList não perde mais a conexão no meio." },
+    ],
+    fixes: [
+      "Uma falha rápida do servidor de vídeo não derruba mais o episódio.",
+      "No Android, os downloads continuam com o app fora da tela.",
+    ],
+  },
+  {
     version: "3.4.0",
     date: "2026-12-26",
     headline: "O AnimeCaos chegou ao Android",

@@ -2,7 +2,7 @@
 
 Revisão base de 20/10/2026; atualização em 21/10/2026 após as releases `v3.0.1`, `v3.0.2` e `v3.0.3`, e em 05/12/2026 para o login de contas da issue #4. O escopo inclui os pacotes Windows/Linux com Firefox/GeckoDriver, MPV/FFmpeg/FFprobe e WebView2, CI, instaladores, update e licenças. A revisão original recompilou ZIP, instalador e AppImage; o smoke local passou, mas o instalador não foi executado no perfil de desenvolvimento por já haver uma entrada com o mesmo AppId. Os resultados das releases estão em [Distribuição](DISTRIBUTION.md) e [Testes](TESTING.md). A árvore Python antiga está preservada em `../Legacy/`.
 
-### [P1] Conexão local bloqueada impedia tocar e baixar — corrigido na `dev`, não publicado
+### [P1] Conexão local bloqueada impedia tocar e baixar — corrigido na v3.4.2
 
 - **Evidência:** em 26/12/2026, o usuário do relato abaixo enviou o erro do download: `dial tcp 127.0.0.1:54444: connectex: A connection attempt failed because the connected party did not properly respond`. O endereço é o do gateway do próprio app. O tempo esgotado, e não uma recusa, indica um programa descartando a conexão. Qual programa, não se sabe.
 - **Impacto:** o MPV e o FFmpeg liam o vídeo só pelo gateway, então nenhuma fonte tocava nem baixava.

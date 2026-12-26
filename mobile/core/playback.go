@@ -49,6 +49,8 @@ type playbackPlan struct {
 	StartPosition  float64         `json:"startPosition"`
 	Resume         bool            `json:"resume"`
 	Autoplay       bool            `json:"autoplay"`
+	Offline        bool            `json:"offline,omitempty"`
+	DownloadKey    string          `json:"downloadKey,omitempty"`
 	Sources        []playerSource  `json:"sources,omitempty"`
 }
 
@@ -63,6 +65,8 @@ type playerPrepareAck struct {
 	StartPosition  float64 `json:"startPosition"`
 	Resume         bool    `json:"resume"`
 	NextEpisode    bool    `json:"nextEpisode"`
+	Offline        bool    `json:"offline,omitempty"`
+	DownloadKey    string  `json:"downloadKey,omitempty"`
 }
 
 type playerArgs struct {
@@ -190,6 +194,8 @@ func (e *Engine) playerPrepare(ctx context.Context, raw json.RawMessage) (any, *
 		StartPosition:  plan.StartPosition,
 		Resume:         plan.Resume,
 		NextEpisode:    plan.NextEpisode != nil,
+		Offline:        plan.Offline,
+		DownloadKey:    plan.DownloadKey,
 	}, nil
 }
 
@@ -205,12 +211,6 @@ func (e *Engine) buildPlaybackPlan(ctx context.Context, raw json.RawMessage) (*p
 	if err := ctx.Err(); err != nil {
 		return nil, bridgeFailure("cancelled", "preparação do episódio cancelada")
 	}
-	e.mu.Lock()
-	catalog := e.catalog
-	e.mu.Unlock()
-	if catalog == nil {
-		return nil, bridgeFailure("engine_unavailable", "catálogo mobile não inicializado")
-	}
 	settings := e.playbackSettings()
 	chosenAudio := strings.ToLower(strings.TrimSpace(args.Audio))
 	if chosenAudio != "legendado" && chosenAudio != "dublado" {
@@ -220,15 +220,74 @@ func (e *Engine) buildPlaybackPlan(ctx context.Context, raw json.RawMessage) (*p
 	if args.Resume != nil {
 		resumeWanted = *args.Resume
 	}
-	resolveCtx, cancel := context.WithTimeout(ctx, playerResolveLimit)
-	defer cancel()
-
 	anime := *args.Anime
 	anime.Availability = nil
 	episode := *args.Episode
 	if episode.AnimeID == "" {
 		episode.AnimeID = anime.ID
 	}
+	// A completed download is preferred over any online source so a saved
+	// episode keeps playing when the device has no connection and player.plan
+	// can advance offline to the next downloaded episode.
+	if item, ok := e.completedDownloadForEpisode(episode); ok && (item.Audio == "" || item.Audio == chosenAudio) {
+		position, resumed := e.resumePositionFor(anime, episode, resumeWanted)
+		audio := item.Audio
+		if audio == "" {
+			audio = chosenAudio
+		}
+		nextDownloaded := e.findNextDownloadedEpisode(anime, episode, audio)
+		return &playbackPlan{
+			Session:       media.ID(),
+			Anime:         anime,
+			Episode:       episode,
+			NextEpisode:   nextDownloaded,
+			Audio:         audio,
+			Kind:          "offline",
+			StartPosition: position,
+			Resume:        resumed,
+			Autoplay:      settings.Autoplay,
+			Offline:       true,
+			DownloadKey:   item.Key,
+		}, nil
+	}
+	e.mu.Lock()
+	catalog := e.catalog
+	e.mu.Unlock()
+	if catalog == nil {
+		return nil, bridgeFailure("engine_unavailable", "catálogo mobile não inicializado")
+	}
+	sources, failure := e.resolvePlayerSources(ctx, catalog, anime, episode, chosenAudio)
+	if failure != nil {
+		return nil, failure
+	}
+
+	selected := sources[0]
+	startPosition, resumed := e.resumePositionFor(anime, episode, resumeWanted)
+
+	next := e.findNextEpisode(ctx, catalog, anime, episode)
+	plan := &playbackPlan{
+		Session:        media.ID(),
+		Anime:          anime,
+		Episode:        episode,
+		NextEpisode:    next,
+		Audio:          selected.Audio,
+		Kind:           selected.Kind,
+		Quality:        selected.Quality,
+		SelectedSource: selected.Source,
+		StartPosition:  startPosition,
+		Resume:         resumed,
+		Autoplay:       settings.Autoplay,
+		Sources:        sources,
+	}
+	return plan, nil
+}
+
+// resolvePlayerSources resolves, validates and orders the playable sources for
+// one episode. The native player and the offline downloader share it so a
+// download always uses the same candidate order as playback.
+func (e *Engine) resolvePlayerSources(ctx context.Context, catalog *providers.Catalog, anime domain.Anime, episode domain.Episode, chosenAudio string) ([]playerSource, *bridge.BridgeError) {
+	resolveCtx, cancel := context.WithTimeout(ctx, playerResolveLimit)
+	defer cancel()
 
 	var firstErr error
 	rawSources, err := resolvePrimaryStreams(resolveCtx, catalog, episode)
@@ -267,38 +326,27 @@ func (e *Engine) buildPlaybackPlan(ctx context.Context, raw json.RawMessage) (*p
 	if len(sources) > maxPlayerSources {
 		sources = sources[:maxPlayerSources]
 	}
+	return sources, nil
+}
 
-	selected := sources[0]
-	startPosition := 0.0
-	resumed := false
-	if resumeWanted {
-		if history, ok := e.historyFor(anime.Key()); ok && history.Episode.Key() == episode.Key() && history.Position > 3 {
-			meta := e.loadHistoryMeta(anime.Key())
-			finished := meta.EpisodeKey == episode.Key() && meta.Completed
-			nearEnd := meta.EpisodeKey == episode.Key() && meta.Duration > 0 && history.Position >= meta.Duration-10
-			if !finished && !nearEnd {
-				startPosition = history.Position
-				resumed = true
-			}
-		}
+// resumePositionFor returns the saved position for the current episode unless
+// it was completed or is already near the end. It is shared by online and
+// offline plans.
+func (e *Engine) resumePositionFor(anime domain.Anime, episode domain.Episode, resumeWanted bool) (float64, bool) {
+	if !resumeWanted {
+		return 0, false
 	}
-
-	next := e.findNextEpisode(ctx, catalog, anime, episode)
-	plan := &playbackPlan{
-		Session:        media.ID(),
-		Anime:          anime,
-		Episode:        episode,
-		NextEpisode:    next,
-		Audio:          selected.Audio,
-		Kind:           selected.Kind,
-		Quality:        selected.Quality,
-		SelectedSource: selected.Source,
-		StartPosition:  startPosition,
-		Resume:         resumed,
-		Autoplay:       settings.Autoplay,
-		Sources:        sources,
+	history, ok := e.historyFor(anime.Key())
+	if !ok || history.Episode.Key() != episode.Key() || history.Position <= 3 {
+		return 0, false
 	}
-	return plan, nil
+	meta := e.loadHistoryMeta(anime.Key())
+	finished := meta.EpisodeKey == episode.Key() && meta.Completed
+	nearEnd := meta.EpisodeKey == episode.Key() && meta.Duration > 0 && history.Position >= meta.Duration-10
+	if finished || nearEnd {
+		return 0, false
+	}
+	return history.Position, true
 }
 
 func resolvePrimaryStreams(ctx context.Context, catalog *providers.Catalog, ep domain.Episode) ([]domain.Stream, error) {

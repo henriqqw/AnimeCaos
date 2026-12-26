@@ -16,8 +16,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.media3.common.util.UnstableApi
 import org.json.JSONObject
 
+@androidx.annotation.OptIn(UnstableApi::class)
 class AnimeCaosApplication : Application() {
     private val engineExecutor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "animecaos-go-engine").apply { isDaemon = true }
@@ -34,6 +36,7 @@ class AnimeCaosApplication : Application() {
     private val credentialVault by lazy { AndroidCredentialVault(this) }
     private val eventListeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val running = AtomicBoolean(true)
+    private lateinit var downloads: DownloadCoordinator
 
     val engine: CompletableFuture<Engine> = CompletableFuture()
 
@@ -47,11 +50,14 @@ class AnimeCaosApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DownloadStore.get(this)
+        downloads = DownloadCoordinator(this)
         engineExecutor.execute {
             try {
                 val instance = Mobile.newEngine()
                 instance.start(File(filesDir, "mobile").absolutePath)
                 engine.complete(instance)
+                main.post { downloads.onEngineReady() }
                 eventExecutor.execute {
                     while (running.get()) {
                         val event = runCatching { instance.nextEvent(30_000) }.getOrDefault("")

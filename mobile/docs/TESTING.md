@@ -2,6 +2,26 @@
 
 > As capturas citadas como `artifacts/...` foram salvas em `mobile/artifacts/` na máquina onde a rodada foi feita. Essa pasta é ignorada pelo Git, então os arquivos não estão no repositório.
 
+## Downloads offline de episódios e temporadas — 25/12/2026
+
+Validação feita em Windows 11 Pro 10.0.26300 x64 com Go 1.26.12, Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0/NDK 29.0.14206865, na mesma máquina e toolchain portátil da rodada 3.1.0. O workspace não era um repositório Git nesta máquina.
+
+| Comando/observação | Resultado |
+|---|---|
+| `mobile/frontend`: `tsc --noEmit` | Exit 0, sem diagnósticos. |
+| `mobile/frontend`: `npm test -- --run` | Passou: 2 arquivos, 22 testes (17 de `App.test.tsx`, incluindo baixar episódio/temporada/todos, lista Downloads, "Assistir offline" usando o áudio baixado mesmo com Ajustes em dublado, evento de progresso/remoção e retry preservando o áudio, + 5 de `bridge`), 5,80 s. |
+| `mobile/core`: `gofmt -l .` | Sem saída. |
+| `mobile/core`: `go vet ./...` | Exit 0. |
+| `mobile/core`: `go test -count=1 ./...` | Exit 0 nos quatro pacotes: `mobile 0.791s`, `bridge 0.032s`, `credentials 0.051s`, `nativeactions 0.031s`. `downloads_test.go` cobre fila/claim/update/sync/remoção/persistência, preparo/plano offline, autoplay offline no mesmo áudio, mismatch de áudio, ordem `ep-1`/`ep-2`/`ep-10` em empates de horário, `download.plan` via servidor `httptest` e recusa de métodos host-only; `host_methods_test.go` cobre a fronteira `Call`/`CallHost` também para os métodos de download. |
+| `gomobile bind -target 'android/arm64,android/amd64' -androidapi 26 -javapkg com.animecaos.mobile.bindings -o '..\android\app\libs\animecaos.aar' .` | Exit 0; AAR com 20.764.301 bytes. |
+| `gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintRelease --no-daemon --console=plain` (com `ANIMECAOS_KEYSTORE_PROPERTIES=C:\Users\SnyX\.animecaos\android-release\keystore.properties`, via `subst X:` para o workspace) | `BUILD SUCCESSFUL in 1m 22s`. Testes unitários Gradle 5/5 (`LocalBridgePolicyTest` 2, `OAuthUrlPolicyTest` 1, `StartupReadinessTest` 2). Lint release: 0 erros e 17 avisos. APK release com 34.504.874 bytes e SHA-256 `DEFF20E5C47AF47C2B1E92717E0FB1F4021E219745C0BD148ABB9F531D8F7915`. |
+| `apksigner verify --verbose --print-certs` no release | `Verifies`; esquema v2 `true`; 1 signer `CN=AnimeCaos Mobile, OU=Android, O=AnimeCaos, L=Sao Paulo, ST=SP, C=BR`; SHA-256 do certificado `1d1bf7057427174492552c7feb672aad0a7fe3175cb6bcdf2b564c82b890d73a` (mesmo keystore do 3.0.2). |
+| `zipalign -c -P 16 -v 4` | `Verification successful`. |
+| `aapt2 dump badging` e `aapt2 dump xmltree ... AndroidManifest.xml` | `com.animecaos.mobile`, versionCode `3`, versionName `3.1.0`, minSdk 26, targetSdk 36, `arm64-v8a`/`x86_64`, label `Anime Caos Edition Mobile`; manifesto contém `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` e o serviço `AnimeCaosDownloadService`. |
+| Artefato final | `mobile/artifacts/AnimeCaosEditionMobile-3.1.0.apk` e cópia `AnimeCaosEditionMobile-3.1.0.apk` na raiz, 34.504.874 bytes, SHA-256 `DEFF20E5C47AF47C2B1E92717E0FB1F4021E219745C0BD148ABB9F531D8F7915`. Substitui o build 3.1.0 anterior sem downloads. |
+
+Não foram executados nesta rodada: instalação/execução do APK 3.1.0 em aparelho físico ou emulador (sem dispositivo ADB e sem hipervisor nesta máquina), download real de episódio/temporada/todos, reprodução offline em modo avião, autoplay offline, notificação em primeiro plano, morte do processo no meio do download, temporadas grandes sob o limite de `dataSync` do Android 15/16, `connectedAndroidTest` e `go test -race` (sem WSL/CGO nesta máquina). O download offline e a reprodução sem internet permanecem cobertos apenas por testes de unidade/fixtures e compilação/lint até teste em aparelho; o relato do usuário cobre somente o 3.0.2 online.
+
 ## Port Android 3.1.0: catálogo online AniList — 25/12/2026
 
 Validação feita em Windows 11 Pro 10.0.26300 x64 com Go 1.26.12, Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0/NDK 29.0.14206865. O workspace não era um repositório Git nesta máquina; não houve commit nem branch. A máquina é a mesma da rodada 3.0.2; as ferramentas portáteis ficam em `C:\Users\SnyX\AppData\Local\Temp\opencode\tools` e o SDK em `...\opencode\android-sdk`.

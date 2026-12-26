@@ -200,11 +200,11 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setTextColor(background)
             setBackgroundColor(Color.rgb(229, 72, 77))
-            contentDescription = "AnimeCaos"
+            contentDescription = "Anime Caos Edition Mobile"
             setPadding(dp(17), dp(4), dp(17), dp(4))
         }
         val title = TextView(this).apply {
-            text = "AnimeCaos"
+            text = "Anime Caos Edition Mobile"
             textSize = 22f
             setTextColor(Color.rgb(242, 242, 240))
             setTypeface(typeface, android.graphics.Typeface.BOLD)

@@ -108,6 +108,20 @@ function installApi(overrides: Handlers = {}) {
     "catalog.search": (args) => ({ items: [providerAnime], page: args.page, hasNext: args.page < 2, warnings: ["A disponibilidade dos episódios não foi validada no Android."] }),
     "catalog.details": () => ({ anime: providerAnime, episodes: [episodeOne, episodeTwo] }),
     "player.prepare": () => ({ session: "s-1", audio: "legendado", kind: "hls", quality: "1080p", selectedSource: "animefire", startPosition: 0, resume: false, nextEpisode: true }),
+    "download.list": () => [],
+    "download.enqueue": (args) => (args.episodes || []).map((episode: any) => ({
+      key: `${episode.provider}:${episode.id}`,
+      anime: args.anime,
+      episode,
+      audio: args.audio,
+      status: "queued",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    "download.remove": () => [],
     "manga.discover": () => ({ featured: [], popular: [mangaFixture], recentlyUpdated: [], publishing: [], categories: [{ id: "cat-1", name: "Ação" }], warning: "" }),
     "manga.chapters": () => [chapterOne, chapterTwo],
     "manga.pages": () => [{ index: 0, url: "https://appassets.androidplatform.net/manga/chap-1/0" }, { index: 1, url: "https://appassets.androidplatform.net/manga/chap-1/1" }],
@@ -367,6 +381,155 @@ describe("Anime Caos Edition Mobile shell", () => {
     expect(await screen.findByRole("img", { name: "Página 1" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Fechar leitor" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeNull());
+  });
+
+  it("enfileira download de um episódio, de uma temporada e de todos os episódios", async () => {
+    const seasonTwoEpisode = { id: "ep-4", animeId: "provider:1", provider: "animefire", title: "Episódio extra", number: 1, season: 2, audio: "legendado" };
+    const enqueued: any[] = [];
+    installApi({
+      "catalog.details": () => ({ anime: providerAnime, episodes: [episodeOne, episodeTwo, seasonTwoEpisode] }),
+      "download.enqueue": (args) => {
+        enqueued.push(args);
+        return args.episodes.map((episode: any) => ({
+          key: `${episode.provider}:${episode.id}`,
+          anime: args.anime,
+          episode,
+          audio: args.audio,
+          status: "queued",
+          progress: 0,
+          bytesDownloaded: 0,
+          totalBytes: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }));
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Baixar episódio 1 para assistir offline" }));
+    await waitFor(() => expect(enqueued).toHaveLength(1));
+    expect(enqueued[0]).toEqual({ anime: providerAnime, episodes: [episodeOne], audio: "legendado" });
+    expect(await screen.findByText(/1 episódio adicionado à fila de downloads offline/)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Cancelar download do episódio 1" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Temporada 2" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Baixar temporada 2 (1)" }));
+    await waitFor(() => expect(enqueued).toHaveLength(2));
+    expect(enqueued[1].episodes).toEqual([seasonTwoEpisode]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Baixar todos (3)" }));
+    await waitFor(() => expect(enqueued).toHaveLength(3));
+    expect(enqueued[2].episodes).toEqual([episodeOne, episodeTwo, seasonTwoEpisode]);
+  });
+
+  it("mostra downloads na biblioteca e assiste ao episódio baixado offline", async () => {
+    const completed = {
+      key: "animefire:ep-1",
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+      status: "completed",
+      progress: 100,
+      bytesDownloaded: 1000,
+      totalBytes: 1000,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    installApi({
+      "download.list": () => [completed],
+      "settings.get": () => ({ ...defaults, audio: "dublado" }),
+      "player.prepare": () => ({ session: "s-offline", audio: "legendado", kind: "offline", startPosition: 0, resume: false, nextEpisode: false, offline: true, downloadKey: "animefire:ep-1" }),
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText(/Ep\. 1 · Legendado · Disponível offline/)).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Assistir offline" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("player.prepare", expect.objectContaining({
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "legendado",
+    }), expect.anything()));
+    expect(await screen.findByText(/Abrindo episódio 1 · Offline · Legendado/)).toBeTruthy();
+  });
+
+  it("repete o download falho no áudio original do item", async () => {
+    const failed = {
+      key: "animefire:ep-1",
+      anime: providerAnime,
+      episode: episodeOne,
+      audio: "dublado",
+      status: "failed",
+      progress: 0,
+      bytesDownloaded: 0,
+      totalBytes: 0,
+      error: "fonte recusou a conexão",
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const enqueued: any[] = [];
+    installApi({
+      "download.list": () => [failed],
+      "download.enqueue": (args) => {
+        enqueued.push(args);
+        return [{ ...failed, audio: args.audio, status: "queued", error: undefined }];
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText("fonte recusou a conexão")).toBeTruthy();
+    expect(within(panel).getByText(/Ep\. 1 · Dublado · Download falhou/)).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(enqueued).toHaveLength(1));
+    expect(enqueued[0]).toEqual({ anime: providerAnime, episodes: [episodeOne], audio: "dublado" });
+    expect(await screen.findByText(/1 episódio adicionado à fila de downloads offline/)).toBeTruthy();
+  });
+
+  it("atualiza progresso por evento nativo e remove um download", async () => {
+    const downloading = {
+      key: "animefire:ep-2",
+      anime: providerAnime,
+      episode: episodeTwo,
+      audio: "legendado",
+      status: "downloading",
+      progress: 45,
+      bytesDownloaded: 450,
+      totalBytes: 1000,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    let current = [downloading];
+    installApi({
+      "download.list": () => current,
+      "download.remove": (args) => {
+        current = current.filter((item) => item.key !== args.key);
+        return current;
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Biblioteca" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Downloads offline" });
+    expect(await within(panel).findByText(/Ep\. 2 · Legendado · Baixando 45%/)).toBeTruthy();
+
+    current = [{ ...downloading, status: "completed", progress: 100, bytesDownloaded: 1000 }];
+    emitNativeEvent("download.changed", { key: "animefire:ep-2", status: "completed" });
+    expect(await within(panel).findByRole("button", { name: "Assistir offline" })).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Remover download de Fixture Anime episódio 2" }));
+    await waitFor(() => expect(callNative).toHaveBeenCalledWith("download.remove", { key: "animefire:ep-2" }));
+    expect(await within(panel).findByText("Nenhum download ainda")).toBeTruthy();
   });
 
   it("busca mangás e limpa o cache de catálogo", async () => {

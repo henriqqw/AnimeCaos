@@ -33,11 +33,15 @@ func TestWebBridgeRejectsHostOnlyMethods(t *testing.T) {
 	defer e.Close()
 	_ = nextEvent(t, e, time.Second)
 
-	for _, method := range []string{"history.save", "player.plan", "manga.page"} {
+	for _, method := range []string{"history.save", "player.plan", "manga.page", "download.claim", "download.update", "download.sync", "download.plan"} {
 		assertEngineError(t, e.Call(hostPayload(t, "web-denied", method, map[string]any{})), "method_not_allowed")
-		// The trusted host reaches the same methods and their regular argument validation.
+	}
+	// The trusted host reaches the same methods and their regular argument validation.
+	for _, method := range []string{"history.save", "player.plan", "manga.page", "download.update", "download.plan"} {
 		assertEngineError(t, e.CallHost(hostPayload(t, "host-invalid", method, map[string]any{})), "invalid_arguments")
 	}
+	assertEngineErrorAbsent(t, e.CallHost(hostPayload(t, "host-claim-empty", "download.claim", map[string]any{})))
+	assertEngineErrorAbsent(t, e.CallHost(hostPayload(t, "host-sync-empty", "download.sync", map[string]any{})))
 	assertEngineErrorAbsent(t, e.Call(hostPayload(t, "web-health", "system.health", map[string]any{})))
 	assertEngineErrorAbsent(t, e.CallHost(hostPayload(t, "host-health", "system.health", map[string]any{})))
 	assertEngineError(t, e.Call(hostPayload(t, "web-prepare-invalid", "player.prepare", map[string]any{})), "invalid_arguments")

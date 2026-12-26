@@ -34,7 +34,8 @@ export type IconName =
   | "trash"
   | "check"
   | "spark"
-  | "grid";
+  | "grid"
+  | "download";
 
 export function Icon({ name, size = 20, filled = false }: { name: IconName; size?: number; filled?: boolean }) {
   const stroke = filled ? 0 : 1.8;
@@ -66,6 +67,7 @@ export function Icon({ name, size = 20, filled = false }: { name: IconName; size
       {name === "check" && <path d="m5 12.5 4.5 4.5L19 7.5" />}
       {name === "spark" && <path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5L4.5 11 10 9z" />}
       {name === "grid" && (<><rect x="4" y="4" width="7" height="7" rx="1.6" /><rect x="13" y="4" width="7" height="7" rx="1.6" /><rect x="4" y="13" width="7" height="7" rx="1.6" /><rect x="13" y="13" width="7" height="7" rx="1.6" /></>)}
+      {name === "download" && (<><path d="M12 4v11" /><path d="m7.5 11 4.5 4.5 4.5-4.5" /><path d="M5 19.5h14" /></>)}
     </svg>
   );
 }

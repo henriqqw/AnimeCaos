@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -29,12 +30,19 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
 import org.json.JSONArray
@@ -64,6 +72,8 @@ class PlayerActivity : Activity(), Player.Listener {
         val audio: String,
         val autoplay: Boolean,
         val startPosition: Double,
+        val offline: Boolean,
+        val downloadKey: String?,
         val sources: List<PlaybackSource>,
     )
 
@@ -105,7 +115,7 @@ class PlayerActivity : Activity(), Player.Listener {
         val encoded = app.activePlayerPlan
         app.activePlayerPlan = null
         val plan = encoded?.let { raw -> runCatching { parsePlan(JSONObject(raw)) }.getOrNull() }
-        if (plan == null || plan.sources.isEmpty()) {
+        if (plan == null || !isPlayable(plan)) {
             finish()
             return
         }
@@ -336,6 +346,10 @@ class PlayerActivity : Activity(), Player.Listener {
 
     private fun playCurrentSource(positionMs: Long) {
         val plan = currentPlan ?: return
+        if (plan.offline) {
+            playOfflineSource(plan, positionMs)
+            return
+        }
         val source = plan.sources.getOrNull(sourceIndex) ?: run {
             showPlaybackFailure(null)
             return
@@ -353,6 +367,44 @@ class PlayerActivity : Activity(), Player.Listener {
         val itemBuilder = MediaItem.Builder().setUri(source.url)
         if (source.kind == "hls") itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
         val mediaSource = DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(itemBuilder.build())
+        player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun isPlayable(plan: PlaybackPlan): Boolean =
+        if (plan.offline) !plan.downloadKey.isNullOrBlank() else plan.sources.isNotEmpty()
+
+    // Plays a completed Media3 download from the local cache. The upstream
+    // source always fails so playback can never silently fall back to the
+    // network; a missing cache span surfaces as a normal playback error.
+    private fun playOfflineSource(plan: PlaybackPlan, positionMs: Long) {
+        val key = plan.downloadKey
+        if (key.isNullOrBlank()) {
+            showPlaybackFailure(null)
+            return
+        }
+        val store = DownloadStore.get(this)
+        val download = runCatching { store.downloadIndex.getDownload(key) }.getOrNull()
+        if (download == null || download.state != Download.STATE_COMPLETED) {
+            showError(
+                "Episódio não está disponível offline.",
+                "O arquivo baixado não foi encontrado no aparelho. Baixe o episódio novamente para assistir sem internet.",
+                ErrorMode.RETRY_CURRENT,
+            )
+            return
+        }
+        val cacheFactory = CacheDataSource.Factory()
+            .setCache(store.cache)
+            .setCacheWriteDataSinkFactory(null)
+            .setUpstreamDataSourceFactory { OfflineOnlyDataSource() }
+        val mediaSource = runCatching {
+            DownloadHelper.createMediaSource(download.request, cacheFactory)
+        }.getOrNull()
+        if (mediaSource == null) {
+            showPlaybackFailure(null)
+            return
+        }
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = true
@@ -415,7 +467,7 @@ class PlayerActivity : Activity(), Player.Listener {
                 return@callEngineAsync
             }
             val nextPlan = runCatching { parsePlan(result) }.getOrNull()
-            if (nextPlan == null || nextPlan.sources.isEmpty()) {
+            if (nextPlan == null || !isPlayable(nextPlan)) {
                 hideLoading()
                 showError(failureTitle, "Nenhuma fonte de vídeo disponível para este episódio.", mode)
                 return@callEngineAsync
@@ -454,6 +506,14 @@ class PlayerActivity : Activity(), Player.Listener {
     }
 
     private fun showPlaybackFailure(error: PlaybackException?) {
+        if (currentPlan?.offline == true) {
+            showError(
+                "Não foi possível reproduzir o episódio baixado.",
+                "O arquivo local está incompleto ou foi removido. Baixe o episódio novamente para assistir sem internet.",
+                ErrorMode.RETRY_CURRENT,
+            )
+            return
+        }
         var status: Int? = null
         var cursor: Throwable? = error
         while (cursor != null) {
@@ -574,6 +634,7 @@ class PlayerActivity : Activity(), Player.Listener {
             sources.add(PlaybackSource(url, kind, headers, item.optString("audio"), item.optString("source")))
         }
         val start = obj.optDouble("startPosition", 0.0).let { if (it.isNaN() || it.isInfinite()) 0.0 else it }
+        val downloadKey = obj.optString("downloadKey").takeIf { it.isNotBlank() }
         return PlaybackPlan(
             session = obj.optString("session"),
             animeJson = anime.toString(),
@@ -582,8 +643,22 @@ class PlayerActivity : Activity(), Player.Listener {
             audio = obj.optString("audio"),
             autoplay = obj.optBoolean("autoplay", false),
             startPosition = start,
+            offline = obj.optBoolean("offline", false) && downloadKey != null,
+            downloadKey = downloadKey,
             sources = sources,
         )
+    }
+
+    private class OfflineOnlyDataSource : DataSource {
+        override fun addTransferListener(transferListener: TransferListener) = Unit
+
+        override fun open(dataSpec: DataSpec): Long = throw IOException(OFFLINE_MESSAGE)
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = throw IOException(OFFLINE_MESSAGE)
+
+        override fun getUri(): Uri? = null
+
+        override fun close() = Unit
     }
 
     private fun formatNumber(value: Double): String =
@@ -603,5 +678,6 @@ class PlayerActivity : Activity(), Player.Listener {
     private companion object {
         const val PROGRESS_INTERVAL_MS = 10_000L
         const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AnimeCaos/3.3"
+        const val OFFLINE_MESSAGE = "Sem internet: o episódio baixado não está completo no aparelho."
     }
 }

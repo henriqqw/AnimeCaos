@@ -765,11 +765,20 @@ p {
 
 .library-segments {
   display: flex;
+  max-width: 100%;
   margin-bottom: 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.library-segments::-webkit-scrollbar {
+  display: none;
 }
 
 .library-segments button {
-  flex: 1;
+  flex: 1 0 auto;
+  padding-inline: 10px;
+  font-size: 12px;
 }
 
 /* Feedback */
@@ -1135,14 +1144,51 @@ p {
 .episode-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 4px 6px 4px 4px;
   border: 1px solid var(--border);
   border-radius: 13px;
   background: var(--surface);
   color: var(--text);
   text-align: left;
+}
+
+.episode-play {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 8px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.episode-download {
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+}
+
+.episode-download.done {
+  color: var(--text-muted);
+}
+
+.download-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.download-error {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--accent);
 }
 
 .episode-row.current {

@@ -7,6 +7,7 @@ import type {
   Anime,
   Detail,
   Discovery,
+  DownloadItem,
   Episode,
   Health,
   HistoryItem,
@@ -49,6 +50,7 @@ const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
 ];
 
 const EPISODE_CHUNK = 60;
+const DOWNLOAD_CHUNK = 100;
 
 export default function App() {
   const [health, setHealth] = useState<Health>();
@@ -69,7 +71,10 @@ export default function App() {
   const [historyError, setHistoryError] = useState("");
   const [mangaProgress, setMangaProgress] = useState<MangaProgress[]>([]);
   const [mangaResume, setMangaResume] = useState<{ item: MangaProgress; nonce: number } | null>(null);
-  const [libraryTab, setLibraryTab] = useState<"list" | "history" | "manga">("list");
+  const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  const [downloadsError, setDownloadsError] = useState("");
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<"list" | "history" | "downloads" | "manga">("list");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<SearchResult>();
   const [searchResultQuery, setSearchResultQuery] = useState("");
@@ -111,6 +116,17 @@ export default function App() {
     }
   }, []);
 
+  const refreshDownloads = useCallback(async () => {
+    try {
+      const items = await callNative<DownloadItem[]>("download.list", {});
+      if (!Array.isArray(items)) throw new Error("Resposta inválida dos downloads.");
+      setDownloads(items);
+      setDownloadsError("");
+    } catch (reason) {
+      setDownloadsError(reason instanceof Error ? reason.message : "Não foi possível carregar os downloads.");
+    }
+  }, []);
+
   // Theme and text scale are owned by the root element so overlays and portals
   // inherit them.
   useEffect(() => {
@@ -134,6 +150,7 @@ export default function App() {
     const unsubscribe = subscribeNativeEvents((event) => {
       if (!active) return;
       if (event.name === "history.changed") void refreshHistory();
+      if (event.name === "download.changed") void refreshDownloads();
     });
 
     callNative<Health>("system.health")
@@ -166,6 +183,7 @@ export default function App() {
         if (active) setLibraryError(reason instanceof Error ? reason.message : "Não foi possível carregar a Minha Lista.");
       });
     void refreshHistory();
+    void refreshDownloads();
     callNative<MangaProgress[]>("manga.progress.get", {})
       .then((items) => { if (active && Array.isArray(items)) setMangaProgress(items); })
       .catch(() => undefined);
@@ -188,7 +206,7 @@ export default function App() {
       playController.current?.abort();
       unsubscribe();
     };
-  }, [refreshHistory]);
+  }, [refreshDownloads, refreshHistory]);
 
   useEffect(() => () => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -321,7 +339,7 @@ export default function App() {
     }
   }
 
-  async function playEpisode(anime: Anime, episode: Episode) {
+  async function playEpisode(anime: Anime, episode: Episode, audioOverride?: string) {
     const key = `${episode.provider}:${episode.id}`;
     playController.current?.abort();
     const controller = new AbortController();
@@ -329,13 +347,19 @@ export default function App() {
     setPlayingKey(key);
     setPlayError("");
     try {
+      // A completed download is tied to the audio it was downloaded in, so
+      // "Assistir offline" must not depend on the current settings audio.
+      const audio = audioOverride === "legendado" || audioOverride === "dublado"
+        ? audioOverride
+        : settingsRef.current?.audio || "legendado";
       const ack = await callNative<PlayerAck>("player.prepare", {
         anime,
         episode,
-        audio: settingsRef.current?.audio || "legendado",
+        audio,
       }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       const extras = [
+        ack?.offline ? "Offline" : "",
         audioLabel(ack?.audio),
         ack?.quality && ack.quality !== "auto" ? ack.quality : "",
         ack?.selectedSource ? providerLabel(ack.selectedSource) : "",
@@ -354,6 +378,56 @@ export default function App() {
       notify(message);
     } finally {
       if (!controller.signal.aborted) setPlayingKey("");
+    }
+  }
+
+  async function enqueueDownloads(anime: Anime, episodes: Episode[], audioOverride?: string) {
+    if (episodes.length === 0) return;
+    setDownloadBusy(true);
+    setDownloadsError("");
+    try {
+      const chunks: Episode[][] = [];
+      for (let index = 0; index < episodes.length; index += DOWNLOAD_CHUNK) {
+        chunks.push(episodes.slice(index, index + DOWNLOAD_CHUNK));
+      }
+      const audio = audioOverride === "legendado" || audioOverride === "dublado"
+        ? audioOverride
+        : settingsRef.current?.audio || "legendado";
+      let latest: DownloadItem[] = downloads;
+      for (const chunk of chunks) {
+        const items = await callNative<DownloadItem[]>("download.enqueue", {
+          anime,
+          episodes: chunk,
+          audio,
+        });
+        if (!Array.isArray(items)) throw new Error("Resposta inválida ao enfileirar downloads.");
+        latest = items;
+      }
+      setDownloads(latest);
+      notify(`${episodes.length} ${episodes.length === 1 ? "episódio adicionado" : "episódios adicionados"} à fila de downloads offline.`);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Não foi possível adicionar o download.";
+      setDownloadsError(message);
+      notify(message);
+      void refreshDownloads();
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
+
+  async function removeDownload(key: string) {
+    setDownloadBusy(true);
+    setDownloadsError("");
+    try {
+      const items = await callNative<DownloadItem[]>("download.remove", { key });
+      if (!Array.isArray(items)) throw new Error("Resposta inválida ao remover o download.");
+      setDownloads(items);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Não foi possível remover o download.";
+      setDownloadsError(message);
+      notify(message);
+    } finally {
+      setDownloadBusy(false);
     }
   }
 
@@ -602,6 +676,7 @@ export default function App() {
           <div className="segment-control library-segments" role="tablist" aria-label="Seções da biblioteca">
             <button type="button" role="tab" aria-selected={libraryTab === "list"} className={libraryTab === "list" ? "active" : ""} onClick={() => setLibraryTab("list")}>Minha Lista</button>
             <button type="button" role="tab" aria-selected={libraryTab === "history"} className={libraryTab === "history" ? "active" : ""} onClick={() => setLibraryTab("history")}>Histórico</button>
+            <button type="button" role="tab" aria-selected={libraryTab === "downloads"} className={libraryTab === "downloads" ? "active" : ""} onClick={() => setLibraryTab("downloads")}>Downloads</button>
             <button type="button" role="tab" aria-selected={libraryTab === "manga"} className={libraryTab === "manga" ? "active" : ""} onClick={() => setLibraryTab("manga")}>Mangás</button>
           </div>
 
@@ -667,6 +742,72 @@ export default function App() {
                             {busy ? <><span className="spinner tiny" /> Abrindo…</> : <><Icon name="play" size={14} filled /> {item.completed ? "Assistir novamente" : "Continuar"}</>}
                           </button>
                           <button type="button" className="icon-button danger" aria-label={`Remover ${item.anime.title} do histórico`} onClick={() => void removeHistory(item.key)}>
+                            <Icon name="trash" size={18} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {libraryTab === "downloads" ? (
+            <div role="tabpanel" aria-label="Downloads offline">
+              {downloadsError ? <ErrorBanner message={downloadsError} onRetry={() => void refreshDownloads()} /> : null}
+              {downloads.length === 0 && !downloadsError ? (
+                <EmptyState
+                  icon="download"
+                  title="Nenhum download ainda"
+                  text="Abra um anime, escolha uma temporada ou todos os episódios e toque em baixar para assistir sem internet."
+                  action={<button type="button" className="primary-button" onClick={() => selectTab("home")}>Explorar animes</button>}
+                />
+              ) : null}
+              <div className="history-list">
+                {downloads.map((item) => {
+                  const key = item.key;
+                  const busy = playingKey === key;
+                  const completed = item.status === "completed";
+                  const active = item.status === "queued" || item.status === "starting" || item.status === "downloading";
+                  const failed = item.status === "failed";
+                  const number = formatEpisodeNumber(item.episode.number);
+                  const progress = Math.max(0, Math.min(100, Number.isFinite(item.progress) ? item.progress : 0));
+                  return (
+                    <article className="history-card" key={item.key}>
+                      <button type="button" className="history-cover" onClick={() => void openDetails(item.anime)} aria-label={`Ver detalhes de ${item.anime.title}`}>
+                        <Poster src={posterOf(item.anime)} title={item.anime.title} />
+                      </button>
+                      <div className="history-body">
+                        <button type="button" className="history-title" onClick={() => void openDetails(item.anime)}>{item.anime.title}</button>
+                        <p className="history-meta">
+                          {[
+                            `Ep. ${number}`,
+                            audioLabel(item.audio) || "Áudio original",
+                            completed ? "Disponível offline" : downloadStatusLabel(item.status, progress),
+                          ].filter(Boolean).join(" · ")}
+                        </p>
+                        {active && item.status === "downloading" && progress > 0 ? (
+                          <span className="progress-track" aria-hidden="true"><span style={{ width: `${progress}%` }} /></span>
+                        ) : null}
+                        {failed && item.error ? <p className="download-error" role="status">{item.error}</p> : null}
+                        <div className="history-actions">
+                          {completed ? (
+                            <button type="button" className="primary-button small" disabled={busy} onClick={() => void playEpisode(item.anime, item.episode, item.audio)}>
+                              {busy ? <><span className="spinner tiny" /> Abrindo…</> : <><Icon name="play" size={14} filled /> Assistir offline</>}
+                            </button>
+                          ) : failed ? (
+                            <button type="button" className="ghost-button small" disabled={downloadBusy} onClick={() => void enqueueDownloads(item.anime, [item.episode], item.audio)}>
+                              <Icon name="download" size={14} /> Tentar novamente
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="icon-button danger"
+                            disabled={downloadBusy}
+                            aria-label={`Remover download de ${item.anime.title} episódio ${number}`}
+                            onClick={() => void removeDownload(item.key)}
+                          >
                             <Icon name="trash" size={18} />
                           </button>
                         </div>
@@ -849,9 +990,14 @@ export default function App() {
           onToggleFavorite={(anime) => void toggleFavorite(anime)}
           libraryError={libraryError}
           history={history}
+          downloads={downloads}
+          downloadBusy={downloadBusy}
+          downloadError={downloadsError}
           playingKey={playingKey}
           playError={playError}
           onPlay={(anime, episode) => void playEpisode(anime, episode)}
+          onDownload={(anime, episodes) => void enqueueDownloads(anime, episodes)}
+          onRemoveDownload={(key) => void removeDownload(key)}
         />
       ) : null}
 
@@ -899,9 +1045,14 @@ type AnimeDetailOverlayProps = {
   onToggleFavorite: (anime: Anime) => void;
   libraryError: string;
   history: HistoryItem[];
+  downloads: DownloadItem[];
+  downloadBusy: boolean;
+  downloadError: string;
   playingKey: string;
   playError: string;
   onPlay: (anime: Anime, episode: Episode) => void;
+  onDownload: (anime: Anime, episodes: Episode[]) => void;
+  onRemoveDownload: (key: string) => void;
 };
 
 function AnimeDetailOverlay({
@@ -912,9 +1063,14 @@ function AnimeDetailOverlay({
   onToggleFavorite,
   libraryError,
   history,
+  downloads,
+  downloadBusy,
+  downloadError,
   playingKey,
   playError,
   onPlay,
+  onDownload,
+  onRemoveDownload,
 }: AnimeDetailOverlayProps) {
   const [seasonIndex, setSeasonIndex] = useState(0);
   const [episodeLimit, setEpisodeLimit] = useState(EPISODE_CHUNK);
@@ -925,6 +1081,7 @@ function AnimeDetailOverlay({
   const description = anime.description || state.anime.description || "";
   const episodes = state.detail?.episodes ?? [];
   const seasons = groupEpisodesBySeason(episodes);
+  const downloadsByKey = new Map(downloads.map((item) => [item.key, item]));
   const safeSeasonIndex = Math.min(seasonIndex, Math.max(0, seasons.length - 1));
   const selectedSeason = seasons[safeSeasonIndex];
   const visibleEpisodes = selectedSeason ? selectedSeason.episodes.slice(0, episodeLimit) : [];
@@ -995,6 +1152,7 @@ function AnimeDetailOverlay({
           {state.loading ? <LoadingLine label="Carregando temporadas e episódios…" /> : null}
           {state.error ? <ErrorBanner message={state.error} onRetry={onRetry} /> : null}
           {playError ? <ErrorBanner message={playError} /> : null}
+          {downloadError ? <ErrorBanner message={downloadError} /> : null}
 
           {animeProgress && state.detail ? (
             <button
@@ -1037,35 +1195,95 @@ function AnimeDetailOverlay({
                   <span>{episodes.length} disponíveis</span>
                 </div>
               )}
+              <div className="download-toolbar">
+                <button
+                  type="button"
+                  className="ghost-button small"
+                  disabled={downloadBusy || episodes.length === 0}
+                  onClick={() => onDownload(anime, episodes)}
+                >
+                  <Icon name="download" size={16} /> Baixar todos ({episodes.length})
+                </button>
+                {seasons.length > 1 && selectedSeason ? (
+                  <button
+                    type="button"
+                    className="ghost-button small"
+                    disabled={downloadBusy || selectedSeason.episodes.length === 0}
+                    onClick={() => onDownload(anime, selectedSeason.episodes)}
+                  >
+                    <Icon name="download" size={16} /> Baixar {selectedSeason.season ? `temporada ${selectedSeason.season}` : "extras"} ({selectedSeason.episodes.length})
+                  </button>
+                ) : null}
+              </div>
               <div className="episode-list">
                 {visibleEpisodes.map((episode) => {
                   const key = `${episode.provider}:${episode.id}`;
                   const busy = playingKey === key;
                   const current = animeProgress && animeProgress.episode.provider === episode.provider && animeProgress.episode.id === episode.id;
+                  const download = downloadsByKey.get(key);
+                  const downloadDone = download?.status === "completed";
+                  const downloadActive = download?.status === "queued" || download?.status === "starting" || download?.status === "downloading";
+                  const downloadFailed = download?.status === "failed";
+                  const downloadProgress = download ? Math.max(0, Math.min(100, Number.isFinite(download.progress) ? download.progress : 0)) : 0;
+                  const downloadMeta = downloadDone
+                    ? "Disponível offline"
+                    : downloadActive
+                      ? downloadStatusLabel(download.status, downloadProgress)
+                      : downloadFailed
+                        ? "Download falhou"
+                        : "";
+                  const downloadLabel = downloadDone
+                    ? `Remover download do episódio ${formatEpisodeNumber(episode.number)}`
+                    : downloadActive
+                      ? `Cancelar download do episódio ${formatEpisodeNumber(episode.number)}`
+                      : downloadFailed
+                        ? `Tentar baixar episódio ${formatEpisodeNumber(episode.number)} novamente`
+                        : `Baixar episódio ${formatEpisodeNumber(episode.number)} para assistir offline`;
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`episode-row ${current ? "current" : ""}`}
-                      disabled={Boolean(playingKey)}
-                      onClick={() => onPlay(anime, episode)}
-                      aria-label={`Reproduzir episódio ${formatEpisodeNumber(episode.number)}${episode.title ? `: ${episode.title}` : ""}`}
-                    >
-                      <span className="episode-number">{formatEpisodeNumber(episode.number)}</span>
-                      <span className="episode-info">
-                        <strong>{episode.title || `Episódio ${formatEpisodeNumber(episode.number)}`}</strong>
-                        <span>
-                          {[
-                            episode.audio ? audioLabel(episode.audio) : "",
-                            current ? (animeProgress?.completed ? "Concluído" : "Em andamento") : "",
-                          ].filter(Boolean).join(" · ")}
+                    <div key={key} className={`episode-row ${current ? "current" : ""}`.trim()}>
+                      <button
+                        type="button"
+                        className="episode-play"
+                        disabled={Boolean(playingKey)}
+                        onClick={() => onPlay(anime, episode)}
+                        aria-label={`Reproduzir episódio ${formatEpisodeNumber(episode.number)}${episode.title ? `: ${episode.title}` : ""}`}
+                      >
+                        <span className="episode-number">{formatEpisodeNumber(episode.number)}</span>
+                        <span className="episode-info">
+                          <strong>{episode.title || `Episódio ${formatEpisodeNumber(episode.number)}`}</strong>
+                          <span>
+                            {[
+                              episode.audio ? audioLabel(episode.audio) : "",
+                              downloadMeta,
+                              current ? (animeProgress?.completed ? "Concluído" : "Em andamento") : "",
+                            ].filter(Boolean).join(" · ")}
+                          </span>
+                          {downloadActive && download?.status === "downloading" && downloadProgress > 0 ? (
+                            <span className="progress-track" aria-hidden="true"><span style={{ width: `${downloadProgress}%` }} /></span>
+                          ) : null}
+                          {current && animeProgress && !animeProgress.completed && historyProgress(animeProgress) > 0 ? (
+                            <span className="progress-track" aria-hidden="true"><span style={{ width: `${historyProgress(animeProgress)}%` }} /></span>
+                          ) : null}
                         </span>
-                        {current && animeProgress && !animeProgress.completed && historyProgress(animeProgress) > 0 ? (
-                          <span className="progress-track" aria-hidden="true"><span style={{ width: `${historyProgress(animeProgress)}%` }} /></span>
-                        ) : null}
-                      </span>
-                      <span className="episode-action">{busy ? <span className="spinner tiny" aria-hidden="true" /> : <Icon name="play" size={18} filled />}</span>
-                    </button>
+                        <span className="episode-action">{busy ? <span className="spinner tiny" aria-hidden="true" /> : <Icon name="play" size={18} filled />}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`icon-button episode-download ${downloadDone ? "done" : ""} ${downloadFailed ? "failed" : ""}`.trim()}
+                        disabled={downloadBusy}
+                        onClick={() => {
+                          if (download && (downloadDone || downloadActive)) {
+                            onRemoveDownload(download.key);
+                          } else {
+                            onDownload(anime, [episode]);
+                          }
+                        }}
+                        aria-label={downloadLabel}
+                        title={downloadLabel}
+                      >
+                        <Icon name={downloadDone ? "trash" : downloadActive ? "close" : "download"} size={17} />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1080,6 +1298,14 @@ function AnimeDetailOverlay({
       </div>
     </div>
   );
+}
+
+function downloadStatusLabel(status: DownloadItem["status"], progress: number) {
+  if (status === "completed") return "Disponível offline";
+  if (status === "failed") return "Download falhou";
+  if (status === "downloading") return `Baixando ${Math.round(progress)}%`;
+  if (status === "starting") return "Preparando download…";
+  return "Na fila de downloads";
 }
 
 function historyProgress(item: HistoryItem) {

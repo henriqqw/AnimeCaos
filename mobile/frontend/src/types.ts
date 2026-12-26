@@ -66,6 +66,24 @@ export type PlayerAck = {
   startPosition: number;
   resume: boolean;
   nextEpisode: boolean;
+  offline?: boolean;
+  downloadKey?: string;
+};
+
+export type DownloadStatus = "queued" | "starting" | "downloading" | "completed" | "failed";
+
+export type DownloadItem = {
+  key: string;
+  anime: Anime;
+  episode: Episode;
+  audio: string;
+  status: DownloadStatus;
+  progress: number;
+  bytesDownloaded: number;
+  totalBytes: number;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type MobileSettings = {

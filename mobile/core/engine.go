@@ -88,6 +88,9 @@ func NewEngine() *Engine {
 		{"library.favorite", engine.libraryFavorite},
 		{"history.get", engine.historyGet},
 		{"history.remove", engine.historyRemove},
+		{"download.list", engine.downloadList},
+		{"download.enqueue", engine.downloadEnqueue},
+		{"download.remove", engine.downloadRemove},
 		{"player.prepare", engine.playerPrepare},
 		{"manga.discover", engine.mangaDiscover},
 		{"manga.search", engine.mangaSearch},
@@ -109,6 +112,10 @@ func NewEngine() *Engine {
 	_ = engine.hostDispatcher.Register("history.save", engine.historySave)
 	_ = engine.hostDispatcher.Register("player.plan", engine.playerPlan)
 	_ = engine.hostDispatcher.Register("manga.page", engine.mangaPageSource)
+	_ = engine.hostDispatcher.Register("download.claim", engine.downloadClaim)
+	_ = engine.hostDispatcher.Register("download.update", engine.downloadUpdate)
+	_ = engine.hostDispatcher.Register("download.sync", engine.downloadSync)
+	_ = engine.hostDispatcher.Register("download.plan", engine.downloadPlan)
 	engine.mangaPages = newMangaPageCache()
 	return engine
 }

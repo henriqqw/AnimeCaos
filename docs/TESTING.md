@@ -12,7 +12,9 @@ O bloqueio foi simulado com o gateway encerrado, e as fontes eram reais.
 |---|---|
 | Seis fontes de Horimiya e seis de Kusuriya no Hitorigoto, episódio 1, no MPV 0.41.0 sem janela | As 12 tocaram (uma HLS e cinco arquivos por anime) |
 | Download HLS de Kusuriya no Hitorigoto, episódio 1 | Concluído em 2 min 2 s |
-| `ANIMECAOS_DOWNLOAD_TEST=1 go test -run TestHLSDownloadThroughGatewayFinishes ./internal/downloads` | Passou com o gateway e sem ele, com a playlist em blocos |
+| `ANIMECAOS_DOWNLOAD_TEST=1 go test -run TestHLSDownloadThroughGatewayFinishes ./internal/downloads` | Passou com o gateway e sem ele, com a playlist em blocos e segmentos `.jpg`, no Windows (FFmpeg 9.0.2) e no Ubuntu do WSL com o FFmpeg 6.1.1 do AppImage v3.4.1 |
+| MPV 0.37.0 do mesmo AppImage, com as opções da leitura direta e um servidor que exige os cabeçalhos | Tocou 3 s e saiu com código 0 |
+| Workflow de release da tag `v3.4.2` (`52010314465`) | Falhou no pacote Linux: o FFmpeg 6.1.1 não tem `allowed_segment_extensions`. Nada foi publicado; a correção está na v3.4.3 |
 | `go vet ./internal/...` e `go test ./internal/...` (Windows) | Sem diagnósticos; todos os pacotes passaram |
 
 ## Fontes lentas ou com falha — 26/12/2026

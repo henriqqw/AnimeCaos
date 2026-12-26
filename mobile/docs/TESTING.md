@@ -2,6 +2,23 @@
 
 > As capturas citadas como `artifacts/...` foram salvas em `mobile/artifacts/` na máquina onde a rodada foi feita. Essa pasta é ignorada pelo Git, então os arquivos não estão no repositório.
 
+## Correções de player, catálogo, Voltar e nome AnimeCaos — 26/12/2026
+
+Validação feita em Windows 11 Pro 10.0.26300 x64 com Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0, na mesma máquina e toolchain portátil da rodada 3.1.0. O workspace não era um repositório Git nesta máquina. O Go e o AAR não mudaram nesta rodada.
+
+| Comando/observação | Resultado |
+|---|---|
+| `mobile/frontend`: `tsc --noEmit` | Exit 0, sem diagnósticos. |
+| `mobile/frontend`: `npm test -- --run` | Passou: 2 arquivos, 26 testes (21 de `App.test.tsx` + 5 de `bridge`), 7,41 s. Novos casos: catálogo não repete a página 2 que falhou (1 chamada após 80 ms, nova tentativa só pelo botão “Tentar novamente”), Voltar do Android (`history.back()`) fecha detalhes de anime, botão Voltar da interface mantém o histórico sincronizado, Voltar fecha primeiro o leitor e depois os detalhes do mangá; teste de shell confere a marca “AnimeCaos” sem “Edition Mobile”. |
+| `mobile/core`: Go / AAR | Não executados nesta rodada porque `mobile/core` e o AAR não mudaram; `gofmt -l .`, `go vet ./...`, `go test -count=1 ./...` e `gomobile bind` da rodada de downloads seguem registrados na seção abaixo. |
+| `gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintRelease --no-daemon --console=plain` (com `ANIMECAOS_KEYSTORE_PROPERTIES=C:\Users\SnyX\.animecaos\android-release\keystore.properties`, via `subst X:` para o workspace) | `BUILD SUCCESSFUL in 1m 48s`. Vite gerou `index-Bi01MuZN.js` (289.867 bytes) sem “Edition Mobile” e `index.html` com `<title>AnimeCaos</title>`. Testes unitários Gradle 5/5 (`LocalBridgePolicyTest` 2, `OAuthUrlPolicyTest` 1, `StartupReadinessTest` 2). Lint release: 0 erros e 17 avisos. APK release com 34.505.178 bytes e SHA-256 `61ACAAE21F80D3E6A196D9F6C614FE9152D2723BB7EBFEB4EC0148D6E9BD3D9E`. |
+| `apksigner verify --verbose --print-certs` no release | `Verifies`; esquema v2 `true`; 1 signer `CN=AnimeCaos Mobile, OU=Android, O=AnimeCaos, L=Sao Paulo, ST=SP, C=BR`; SHA-256 do certificado `1d1bf7057427174492552c7feb672aad0a7fe3175cb6bcdf2b564c82b890d73a` (mesmo keystore do 3.0.2). |
+| `zipalign -c -P 16 -v 4` | `Verification successful`. |
+| `aapt2 dump badging` | `com.animecaos.mobile`, versionCode `3`, versionName `3.1.0`, minSdk 26, targetSdk 36, código nativo `arm64-v8a`/`x86_64`, label `AnimeCaos` (labels localizados iguais). |
+| Artefato final | `mobile/artifacts/AnimeCaos-3.1.0.apk` e cópia `AnimeCaos-3.1.0.apk` na raiz, 34.505.178 bytes, SHA-256 `61ACAAE21F80D3E6A196D9F6C614FE9152D2723BB7EBFEB4EC0148D6E9BD3D9E`. Substitui o build com o nome temporário Anime Caos Edition Mobile, removido da raiz e de `mobile/artifacts/`. |
+
+Não foram executados nesta rodada: instalação/execução do APK 3.1.0 em aparelho físico ou emulador (sem dispositivo ADB e sem hipervisor nesta máquina), pausa do player ao apertar Home/bloquear a tela/trocar de app e retorno pausado, Voltar do Android fechando detalhes de anime/detalhes de mangá/leitor pelo histórico da WebView, catálogo real com falha de página sem retentativa em ciclo, download real de episódio/temporada/todos, reprodução offline em modo avião, autoplay offline, `connectedAndroidTest` e `go test -race`. Os três bugs relatados pelo usuário foram corrigidos no código e cobertos por testes de UI (jsdom) e compilação/lint; a confirmação em runtime depende de teste em aparelho. O relato do usuário cobre apenas o 3.0.2 online.
+
 ## Downloads offline de episódios e temporadas — 25/12/2026
 
 Validação feita em Windows 11 Pro 10.0.26300 x64 com Go 1.26.12, Node v24.24.0, Temurin JDK 21.0.13.1+2 e Android SDK API 36/Build Tools 36.1.0/NDK 29.0.14206865, na mesma máquina e toolchain portátil da rodada 3.1.0. O workspace não era um repositório Git nesta máquina.

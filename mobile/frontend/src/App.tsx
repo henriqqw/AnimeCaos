@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callNative, subscribeNativeEvents } from "./bridge";
 import CatalogView from "./CatalogView";
 import MangaView from "./MangaView";
+import { popOverlay, pushOverlay } from "./overlayHistory";
 import type {
   Account,
   Anime,
@@ -51,6 +52,7 @@ const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
 
 const EPISODE_CHUNK = 60;
 const DOWNLOAD_CHUNK = 100;
+const DETAILS_OVERLAY = "anime-details";
 
 export default function App() {
   const [health, setHealth] = useState<Health>();
@@ -156,7 +158,7 @@ export default function App() {
     callNative<Health>("system.health")
       .then((value) => { if (active) setHealth(value); })
       .catch((reason: unknown) => {
-        if (active) setHealthError(reason instanceof Error ? reason.message : "Falha ao iniciar o Anime Caos Edition Mobile.");
+        if (active) setHealthError(reason instanceof Error ? reason.message : "Falha ao iniciar o AnimeCaos.");
       });
     callNative<MobileSettings>("settings.get")
       .then((value) => {
@@ -211,6 +213,16 @@ export default function App() {
   useEffect(() => () => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
   }, []);
+
+  const detailsOpen = details !== undefined;
+
+  useEffect(() => {
+    if (!detailsOpen) return;
+    pushOverlay(DETAILS_OVERLAY);
+    const handlePopState = () => resetDetails();
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [detailsOpen]);
 
   function selectTab(next: Tab) {
     setTab(next);
@@ -274,7 +286,7 @@ export default function App() {
     }
   }
 
-  function closeDetails() {
+  function resetDetails() {
     detailsController.current?.abort();
     detailsRevision.current++;
     playController.current?.abort();
@@ -282,6 +294,10 @@ export default function App() {
     setPlayError("");
     setPlayingKey("");
     setLibraryError("");
+  }
+
+  function closeDetails() {
+    if (!popOverlay(DETAILS_OVERLAY)) resetDetails();
   }
 
   async function toggleFavorite(anime: Anime) {
@@ -499,16 +515,15 @@ export default function App() {
   const suggestions = Array.from(new Set([...(discovery?.trending ?? []), ...(discovery?.seasonal ?? [])].map((item) => item.title))).slice(0, 8);
   const historyByKey = new Map(history.map((item) => [item.key, item]));
   const hasBootError = Boolean(healthError);
-  const bootMessage = healthError || (!health ? "Iniciando Anime Caos Edition Mobile…" : "");
+  const bootMessage = healthError || (!health ? "Iniciando AnimeCaos…" : "");
 
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <div className="brand-mark" aria-label="Anime Caos Edition Mobile">
+        <div className="brand-mark" aria-label="AnimeCaos">
           <span className="brand-symbol" aria-hidden="true">A</span>
           <span className="brand-name">
-            <span>Anime <span className="brand-accent">Caos</span></span>
-            <span className="brand-edition">Edition Mobile</span>
+            <span>Anime<span className="brand-accent">Caos</span></span>
           </span>
         </div>
         <button type="button" className="icon-button" aria-label="Abrir busca" onClick={() => selectTab("search")}>
@@ -953,7 +968,7 @@ export default function App() {
 
               <section className="settings-card" aria-label="Sobre">
                 <h2>Sobre</h2>
-                <div className="about-row"><span>Versão</span><strong>Anime Caos Edition Mobile 3.1.0</strong></div>
+                <div className="about-row"><span>Versão</span><strong>AnimeCaos 3.1.0</strong></div>
                 <div className="about-row"><span>Núcleo</span><strong>{health?.ready ? `Conectado · ${health.goVersion}` : healthError ? "Indisponível" : "Iniciando…"}</strong></div>
                 <div className="about-row"><span>Contrato</span><strong>{health ? `v${health.contractVersion}` : "—"}</strong></div>
                 <button type="button" className="ghost-button wide" disabled={clearingCache} onClick={() => void clearCache()}>

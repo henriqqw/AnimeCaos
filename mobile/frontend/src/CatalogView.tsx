@@ -193,7 +193,10 @@ export default function CatalogView({ active, onSelect }: CatalogViewProps) {
   }, [loading, loadingMore, hasNext, page, load]);
 
   useEffect(() => {
-    if (!active || !hasNext || loading || loadingMore) return;
+    // Do not recreate the observer while an append error is showing: with the
+    // sentinel still visible, each recreation would immediately retry the
+    // failed page in a loop. The user retries explicitly through the banner.
+    if (!active || !hasNext || loading || loadingMore || error) return;
     const node = sentinelRef.current;
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
@@ -201,7 +204,7 @@ export default function CatalogView({ active, onSelect }: CatalogViewProps) {
     }, { rootMargin: "600px 0px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [active, hasNext, loading, loadingMore, loadMore]);
+  }, [active, hasNext, loading, loadingMore, error, loadMore]);
 
   function retry() {
     if (errorAppend && page > 0) void load(page + 1, filtersRef.current, true);

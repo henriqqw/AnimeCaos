@@ -158,7 +158,7 @@ function emitNativeEvent(name: string, data: unknown = {}) {
   events.forEach((listener) => listener({ version: 1, sequence: Date.now(), name, data }));
 }
 
-describe("Anime Caos Edition Mobile shell", () => {
+describe("AnimeCaos shell", () => {
   it("carrega o catálogo na tela inicial com navegação inferior", async () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Fixture Anime" })).toBeTruthy();
@@ -168,7 +168,9 @@ describe("Anime Caos Edition Mobile shell", () => {
     for (const label of ["Início", "Catálogo", "Busca", "Mangás", "Biblioteca", "Ajustes"]) {
       expect(within(nav).getByRole("button", { name: label })).toBeTruthy();
     }
-    expect(document.querySelector(".brand-mark")).not.toBeNull();
+    const brand = screen.getByLabelText("AnimeCaos");
+    expect(brand.textContent).toBe("AAnimeCaos");
+    expect(brand.textContent).not.toContain("Edition Mobile");
   });
 
   it("navega o catálogo completo, filtra, carrega mais páginas e abre detalhes", async () => {
@@ -242,6 +244,85 @@ describe("Anime Caos Edition Mobile shell", () => {
     fireEvent.click(within(region).getByRole("button", { name: "Tentar novamente" }));
     expect(await within(region).findByRole("button", { name: "Ver detalhes de Fixture Anime" })).toBeTruthy();
     expect(attempts).toBe(2);
+  });
+
+  it("não repete sozinho a página que falhou no catálogo e só tenta de novo pelo usuário", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    let failPageTwo = true;
+    installApi({
+      "catalog.browse": (args) => {
+        calls.push(args);
+        if (args.page === 1) {
+          return { items: [anilistAnime], page: 1, perPage: 30, total: 60, hasNext: true, lastPage: 2, sort: args.sort || "az" };
+        }
+        if (failPageTwo) throw new Error("Página 2 indisponível");
+        return { items: [catalogAnimeTwo], page: 2, perPage: 30, total: 60, hasNext: false, lastPage: 2, sort: args.sort || "az" };
+      },
+    });
+    const timers = new Set<number>();
+    class VisibleIntersectionObserver {
+      private elements = new Set<Element>();
+      private callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
+      observe(element: Element) {
+        this.elements.add(element);
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          if (!this.elements.has(element)) return;
+          this.callback(
+            [{ isIntersecting: true, target: element } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        }, 0);
+        timers.add(timer);
+      }
+      unobserve(element: Element) { this.elements.delete(element); }
+      disconnect() { this.elements.clear(); }
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "Fixture Anime" });
+      fireEvent.click(screen.getByRole("button", { name: "Catálogo" }));
+      const region = await screen.findByRole("region", { name: "Catálogo de animes" });
+      expect(await within(region).findByText("Página 2 indisponível")).toBeTruthy();
+      const pageTwoCalls = () => calls.filter((args) => args.page === 2).length;
+      expect(pageTwoCalls()).toBe(1);
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+      expect(pageTwoCalls()).toBe(1);
+
+      failPageTwo = false;
+      fireEvent.click(within(region).getByRole("button", { name: "Tentar novamente" }));
+      expect(await within(region).findByRole("button", { name: "Ver detalhes de Segundo Catálogo" })).toBeTruthy();
+      expect(pageTwoCalls()).toBe(2);
+    } finally {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fecha os detalhes do anime pelo Voltar do Android usando o histórico da WebView", async () => {
+    window.history.replaceState(null, "");
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    expect(await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeNull());
+  });
+
+  it("mantém o histórico sincronizado ao fechar os detalhes pelo botão Voltar", async () => {
+    window.history.replaceState(null, "");
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Ver episódios" }));
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes de Fixture Anime" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Fixture Anime" })).toBeNull());
+    expect(window.history.state).toBeNull();
   });
 
   it("busca animes, abre detalhes e prepara o episódio para o player nativo", async () => {
@@ -381,6 +462,26 @@ describe("Anime Caos Edition Mobile shell", () => {
     expect(await screen.findByRole("img", { name: "Página 1" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Fechar leitor" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeNull());
+  });
+
+  it("Voltar fecha primeiro o leitor e depois os detalhes do mangá pelo histórico", async () => {
+    window.history.replaceState(null, "");
+    render(<App />);
+    await screen.findByRole("heading", { name: "Fixture Anime" });
+    fireEvent.click(screen.getByRole("button", { name: "Mangás" }));
+    expect(await screen.findByRole("heading", { name: "Populares" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver capítulos de Manga Fixture" }));
+    const mangaDialog = await screen.findByRole("dialog", { name: "Detalhes de Manga Fixture" });
+    fireEvent.click(await within(mangaDialog).findByRole("button", { name: /O começo/ }));
+    expect(await screen.findByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Leitor de Manga Fixture" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Detalhes de Manga Fixture" })).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Detalhes de Manga Fixture" })).toBeNull());
+    expect(window.history.state).toBeNull();
   });
 
   it("enfileira download de um episódio, de uma temporada e de todos os episódios", async () => {

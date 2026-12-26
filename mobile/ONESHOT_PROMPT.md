@@ -1,4 +1,4 @@
-# OneShotPrompt — Anime Caos Edition Mobile (AnimeCaos para Android)
+# OneShotPrompt — AnimeCaos para Android
 
 Este arquivo conserva o escopo aprovado para o desenvolvimento Android. Deve ser lido junto com `mobile/AGENTS.md`, `mobile/docs/README.md` e o estado da execução. A definição de conclusão não pode ser reduzida a uma página de demonstração ou a um build bem-sucedido.
 

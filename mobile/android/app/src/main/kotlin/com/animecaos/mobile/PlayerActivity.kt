@@ -96,6 +96,7 @@ class PlayerActivity : Activity(), Player.Listener {
     private var lastSavedSession: String? = null
     private var lastSavedPositionSec = -1.0
     private var lastSavedCompleted = false
+    private var foreground = true
 
     private val progressSaver = object : Runnable {
         override fun run() {
@@ -134,12 +135,15 @@ class PlayerActivity : Activity(), Player.Listener {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         handler.removeCallbacks(progressSaver)
         handler.postDelayed(progressSaver, PROGRESS_INTERVAL_MS)
     }
 
     override fun onPause() {
+        foreground = false
         handler.removeCallbacks(progressSaver)
+        pausePlayback()
         if (!episodeEnded && currentPlan != null && ::player.isInitialized) {
             runCatching { saveProgress(completed = false) }
         }
@@ -147,10 +151,23 @@ class PlayerActivity : Activity(), Player.Listener {
     }
 
     override fun onStop() {
+        foreground = false
+        pausePlayback()
         if (!episodeEnded && currentPlan != null && ::player.isInitialized) {
             runCatching { saveProgress(completed = false) }
         }
         super.onStop()
+    }
+
+    // The player has no foreground media service or notification, so audio and
+    // video must stop as soon as the activity leaves the foreground (Home,
+    // screen lock, task switch). Returning keeps the player paused until the
+    // user resumes it manually.
+    private fun pausePlayback() {
+        if (!::player.isInitialized) return
+        runCatching {
+            if (player.playWhenReady || player.isPlaying) player.pause()
+        }
     }
 
     override fun onDestroy() {
@@ -369,7 +386,7 @@ class PlayerActivity : Activity(), Player.Listener {
         val mediaSource = DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(itemBuilder.build())
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = foreground
     }
 
     private fun isPlayable(plan: PlaybackPlan): Boolean =
@@ -407,7 +424,7 @@ class PlayerActivity : Activity(), Player.Listener {
         }
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = foreground
     }
 
     private fun handleEnded() {

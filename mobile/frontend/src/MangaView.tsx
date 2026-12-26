@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { callNative } from "./bridge";
 import MangaReader from "./MangaReader";
+import { currentOverlay, popOverlay, pushOverlay } from "./overlayHistory";
 import type { Chapter, Manga, MangaCategory, MangaDiscovery, MangaProgress } from "./types";
 import { chapterLabel, EmptyState, ErrorBanner, Icon, languageLabel, LoadingLine, mangaCoverUrl, Poster, Shelf } from "./ui";
 
@@ -27,6 +28,8 @@ type ReaderState = {
 };
 
 const CHAPTER_CHUNK = 80;
+const MANGA_DETAIL_OVERLAY = "manga-details";
+const MANGA_READER_OVERLAY = "manga-reader";
 
 function statusLabel(status: string) {
   const value = status.toLowerCase();
@@ -55,6 +58,43 @@ export default function MangaView({ active, progress, onProgress, onNotify, resu
   const [selected, setSelected] = useState<SelectedManga>();
   const [reader, setReader] = useState<ReaderState>();
   const [chapterLimit, setChapterLimit] = useState(CHAPTER_CHUNK);
+  const selectedOpen = selected !== undefined;
+  const readerOpen = reader !== undefined;
+  const overlayOpenRef = useRef({ selected: false, reader: false });
+  overlayOpenRef.current = { selected: selectedOpen, reader: readerOpen };
+
+  useEffect(() => {
+    if (selectedOpen) pushOverlay(MANGA_DETAIL_OVERLAY);
+  }, [selectedOpen]);
+
+  useEffect(() => {
+    if (readerOpen) pushOverlay(MANGA_READER_OVERLAY);
+  }, [readerOpen]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const open = overlayOpenRef.current;
+      if (open.reader) {
+        // Back from the reader returns to the manga details; a reader opened
+        // without that history entry closes both overlays instead of leaving
+        // an invisible screen behind.
+        setReader(undefined);
+        if (currentOverlay() !== MANGA_DETAIL_OVERLAY) setSelected(undefined);
+      } else if (open.selected) {
+        setSelected(undefined);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  function closeReader() {
+    if (!popOverlay(MANGA_READER_OVERLAY)) setReader(undefined);
+  }
+
+  function closeSelected() {
+    if (!popOverlay(MANGA_DETAIL_OVERLAY)) setSelected(undefined);
+  }
 
   useEffect(() => {
     if (!active || discovery) return;
@@ -289,7 +329,7 @@ export default function MangaView({ active, progress, onProgress, onNotify, resu
       {selected ? (
         <div className="screen-overlay" role="dialog" aria-modal="true" aria-label={`Detalhes de ${selected.manga.title}`}>
           <header className="overlay-bar">
-            <button className="icon-button" type="button" onClick={() => setSelected(undefined)} aria-label="Voltar">
+            <button className="icon-button" type="button" onClick={closeSelected} aria-label="Voltar">
               <Icon name="back" />
             </button>
             <span>Mangá</span>
@@ -364,7 +404,7 @@ export default function MangaView({ active, progress, onProgress, onNotify, resu
           chapter={reader.chapter}
           chapters={reader.chapters}
           initialPage={reader.initialPage}
-          onClose={() => setReader(undefined)}
+          onClose={closeReader}
           onChangeChapter={(chapter) => openChapter(reader.manga, chapter, reader.chapters, 0)}
           onSaveProgress={saveProgress}
         />

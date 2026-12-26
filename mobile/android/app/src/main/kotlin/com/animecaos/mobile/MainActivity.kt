@@ -167,6 +167,11 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as AnimeCaosApplication).onAppForeground()
+    }
+
     override fun onDestroy() {
         eventSubscription?.close()
         eventSubscription = null

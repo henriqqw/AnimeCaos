@@ -31,10 +31,33 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
     private val pendingCancels = HashSet<String>()
     private var ready = false
     private var prepareError = ""
+    private var polling = false
+    private var blockedRetryScheduled = false
+
+    private val progressPoller = object : Runnable {
+        override fun run() {
+            polling = false
+            var active = false
+            for (download in store.downloadManager.currentDownloads) {
+                if (isPollable(download.state)) active = true
+                if (download.state == Download.STATE_DOWNLOADING) report(download, null)
+            }
+            if (active) {
+                polling = true
+                main.postDelayed(this, PROGRESS_POLL_MS)
+            }
+        }
+    }
+
+    private val blockedRetry = Runnable {
+        blockedRetryScheduled = false
+        pump()
+    }
 
     private val managerListener = object : DownloadManager.Listener {
         override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
             report(download, finalException)
+            updateProgressPolling()
             if (download.state == Download.STATE_COMPLETED || download.state == Download.STATE_FAILED) {
                 pump()
             }
@@ -42,6 +65,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
 
         override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
             lastReported.remove(download.request.id)
+            updateProgressPolling()
         }
 
         override fun onIdle(downloadManager: DownloadManager) {
@@ -62,6 +86,20 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             return
         }
         syncFromNative()
+    }
+
+    // The activity calls this from onStart so a download left queued by an
+    // Android 12+ foreground-service launch restriction can start as soon as
+    // the app is visible again.
+    fun onAppForeground() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { onAppForeground() }
+            return
+        }
+        main.removeCallbacks(blockedRetry)
+        blockedRetryScheduled = false
+        updateProgressPolling()
+        pump()
     }
 
     private fun onEngineEvent(encoded: String) {
@@ -111,6 +149,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         app.callEngineAsync("download.sync", args) {
             ready = true
             pumping.set(false)
+            updateProgressPolling()
             pump()
         }
     }
@@ -225,23 +264,42 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
                     abortPreparation(key)
                     return
                 }
-                try {
-                    val request = helper.getDownloadRequest(key, data)
-                    DownloadService.sendAddDownload(
-                        app,
-                        AnimeCaosDownloadService::class.java,
-                        request,
-                        true,
-                    )
-                    prepareError = ""
-                    pumping.set(false)
+                val request = try {
+                    helper.getDownloadRequest(key, data)
                 } catch (error: Throwable) {
                     prepareError = error.message.orEmpty().ifBlank { "não foi possível criar o download" }
                     runCatching { helper.release() }
                     trySource(key, sources, index + 1)
                     return
                 }
+                try {
+                    DownloadService.sendAddDownload(
+                        app,
+                        AnimeCaosDownloadService::class.java,
+                        request,
+                        true,
+                    )
+                } catch (_: IllegalStateException) {
+                    // Android 12+ may reject a foreground-service launch from
+                    // the background. Leave the episode queued in Go so the
+                    // next foreground visit (or retry) prepares it again.
+                    runCatching { helper.release() }
+                    deferBlockedStart(key)
+                    return
+                } catch (error: Throwable) {
+                    prepareError = error.message.orEmpty().ifBlank { "não foi possível iniciar o download" }
+                    runCatching { helper.release() }
+                    trySource(key, sources, index + 1)
+                    return
+                }
                 runCatching { helper.release() }
+                prepareError = ""
+                pumping.set(false)
+                updateProgressPolling()
+                // Keep the Media3 queue one request ahead of the active
+                // download so the foreground service does not go idle between
+                // episodes of a season.
+                pump()
             }
 
             override fun onPrepareError(helper: DownloadHelper, error: IOException) {
@@ -270,6 +328,47 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
         app.callEngineAsync("download.update", args) { pump() }
     }
 
+    private fun deferBlockedStart(key: String) {
+        lastReported.remove(key)
+        pumping.set(false)
+        val args = JSONObject()
+            .put("key", key)
+            .put("status", "queued")
+            .put("progress", 0.0)
+            .put("bytesDownloaded", 0L)
+            .put("totalBytes", 0L)
+            .put("error", "")
+        app.callEngineAsync("download.update", args) { scheduleBlockedRetry() }
+    }
+
+    private fun scheduleBlockedRetry() {
+        if (blockedRetryScheduled) return
+        blockedRetryScheduled = true
+        main.postDelayed(blockedRetry, BLOCKED_RETRY_MS)
+    }
+
+    private fun isPollable(state: Int): Boolean =
+        state == Download.STATE_QUEUED ||
+            state == Download.STATE_DOWNLOADING ||
+            state == Download.STATE_RESTARTING
+
+    private fun updateProgressPolling() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { updateProgressPolling() }
+            return
+        }
+        val active = store.downloadManager.currentDownloads.any { isPollable(it.state) }
+        if (active) {
+            if (!polling) {
+                polling = true
+                main.postDelayed(progressPoller, PROGRESS_POLL_MS)
+            }
+        } else if (polling) {
+            polling = false
+            main.removeCallbacks(progressPoller)
+        }
+    }
+
     private fun removeNative(key: String) {
         lastReported.remove(key)
         runCatching {
@@ -280,6 +379,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
                 false,
             )
         }
+        updateProgressPolling()
     }
 
     private fun report(download: Download, finalException: Exception?) {
@@ -355,4 +455,9 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
 
     private fun cleanError(message: String?): String =
         message.orEmpty().trim().take(320)
+
+    private companion object {
+        const val PROGRESS_POLL_MS = 1000L
+        const val BLOCKED_RETRY_MS = 30_000L
+    }
 }

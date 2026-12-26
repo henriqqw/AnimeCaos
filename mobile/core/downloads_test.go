@@ -53,7 +53,7 @@ func eventNamed(events []testEventEnvelope, name string) (testEventEnvelope, boo
 	return testEventEnvelope{}, false
 }
 
-func TestDownloadQueueClaimsOneAtATimeAndReconcilesWithHost(t *testing.T) {
+func TestDownloadQueueKeepsPipelineAndReconcilesWithHost(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "private")
 	e := NewEngine()
 	if err := e.Start(dir); err != nil {
@@ -64,6 +64,7 @@ func TestDownloadQueueClaimsOneAtATimeAndReconcilesWithHost(t *testing.T) {
 	anime := domain.Anime{ID: "fixture-1", Provider: "fixture", Title: "Fixture Anime"}
 	episodeOne := domain.Episode{ID: "ep-1", AnimeID: "fixture-1", Provider: "fixture", Title: "Um", Number: 1, Season: 1}
 	episodeTwo := domain.Episode{ID: "ep-2", AnimeID: "fixture-1", Provider: "fixture", Title: "Dois", Number: 2, Season: 1}
+	episodeThree := domain.Episode{ID: "ep-3", AnimeID: "fixture-1", Provider: "fixture", Title: "Três", Number: 3, Season: 1}
 	enqueue := func(id string, episodes ...domain.Episode) []downloadItem {
 		t.Helper()
 		raw := e.Call(hostPayload(t, id, "download.enqueue", map[string]any{
@@ -76,9 +77,9 @@ func TestDownloadQueueClaimsOneAtATimeAndReconcilesWithHost(t *testing.T) {
 		return items
 	}
 
-	items := enqueue("enqueue-both", episodeOne, episodeTwo)
-	if len(items) != 2 {
-		t.Fatalf("downloads enfileirados = %d, esperava 2: %+v", len(items), items)
+	items := enqueue("enqueue-all", episodeOne, episodeTwo, episodeThree)
+	if len(items) != 3 {
+		t.Fatalf("downloads enfileirados = %d, esperava 3: %+v", len(items), items)
 	}
 	for _, item := range items {
 		if item.Status != downloadStatusQueued || item.Audio != "legendado" || item.Anime.ID != anime.ID || item.Episode.AnimeID != anime.ID {
@@ -117,8 +118,12 @@ func TestDownloadQueueClaimsOneAtATimeAndReconcilesWithHost(t *testing.T) {
 	if first.Item == nil || first.Item.Key != "fixture:ep-1" || first.Item.Status != downloadStatusStarting {
 		t.Fatalf("primeiro claim inesperado: %+v", first.Item)
 	}
+	secondItem := claim("claim-second")
+	if secondItem.Item == nil || secondItem.Item.Key != "fixture:ep-2" || secondItem.Item.Status != downloadStatusStarting {
+		t.Fatalf("segundo claim em pipeline inesperado: %+v", secondItem.Item)
+	}
 	if blocked := claim("claim-blocked"); blocked.Item != nil {
-		t.Fatalf("novo episódio foi reivindicado enquanto o primeiro está ativo: %+v", blocked.Item)
+		t.Fatalf("terceiro episódio foi reivindicado com dois já em voo: %+v", blocked.Item)
 	}
 
 	progressed := update("update-progress", "fixture:ep-1", downloadStatusDownloading, 42.5, 4250, 10000, "")
@@ -126,17 +131,26 @@ func TestDownloadQueueClaimsOneAtATimeAndReconcilesWithHost(t *testing.T) {
 		t.Fatalf("progresso do download não foi aplicado: %+v", progressed)
 	}
 	if blocked := claim("claim-still-blocked"); blocked.Item != nil {
-		t.Fatalf("novo episódio foi reivindicado durante download ativo: %+v", blocked.Item)
+		t.Fatalf("novo episódio foi reivindicado com download ativo e próximo em voo: %+v", blocked.Item)
 	}
 	completed := update("update-complete", "fixture:ep-1", downloadStatusCompleted, 80, 10000, 10000, "erro ignorado")
 	if completed.Status != downloadStatusCompleted || completed.Progress != 100 || completed.Error != "" {
 		t.Fatalf("conclusão do download não foi normalizada: %+v", completed)
 	}
 
-	second := claim("claim-second")
-	if second.Item == nil || second.Item.Key != "fixture:ep-2" || second.Item.Status != downloadStatusStarting {
-		t.Fatalf("segundo claim inesperado: %+v", second.Item)
+	third := claim("claim-third")
+	if third.Item == nil || third.Item.Key != "fixture:ep-3" || third.Item.Status != downloadStatusStarting {
+		t.Fatalf("terceiro claim inesperado: %+v", third.Item)
 	}
+	if blocked := claim("claim-after-third"); blocked.Item != nil {
+		t.Fatalf("novo episódio foi reivindicado com a janela cheia de novo: %+v", blocked.Item)
+	}
+	var removedThird []downloadItem
+	decodeBridgeResult(t, e.Call(hostPayload(t, "remove-third", "download.remove", map[string]any{"key": "fixture:ep-3"})), &removedThird)
+	if len(removedThird) != 2 {
+		t.Fatalf("remoção do terceiro download inesperada: %+v", removedThird)
+	}
+	_ = drainEngineEvents(e)
 	failed := update("update-fail", "fixture:ep-2", downloadStatusFailed, 10, 1000, 5000, "fonte recusou a conexão")
 	if failed.Status != downloadStatusFailed || failed.Error != "fonte recusou a conexão" || failed.Progress != 10 {
 		t.Fatalf("falha do download inesperada: %+v", failed)

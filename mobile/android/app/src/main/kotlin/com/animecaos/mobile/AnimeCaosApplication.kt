@@ -81,6 +81,10 @@ class AnimeCaosApplication : Application() {
         return AutoCloseable { eventListeners.remove(listener) }
     }
 
+    fun onAppForeground() {
+        downloads.onAppForeground()
+    }
+
     fun launchPlayer(activity: Activity, planJson: String) {
         activePlayerPlan = planJson
         val intent = Intent(activity, PlayerActivity::class.java)

@@ -21,6 +21,7 @@ const (
 	downloadStatusFailed      = "failed"
 
 	maxDownloadEpisodes     = 500
+	maxDownloadInFlight     = 2
 	maxDownloadErrorMessage = 320
 )
 
@@ -308,8 +309,11 @@ func (e *Engine) downloadRemove(ctx context.Context, raw json.RawMessage) (any, 
 }
 
 // downloadClaim hands the oldest queued episode to the trusted Kotlin host.
-// Only one download is claimed at a time so stream URLs are resolved close to
-// when their bytes are fetched.
+// The host keeps at most two episodes in flight: one already downloading (or
+// queued in Media3) and one being prepared to enter the native queue before
+// the current episode finishes. That keeps the foreground DownloadService
+// alive between episodes; only one native download consumes the network at a
+// time because DownloadStore sets maxParallelDownloads(1).
 func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *bridge.BridgeError) {
 	if err := ctx.Err(); err != nil {
 		return nil, bridgeFailure("cancelled", "preparação do download cancelada")
@@ -322,13 +326,14 @@ func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *br
 	if err != nil {
 		return nil, &bridge.BridgeError{Code: "download_unavailable", Message: "não foi possível ler os downloads", Retryable: true}
 	}
+	inFlight := 0
 	for _, item := range items {
-		// The host accepts one episode at a time and resolves its stream URL
-		// only when it is ready to start; queued records wait for the active
-		// one to finish or fail.
 		if item.Status == downloadStatusStarting || item.Status == downloadStatusDownloading {
-			return downloadClaimResult{}, nil
+			inFlight++
 		}
+	}
+	if inFlight >= maxDownloadInFlight {
+		return downloadClaimResult{}, nil
 	}
 	var next *downloadItem
 	for index := range items {

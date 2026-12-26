@@ -75,7 +75,8 @@ Mapa atualizado em 25/12/2026. Esta árvore só existe na branch `android-mobile
 | `docs/EXECUTION_STATE.md` | Próxima ação e estado verificável após interrupção | Atualizar por marco |
 | `docs/FEATURE_PARITY.md` | Inventário de APIs, telas e equivalentes Android | Atualizado; paridade funcional majoritariamente pendente |
 | `docs/TESTING.md` | Histórico datado de comandos e evidências | Atualizado em 25/12/2026 com build 3.1.0 (catálogo online), sondagem AniList e resultados |
-| `artifacts/AnimeCaos-3.1.0.apk` | APK release assinado (v2) com a aba Catálogo | 34.404.194 bytes; SHA-256 em `docs/TESTING.md`; artefatos são ignorados pelo Git |
+| `artifacts/AnimeCaosEditionMobile-3.1.0.apk` | APK release assinado (v2) com a aba Catálogo e o nome Anime Caos Edition Mobile | 34.404.298 bytes; SHA-256 em `docs/TESTING.md`; artefatos são ignorados pelo Git |
+| `artifacts/AnimeCaos-3.1.0.apk` | APK release 3.1.0 anterior à renomeação, substituído pelo build Anime Caos Edition Mobile e removido | Mantido apenas como registro histórico em `docs/TESTING.md`; não está mais em disco |
 | `artifacts/AnimeCaos-3.0.2.apk` | APK release anterior, removido a pedido do usuário em 25/12/2026 | Mantido apenas como registro histórico em `docs/TESTING.md`; não está mais em disco |
 
 Arquivos AAR, APK, `node_modules` e saídas Gradle são locais e ignorados pelo Git. O AAR é reproduzido pelo script, não é uma dependência comitada.

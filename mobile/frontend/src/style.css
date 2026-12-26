@@ -136,6 +136,21 @@ p {
   color: var(--accent);
 }
 
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.02;
+}
+
+.brand-edition {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .app-content {
   flex: 1;
   min-height: 0;

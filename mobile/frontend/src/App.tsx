@@ -139,7 +139,7 @@ export default function App() {
     callNative<Health>("system.health")
       .then((value) => { if (active) setHealth(value); })
       .catch((reason: unknown) => {
-        if (active) setHealthError(reason instanceof Error ? reason.message : "Falha ao iniciar o AnimeCaos.");
+        if (active) setHealthError(reason instanceof Error ? reason.message : "Falha ao iniciar o Anime Caos Edition Mobile.");
       });
     callNative<MobileSettings>("settings.get")
       .then((value) => {
@@ -425,14 +425,17 @@ export default function App() {
   const suggestions = Array.from(new Set([...(discovery?.trending ?? []), ...(discovery?.seasonal ?? [])].map((item) => item.title))).slice(0, 8);
   const historyByKey = new Map(history.map((item) => [item.key, item]));
   const hasBootError = Boolean(healthError);
-  const bootMessage = healthError || (!health ? "Iniciando AnimeCaos…" : "");
+  const bootMessage = healthError || (!health ? "Iniciando Anime Caos Edition Mobile…" : "");
 
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <div className="brand-mark" aria-label="AnimeCaos">
+        <div className="brand-mark" aria-label="Anime Caos Edition Mobile">
           <span className="brand-symbol" aria-hidden="true">A</span>
-          <span>Anime<span className="brand-accent">Caos</span></span>
+          <span className="brand-name">
+            <span>Anime <span className="brand-accent">Caos</span></span>
+            <span className="brand-edition">Edition Mobile</span>
+          </span>
         </div>
         <button type="button" className="icon-button" aria-label="Abrir busca" onClick={() => selectTab("search")}>
           <Icon name="search" />
@@ -809,7 +812,7 @@ export default function App() {
 
               <section className="settings-card" aria-label="Sobre">
                 <h2>Sobre</h2>
-                <div className="about-row"><span>Versão</span><strong>AnimeCaos para Android 3.1.0</strong></div>
+                <div className="about-row"><span>Versão</span><strong>Anime Caos Edition Mobile 3.1.0</strong></div>
                 <div className="about-row"><span>Núcleo</span><strong>{health?.ready ? `Conectado · ${health.goVersion}` : healthError ? "Indisponível" : "Iniciando…"}</strong></div>
                 <div className="about-row"><span>Contrato</span><strong>{health ? `v${health.contractVersion}` : "—"}</strong></div>
                 <button type="button" className="ghost-button wide" disabled={clearingCache} onClick={() => void clearCache()}>

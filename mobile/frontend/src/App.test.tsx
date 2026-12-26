@@ -144,7 +144,7 @@ function emitNativeEvent(name: string, data: unknown = {}) {
   events.forEach((listener) => listener({ version: 1, sequence: Date.now(), name, data }));
 }
 
-describe("AnimeCaos mobile shell", () => {
+describe("Anime Caos Edition Mobile shell", () => {
   it("carrega o catálogo na tela inicial com navegação inferior", async () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Fixture Anime" })).toBeTruthy();

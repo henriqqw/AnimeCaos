@@ -1,6 +1,6 @@
 # Arquitetura Android
 
-Vale para a 3.4.2. O desktop está em [`docs/architecture/`](../../docs/architecture/OVERVIEW.md).
+Vale para a 3.4.3. O desktop está em [`docs/architecture/`](../../docs/architecture/OVERVIEW.md).
 
 ## Camadas
 

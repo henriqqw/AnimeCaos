@@ -1,6 +1,7 @@
 package downloads
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -69,16 +70,18 @@ func TestHLSDownloadThroughGatewayFinishes(t *testing.T) {
 	t.Run("gateway", func(t *testing.T) { downloadFixture(t, gateway, stream) })
 
 	// With the gateway blocked, FFmpeg reads the source itself, and nothing
-	// gives a length to a playlist the source sends in chunks.
+	// gives a length to a playlist the source sends in chunks or a video
+	// extension to its segments.
 	files := http.FileServer(http.Dir(fixture))
 	chunked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, ".m3u8") {
+			r.URL.Path = strings.Replace(r.URL.Path, ".jpg", ".m4s", 1)
 			files.ServeHTTP(w, r)
 			return
 		}
 		b, _ := os.ReadFile(filepath.Join(fixture, "episode.m3u8"))
 		w.(http.Flusher).Flush()
-		_, _ = w.Write(b)
+		_, _ = w.Write(bytes.ReplaceAll(b, []byte(".m4s"), []byte(".jpg")))
 	}))
 	defer chunked.Close()
 	gateway.Close()

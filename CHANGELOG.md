@@ -1,10 +1,11 @@
 # Changelog
 
-## Release v3.4.2
+## Release v3.4.3
 
+- A tag `v3.4.2` não virou release: no workflow `52010314465`, o FFmpeg 6.1.1 do pacote Linux recusou opções de HLS que só existem em versões novas. Agora o app usa essas opções só quando o FFmpeg as oferece.
 - O player e o download funcionam quando o computador bloqueia a conexão do app com ele mesmo (`127.0.0.1`), como podem fazer antivírus, firewall e VPN. Antes, o player ficava em 0:00 e o download falhava.
 - Diagnóstico mostra se o servidor local está bloqueado.
-- Notas da versão em `docs/release-notes/v3.4.2.md`.
+- Notas da versão em `docs/release-notes/v3.4.3.md`.
 
 ## Release v3.4.1
 

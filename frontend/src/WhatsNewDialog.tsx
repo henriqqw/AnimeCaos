@@ -69,6 +69,7 @@ export default function WhatsNewDialog({
             <span>Novidades</span>
             <span className="whats-new-version">v{version}</span>
           </p>
+          {current.mascot && <img className="whats-new-mascot" src={current.mascot} alt="" aria-hidden="true" decoding="async" />}
           <h2 id={titleId}>{current.headline}</h2>
           <p id={dateId} className="whats-new-date">Versão de {releaseDate(current.date)}</p>
         </header>

@@ -2,6 +2,25 @@
 
 > As capturas citadas como `artifacts/...` foram salvas em `mobile/artifacts/` na máquina onde a rodada foi feita. Essa pasta é ignorada pelo Git, então os arquivos não estão no repositório.
 
+## Rede em segundo plano (26/12/2026)
+
+AVD Android 15 (API 35) x86_64, APK de debug. O mesmo roteiro rodou antes e depois da correção.
+
+| Jornada | Antes | Depois |
+|---|---|---|
+| Login do Discord com o navegador na frente por 20 s e um código falso no retorno | `lookup discord.com: no such host` | O Discord respondeu `invalid_grant`: a chamada chegou ao servidor |
+| 6 capítulos na fila e Home, medido após 40 s e 45 s | 6 falharam | 2 concluídos, 1 baixando, 3 na fila |
+| Episódio em preparação e Home | Falhou (1 de 1) | 2 baixando e 1 preparado, de uma temporada, após 60 s |
+
+| Comando | Resultado |
+|---|---|
+| `go vet ./...` e `go test ./...` em `mobile/core` | 4 pacotes passaram |
+| `tsc --noEmit` e Vitest em `mobile/frontend` | 29 testes passaram |
+| `gradlew :app:testDebugUnitTest :app:lintDebug` | Passou; 0 erros e 16 avisos |
+| Testes instrumentados no AVD | Na primeira rodada, 5/6: o app fechou com `RejectedExecutionException` ao sair da tela. Depois da correção, 6/6 em duas rodadas |
+
+**Não verificado:** login com conta real, aparelho físico, One UI e o limite de 6 horas do Android 15.
+
 ## Versão 3.4.0 (26/12/2026)
 
 Ambiente: Windows 10 x64, Temurin JDK 21, SDK 36 e um AVD Android 15 (API 35) x86_64.

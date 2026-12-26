@@ -170,6 +170,9 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
             }
             outcome.result?.optInt("parallel")?.takeIf { it > 0 }?.let(store.downloadManager::setMaxParallelDownloads)
             val item = outcome.result?.optJSONObject("item")
+            // The download service only covers what it already received. Asking the
+            // sources for the next episode needs the network too.
+            BackgroundWork.set(app, BackgroundWork.EPISODES, item != null || outcome.result?.optBoolean("waiting") == true)
             if (item == null) {
                 pumping.set(false)
                 pendingCancels.clear()
@@ -337,6 +340,7 @@ class DownloadCoordinator(private val app: AnimeCaosApplication) {
     private fun deferBlockedStart(key: String) {
         lastReported.remove(key)
         pumping.set(false)
+        BackgroundWork.set(app, BackgroundWork.EPISODES, false)
         val args = JSONObject()
             .put("key", key)
             .put("status", "queued")

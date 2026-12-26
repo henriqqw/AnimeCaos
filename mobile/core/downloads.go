@@ -60,6 +60,8 @@ type downloadClaimResult struct {
 	Item *downloadItem `json:"item"`
 	// Parallel is how many episodes the host may download at the same time.
 	Parallel int `json:"parallel"`
+	// Waiting says that other episodes are still in the queue.
+	Waiting bool `json:"waiting"`
 }
 
 type downloadPlanResult struct {
@@ -316,15 +318,18 @@ func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *br
 	if err != nil {
 		return nil, retryable("download_unavailable", "não foi possível ler os downloads")
 	}
-	inFlight := 0
+	inFlight, queued := 0, 0
 	for _, item := range items {
 		if item.Status == downloadStatusStarting || item.Status == downloadStatusDownloading {
 			inFlight++
 		}
+		if item.Status == downloadStatusQueued {
+			queued++
+		}
 	}
 	parallel := e.mobileSettings().Concurrent
 	if inFlight > parallel {
-		return downloadClaimResult{Parallel: parallel}, nil
+		return downloadClaimResult{Parallel: parallel, Waiting: queued > 0}, nil
 	}
 	var next *downloadItem
 	for index := range items {
@@ -349,7 +354,7 @@ func (e *Engine) downloadClaim(ctx context.Context, _ json.RawMessage) (any, *br
 		return nil, retryable("download_write_failed", "não foi possível preparar o download")
 	}
 	_ = e.emitEvent("download.changed", map[string]any{"key": candidate.Key, "status": candidate.Status})
-	return downloadClaimResult{Item: &candidate, Parallel: parallel}, nil
+	return downloadClaimResult{Item: &candidate, Parallel: parallel, Waiting: queued > 1}, nil
 }
 
 func (e *Engine) downloadUpdate(ctx context.Context, raw json.RawMessage) (any, *bridge.BridgeError) {

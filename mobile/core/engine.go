@@ -41,6 +41,7 @@ type Engine struct {
 	cancelRoot     context.CancelFunc
 	operations     map[string]context.CancelFunc
 	operationsWG   sync.WaitGroup
+	work           map[string]int // see beginWork
 	events         chan string
 	sequence       uint64
 	dataDir        string
@@ -65,6 +66,7 @@ func NewEngine() *Engine {
 		dispatcher:     bridge.NewDispatcher(64 * 1024),
 		hostDispatcher: bridge.NewDispatcher(256 * 1024),
 		operations:     make(map[string]context.CancelFunc),
+		work:           make(map[string]int),
 		events:         make(chan string, 256),
 		releaseURL:     latestReleaseURL,
 	}
@@ -411,6 +413,9 @@ func (e *Engine) accountLogin(ctx context.Context, raw json.RawMessage) (any, *b
 		return nil, bridgeFailure("invalid_arguments", "provedor de conta inválido")
 	}
 	accounts := e.accounts
+	// The browser covers the app while the user signs in, and the token is asked
+	// for before the app comes back.
+	defer e.beginWork(workLogin)()
 	if err := accounts.Login(ctx, args.Provider, integrations.MALClientID); err != nil {
 		if ctx.Err() != nil {
 			return nil, bridgeFailure("cancelled", "login cancelado")

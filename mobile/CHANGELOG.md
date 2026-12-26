@@ -1,5 +1,12 @@
 # Changelog Android
 
+## Não publicado
+
+- O login do Discord, do AniList e do MyAnimeList termina com o navegador na frente. O Android cortava a rede do app nesse momento, e a conexão falhava com `no such host`.
+- Capítulos e episódios continuam baixando com o app fora da tela. Antes, a fila de mangá inteira virava "falhou" ao sair do app, e o episódio que ainda estava sendo preparado também.
+- O app não fecha mais com erro quando a tela é encerrada enquanto a página ainda envia uma mensagem.
+- Enquanto há trabalho fora da tela, aparece uma notificação discreta com o que está sendo feito.
+
 ## 3.4.0 (26/12/2026)
 
 Primeira versão Android publicada na página de releases do AnimeCaos, sobre a base da PR #56, de @Deathfindyou.

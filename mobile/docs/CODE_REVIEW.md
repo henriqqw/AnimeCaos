@@ -5,11 +5,22 @@ Riscos abertos e defeitos corrigidos em `mobile/`. A revisão do desktop fica em
 ## Riscos abertos
 
 - **[P2] Sem teste da 3.4.0 em aparelho físico.** A validação foi num emulador x86_64. ARM64, celulares com economia de bateria agressiva e Android 8 a 14 não foram exercitados.
-- **[P2] Login com conta real não testado** no AniList, no MyAnimeList e no Discord.
+- **[P2] Login com conta real não testado** no AniList, no MyAnimeList e no Discord. A troca do código com o app em segundo plano foi conferida no emulador com um código falso.
+- **[P3] Página de erro do login.** O texto técnico do erro aparece no navegador e não há botão para voltar ao app. A página é do código compartilhado (`internal/integrations`), então a mudança sai da `dev`.
+- **[P3] Limite de 6 horas.** O Android 15 encerra o serviço em segundo plano depois de 6 horas em um dia. O que restar da fila sem rede pode falhar até o app voltar à tela.
 - **[P2] Uma única chave de assinatura.** Sem ela, ninguém atualiza o app por cima do instalado. Ela fica fora do repositório e precisa de cópia de segurança.
-- **[P3] Capítulos param com o processo.** O Android pode encerrar o app em segundo plano; a fila continua na abertura seguinte. Episódios usam serviço próprio.
+- **[P3] Capítulos param com o processo.** Se o usuário ou o sistema encerrar o app, a fila continua na abertura seguinte.
 - **[P3] Catálogo limitado a 5.000 títulos por consulta** pela AniList. A interface orienta a filtrar.
 - **[P3] Receita de libmpv/FFmpeg em `native/` sem uso.** O player é o Media3. Falta decidir se a receita sai.
+
+## Corrigidos depois da 3.4.0
+
+| Defeito | Causa e correção |
+|---|---|
+| Login falhava com `lookup discord.com: no such host` | O Android corta a rede de um app segundos depois que ele sai da tela, e a troca do token acontece com o navegador na frente. `BackgroundWorkService` mantém a rede durante o trabalho. |
+| Fila de capítulos virava "falhou" ao sair do app | Mesma causa: só os episódios já entregues ao Media3 tinham serviço em primeiro plano. |
+| Episódio em preparação falhava ao sair do app | Mesma causa, enquanto as fontes eram consultadas. |
+| O app podia fechar com erro ao sair da tela (`RejectedExecutionException`) | A página entregava uma mensagem depois do `onDestroy`, com os executores já encerrados. `MainActivity` ignora essas mensagens. |
 
 ## Corrigidos na 3.4.0
 

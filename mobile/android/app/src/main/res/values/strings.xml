@@ -2,4 +2,10 @@
 <resources>
     <string name="download_channel_name">Downloads offline</string>
     <string name="download_channel_description">Progresso dos episódios baixados para assistir sem internet</string>
+    <string name="work_channel_name">Atividade em segundo plano</string>
+    <string name="work_channel_description">Aparece enquanto o app termina algo fora da tela</string>
+    <string name="work_login">Conectando sua conta</string>
+    <string name="work_manga">Baixando capítulos</string>
+    <string name="work_episodes">Preparando episódios para baixar</string>
+    <string name="work_sync">Atualizando suas contas</string>
 </resources>

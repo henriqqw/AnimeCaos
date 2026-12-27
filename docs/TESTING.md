@@ -4,6 +4,16 @@
 
 O app Android é desenvolvido na branch `android-mobile`, na pasta `mobile/`. Os comandos, hashes de APK e evidências de emulador ficam em `mobile/docs/TESTING.md` nessa branch. Os testes desta página cobrem o desktop e o core Go compartilhado.
 
+## AnimesFHD em animesfhd.org — 27/12/2026
+
+PR #69 juntada à `dev` localmente, com fontes reais e uma execução por endereço.
+
+| Verificação | Resultado |
+|---|---|
+| Busca, ficha e fontes do primeiro episódio de Horimiya, Kusuriya no Hitorigoto e Naruto | `animesfhd.net` e `animesfhd.org` deram os mesmos IDs e as mesmas quantidades de episódios e de fontes; `media.Validate` aceitou as 11 fontes de cada um |
+| `go test -run AnimesFHD ./internal/providers` (Windows) | Passou; `TestLiveAnimesFHD` não rodou |
+| Duas fontes de Horimiya e duas de Naruto, episódio 1, por `animesfhd.org`, no MPV 0.41.0 sem janela | As quatro tocaram |
+
 ## Conexão local bloqueada — 26/12/2026
 
 O bloqueio foi simulado com o gateway encerrado, e as fontes eram reais.

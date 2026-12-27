@@ -34,7 +34,7 @@ func fhdFixture(t *testing.T, name string) []byte {
 func fhdServer(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Referer") != "https://animesfhd.net/" || !strings.Contains(r.Header.Get("User-Agent"), "AnimeCaos/") {
+		if r.Method != http.MethodGet || r.Header.Get("Referer") != "https://animesfhd.org/" || !strings.Contains(r.Header.Get("User-Agent"), "AnimeCaos/") {
 			t.Errorf("missing GET, Referer or app User-Agent: %s %v", r.Method, r.Header)
 		}
 		handler(w, r)
@@ -126,7 +126,7 @@ func TestAnimesFHDRealDetailsAndSources(t *testing.T) {
 				t.Fatalf("episode identity: %+v", ep)
 			}
 			streams, err := p.Resolve(context.Background(), ep)
-			if err != nil || len(streams) != 1 || streams[0].Kind != "hls" || streams[0].URL != base+tc.route || streams[0].Audio != "legendado" || streams[0].Headers["Referer"] != "https://animesfhd.net/" || streams[0].Headers["User-Agent"] != "" {
+			if err != nil || len(streams) != 1 || streams[0].Kind != "hls" || streams[0].URL != base+tc.route || streams[0].Audio != "legendado" || streams[0].Headers["Referer"] != "https://animesfhd.org/" || streams[0].Headers["User-Agent"] != "" {
 				t.Fatalf("streams: %+v %v", streams, err)
 			}
 		})

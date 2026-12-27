@@ -370,6 +370,25 @@ pacotes Windows continuam sem Authenticode, como registra
 versão pelo atualizador; instalações Windows até a v3.0.4 precisam executar o
 setup uma vez, como dizem as notas da release.
 
+## Release v3.4.4 publicada — 27/12/2026
+
+A [v3.4.4](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.4) foi publicada em 27/12/2026 às 17:00
+(horário de Brasília) pelo [workflow `52161832197`](https://github.com/henriqqw/AnimeCaos/actions/runs/52161832197).
+A tag aponta para `f96ae0e`, o merge da PR #79 na `main`. O workflow não mudou desde a
+v3.4.3, por isso não houve ensaio. O endpoint `/releases/latest` aponta para `v3.4.4`.
+
+| Arquivo | Tamanho | SHA-256 |
+|---|---:|---|
+| `AnimeCaos-3.4.4-windows-amd64.zip` | 291.927.999 bytes | `9880108ce31a2a26442aeedc5b32456efe66f1fd2ba53494082445a9592ec204` |
+| `AnimeCaos-3.4.4-windows-setup.exe` | 209.290.681 bytes | `1086f5fe5e524dd097ff3e73c11ec394fd2b21782fbb0d7c69404e88ed6f1f89` |
+| `AnimeCaos-3.4.4-x86_64.AppImage` | 286.493.176 bytes | `9816cb7cd52437c67fb1fc7c0a1497d7638387aa103a6d4f3a6187981422ddbe` |
+| `AnimeCaos-3.4.4-android.apk` | 35.882.038 bytes | `52d23ef57411fcc1c647b2590b2fd13827c87f00441f60e19b932b0352b8eed8` |
+
+Os hashes de `SHA256SUMS` conferem com os digests da API do GitHub. O APK foi compilado e
+assinado localmente a partir da `android-mobile` (PR #81), com o mesmo certificado da v3.4.3.
+Num emulador Android 15, ele foi instalado por cima da v3.4.3 e abriu. Os pacotes Windows
+continuam sem Authenticode.
+
 ## Release v3.4.3 publicada — 26/12/2026
 
 A [v3.4.3](https://github.com/henriqqw/AnimeCaos/releases/tag/v3.4.3) foi publicada em 26/12/2026 às 18:54

@@ -2,6 +2,7 @@
 
 ## Release v3.4.4
 
+- **Publicada em 27/12/2026** pelo workflow `52161832197`, no commit `f96ae0e`, com o APK Android anexado.
 - A fonte AnimesFHD usa o endereço `animesfhd.org` (PR #69, de @animesfhd, que mantém o site).
 - Notas da versão em `docs/release-notes/v3.4.4.md`.
 

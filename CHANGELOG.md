@@ -1,5 +1,9 @@
 # Changelog
 
+## Não publicado
+
+- A fonte AnimesFHD usa o endereço `animesfhd.org` (PR #69, de @animesfhd, que mantém o site).
+
 ## Release v3.4.3
 
 - **Publicada em 26/12/2026** pelo workflow `52012767491`, no commit `070ac38`, com o APK Android anexado.

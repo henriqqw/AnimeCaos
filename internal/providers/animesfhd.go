@@ -28,11 +28,11 @@ var _ domain.AnimeProvider = (*AnimesFHD)(nil)
 
 const fhdVersionWorkers = 3
 
-func NewAnimesFHD(c *netx.Client) *AnimesFHD { return &AnimesFHD{c, "https://animesfhd.net"} }
+func NewAnimesFHD(c *netx.Client) *AnimesFHD { return &AnimesFHD{c, "https://animesfhd.org"} }
 func (p *AnimesFHD) Name() string            { return "animesfhd" }
 
 func fhdHeaders() map[string]string {
-	return map[string]string{"Referer": "https://animesfhd.net/"}
+	return map[string]string{"Referer": "https://animesfhd.org/"}
 }
 
 type fhdSeries struct {

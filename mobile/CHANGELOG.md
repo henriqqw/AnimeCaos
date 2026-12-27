@@ -1,5 +1,9 @@
 # Changelog Android
 
+## 3.4.4 (27/12/2026)
+
+- A fonte AnimesFHD usa o endereço `animesfhd.org`, pela sincronização da `dev`.
+
 ## 3.4.3 (26/12/2026)
 
 - Sem mudanças no app; a versão acompanha a do desktop.

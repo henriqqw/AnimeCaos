@@ -23,6 +23,16 @@ export type WhatsNewRelease = {
 
 export const releases: WhatsNewRelease[] = [
   {
+    version: "3.4.4",
+    date: "2026-12-27",
+    headline: "AnimesFHD de endereço novo",
+    items: [
+      { icon: "refresh", title: "Fonte atualizada", text: "A fonte AnimesFHD passa a usar o endereço novo do site, animesfhd.org." },
+      { icon: "play", title: "Player sem bloqueio", text: "Desde a v3.4.3, o vídeo abre mesmo se antivírus, firewall ou VPN bloqueia a conexão interna." },
+      { icon: "downloads", title: "Downloads também", text: "Nesse caso, o download vem direto da fonte do vídeo." },
+    ],
+  },
+  {
     version: "3.4.3",
     date: "2026-12-26",
     headline: "Episódios que ficavam em 0:00 voltam a abrir",

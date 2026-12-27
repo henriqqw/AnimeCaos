@@ -1,8 +1,9 @@
 # Changelog
 
-## Não publicado
+## Release v3.4.4
 
 - A fonte AnimesFHD usa o endereço `animesfhd.org` (PR #69, de @animesfhd, que mantém o site).
+- Notas da versão em `docs/release-notes/v3.4.4.md`.
 
 ## Release v3.4.3
 
